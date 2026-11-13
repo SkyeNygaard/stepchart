@@ -63,6 +63,9 @@ if __name__ == "__main__":
     nps = {st: [float(np.median([c["nps"] for s in S if s["style"] == st for c in s["charts"] if c["slot"] == k] or [1.0])) for k in range(6)] for st in STYLES}
     xy = np.array([(np.log(c["nps"]), c["meter"]) for s in S if s["pack"] in MODERN for c in s["charts"] if 0 < c["meter"] <= 19])
     meta = {"placer": placer, "arrows": arrows, "nps": nps, "meter_fit": np.polyfit(xy[:, 0], xy[:, 1], 2).tolist(),
-            "class_thresholds": {str(k): v for k, v in thr.items()}, "calibration_songs": used}
+            "class_thresholds": {str(k): v for k, v in thr.items()}, "calibration_songs": used,
+            # Jump rate: writing from its own output the arrow model uses fewer jumps than humans (5% vs 7% of steps on
+            # generated step times). +0.2 on two-panel choices was checked on validation songs with endtoend.py 40 val.
+            "jump_bias": 0.2}
     json.dump(meta, open("runs/meta.json", "w"), indent=1)
     print("wrote runs/meta.json")

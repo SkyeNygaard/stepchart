@@ -22,6 +22,9 @@ POW3 = np.array([1, 3, 9, 27])
 TOK_PANELS = np.array([[(k // 3 ** p) % 3 for p in range(4)] for k in range(NTOK)])
 
 
+JUMP = torch.tensor(((TOK_PANELS > 0).sum(1) >= 2).astype(np.float32))        # 1 for tokens that use two or more panels
+
+
 def dur_class(beats):
     """Hold length in beats -> class. Quarter-beat steps up to 8 beats, then whole beats up to 16."""
     q = np.maximum(np.round(np.asarray(beats) * 4), 1)
@@ -205,9 +208,11 @@ def load_model(name, dev):
 
 
 @torch.no_grad()
-def write_arrows(model, t, beat, slot, style, nps, dev, temperature=1.0, seed=0, max_feet=2, audio=None):
+def write_arrows(model, t, beat, slot, style, nps, dev, temperature=1.0, seed=0, max_feet=2, audio=None, jump_bias=0.0):
     """Sample arrows for steps at the given times/beats. Returns a list of (beat, panel states[4], hold lengths in beats[4]).
     audio: step_audio(mel, frames of the steps), needed by models trained with it.
+    jump_bias: added to the score of every two-panel choice. Writing from its own earlier output the model drifts to
+    slightly fewer jumps than humans use; a small positive value (set on validation charts) brings the rate back.
     Hard rules applied while sampling: never step on a panel that is still held; never need more than two feet."""
     g = torch.Generator().manual_seed(seed)
     n = len(t)
@@ -224,7 +229,7 @@ def write_arrows(model, t, beat, slot, style, nps, dev, temperature=1.0, seed=0,
         aud = torch.from_numpy(audio[a:i + 1])[None].to(dev) if model.use_audio else None
         h = model(torch.from_numpy(f)[None].to(dev), torch.from_numpy(sub)[None].to(dev), torch.from_numpy(bar)[None].to(dev),
                   torch.from_numpy(prev)[None].to(dev), *cond, aud)[0, -1]
-        logits = model.tok(h).cpu() / temperature
+        logits = model.tok(h).cpu() / temperature + jump_bias * JUMP
         nheld = int(held[i].sum())
         ok = np.array([(TOK_PANELS[k] > 0).sum() >= 1 and not (TOK_PANELS[k][held[i] > 0] > 0).any()
                        and (TOK_PANELS[k] > 0).sum() + nheld <= max_feet for k in range(NTOK)])

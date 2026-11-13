@@ -17,7 +17,7 @@ GRID_STEP = [1.0, 0.5, 0.25, 0.25, 0.25]      # coarsest note spacing per diffic
                                                # (Beginner 99% quarter notes, Easy 99.5% quarter+8th, 16ths from Medium up)
 
 
-def make(path, title=None, artist="Unknown artist", out="songs", style="ddr_ac", seed=0, slots=range(5), meta=None, models=None, dev=None):
+def make(path, title=None, artist="Unknown artist", out="songs", style="ddr_ac", seed=0, slots=range(5), meta=None, models=None, dev=None, density=1.0):
     path = pathlib.Path(path)
     meta = meta or json.load(open("runs/meta.json"))
     dev = dev or torch.device("mps" if torch.backends.mps.is_available() else "cpu")
@@ -29,7 +29,7 @@ def make(path, title=None, artist="Unknown artist", out="songs", style="ddr_ac",
     bf = beat_features(logits, beats, mel.shape[0])
     charts, summary = [], []
     for slot in slots:
-        nps = meta["nps"][style][slot]
+        nps = meta["nps"][style][slot] * density                 # steps per second asked of the timing model
         prob = predict(placer, mel, bf, slot, STYLES[style], nps, dev)
         idx, strength = peaks(prob, 0.05)
         # separate bars for on-beat, off-beat and finer steps, so the mix of rhythms matches human charts of this difficulty
@@ -41,8 +41,14 @@ def make(path, title=None, artist="Unknown artist", out="songs", style="ddr_ac",
         b = ticks / TICKS
         t = grid.time_at(b)
         real_nps = len(b) / max(t[-1] - t[0], 1.0)
-        steps = write_arrows(arrow, t, b, slot, STYLES[style], real_nps, dev, seed=seed,
-                             audio=step_audio(mel, np.round(t * FPS).astype(int)))
+        # Arrows are sampled, and a sample can run away into wall-to-wall jumps (humans exceed 20% jumps in about 1 chart
+        # in 25). If that happens, write the arrows again with jumps made less likely.
+        aud = step_audio(mel, np.round(t * FPS).astype(int))
+        for attempt in range(3):
+            steps = write_arrows(arrow, t, b, slot, STYLES[style], real_nps, dev, seed=seed + attempt, audio=aud,
+                                 jump_bias=meta.get("jump_bias", 0.0) - 0.3 * attempt)
+            if sum(1 for _, st, _ in steps if sum(v > 0 for v in st) > 1) <= 0.2 * len(steps):
+                break
         x = math.log(real_nps)
         meter = int(np.clip(round(np.polyval(meta["meter_fit"], x)), 1, 19))
         charts.append((slot, meter, chart_rows(steps)))
@@ -78,6 +84,7 @@ if __name__ == "__main__":
     ap.add_argument("audio")
     ap.add_argument("--title"); ap.add_argument("--artist", default="Unknown artist")
     ap.add_argument("--out", default="songs"); ap.add_argument("--style", default="ddr_ac", choices=list(STYLES))
-    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--seed", type=int, default=0, help="different seeds give different arrow patterns on the same steps")
+    ap.add_argument("--density", type=float, default=1.0, help="1.0 = typical for each difficulty; 1.2 asks for about 20%% more steps")
     a = ap.parse_args()
-    print(json.dumps(make(a.audio, a.title, a.artist, a.out, a.style, a.seed), indent=1))
+    print(json.dumps(make(a.audio, a.title, a.artist, a.out, a.style, a.seed, density=a.density), indent=1))

@@ -2,7 +2,7 @@
 difficulties exist. The written file is read back with the standard `simfile` library and compared with the human chart
 of the same difficulty.
 
-  python src/endtoend.py [max songs]
+  python src/endtoend.py [max songs] [test|val]
 
 Reports, per difficulty: how many generated steps land within 20 ms / 50 ms of a human step (F1), and how the generated
 charts compare with the human ones in density, rhythm (quarter / 8th / 16th share), jumps and holds.
@@ -31,7 +31,8 @@ if __name__ == "__main__":
     meta = json.load(open("runs/meta.json"))
     dev = torch.device("mps")
     models = (load_placer(meta["placer"], dev)[0], load_arrows(meta["arrows"], dev))
-    songs = [s for s in pickle.load(open("data/index.pkl", "rb")) if s["split"] == "test" and usable(s)]
+    split = sys.argv[2] if len(sys.argv) > 2 else "test"
+    songs = [s for s in pickle.load(open("data/index.pkl", "rb")) if s["split"] == split and usable(s)]
     if len(sys.argv) > 1:
         songs = songs[:: max(len(songs) // int(sys.argv[1]), 1)][: int(sys.argv[1])]
     out = pathlib.Path("songs_eval"); shutil.rmtree(out, ignore_errors=True)
@@ -62,9 +63,9 @@ if __name__ == "__main__":
                          "human": human, "gen": shape([n[0] for n in g["notes"]], [n[1] for n in g["notes"]], [n[3] for n in g["notes"]], [n[2] for n in g["notes"]])})
         if i % 20 == 0:
             print(i, "songs done", flush=True)
-    json.dump({"charts": rows, "grids": grids}, open("runs/endtoend_test.json", "w"))
+    json.dump({"charts": rows, "grids": grids}, open(f"runs/endtoend_{split}.json", "w"))
     shutil.rmtree(out, ignore_errors=True)
-    print(f"\n{len(songs)} test songs, {len(rows)} charts generated from audio alone and read back from the .sm files")
+    print(f"\n{len(songs)} {split} songs, {len(rows)} charts generated from audio alone and read back from the .sm files")
     print(f"{'difficulty':10s} {'charts':>6s} {'F1@20ms':>8s} {'F1@50ms':>8s} | step count ratio, first step (s), quarter/8th/16th share, jumps, holds  (human -> generated)")
     for k in range(5):
         r = [x for x in rows if x["slot"] == k]
@@ -82,6 +83,10 @@ if __name__ == "__main__":
             h, g = np.mean([x["human"] for x in r], 0), np.mean([x["gen"] for x in r], 0)
             print(f"{SLOT_NAMES[k]:10s} " + "   ".join(f"{a:.2f}->{b:.2f}" for a, b in zip(h, g)))
     print(f"{'ALL':10s} {len(rows):6d} {np.mean([x['f20'] for x in rows]):8.3f} {np.mean([x['f50'] for x in rows]):8.3f}")
+    steady = [x for x in rows if x["gaps"]]
+    other = [x for x in rows if not x["gaps"]]
+    print(f"  human chart has one steady tempo: {len(steady)} charts  F1@20ms {np.mean([x['f20'] for x in steady]):.3f}")
+    print(f"  human chart has tempo changes or stops: {len(other)} charts  F1@20ms {np.mean([x['f20'] for x in other]):.3f}")
     for st in ("ddr_ac", "ddr_cs", "itg", "community"):
         r = [x for x in rows if x["style"] == st]
         print(f"  {st:10s} {len(r):4d} charts  F1@20ms {np.mean([x['f20'] for x in r]):.3f}  F1@50ms {np.mean([x['f50'] for x in r]):.3f}")

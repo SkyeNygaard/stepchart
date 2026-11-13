@@ -65,7 +65,7 @@ if __name__ == "__main__":
                for st in ("ddr_ac", "ddr_cs", "itg", "community")}
         xy = np.array([(np.log(c["nps"]), c["meter"]) for s in DEV if s["pack"] in MODERN for c in s["charts"] if 0 < c["meter"] <= 19])
         meta = {"placer": placer, "arrows": arrows, "nps": nps, "meter_fit": np.polyfit(xy[:, 0], xy[:, 1], 2).tolist(),
-                "thresholds": json.load(open(f"runs/{placer}/eval_val.json"))["thresholds"],
+                "thresholds": json.load(open(f"runs/{placer}/eval_val_typical.json"))["thresholds"],
                 "grid_shift": shift, "double_below": double_below, "grid_test_report": test}
         json.dump(meta, open("runs/meta.json", "w"), indent=1)
         print("wrote runs/meta.json")

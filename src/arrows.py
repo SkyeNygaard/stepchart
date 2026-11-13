@@ -234,8 +234,29 @@ def evaluate(a):
         r = np.mean([[x.item() for x in losses(model, [x.to(dev) for x in b])] for b in torch.utils.data.DataLoader(te, batch_size=128)], 0)
     res = {"charts": len(te.items), "steps": n, "perplexity_frequency_only": math.exp(nll_u / n), "perplexity_previous_step": math.exp(nll_b / n),
            "perplexity_model": math.exp(r[0]), "model_top1_accuracy": float(r[2]), "hold_length_perplexity": math.exp(r[1])}
+    # habits: write arrows for the human step times of 150 test charts and compare with what the humans wrote
+    rng = np.random.default_rng(0)
+    pick = [te.items[i] for i in rng.permutation(len(te.items))[:150]]
+    human = [habits(arr["state"]) for arr, *_ in pick]
+    ours = []
+    for j, (arr, slot, style, lognps) in enumerate(pick):
+        out = write_arrows(model, arr["t"], arr["beat"], slot, style, math.exp(lognps), dev, seed=j)
+        ours.append(habits(np.array([st for _, st, _ in out])))
+    res["habits_human_vs_model"] = {k: [float(np.mean([h[k] for h in human])), float(np.mean([h[k] for h in ours]))] for k in human[0]}
     json.dump(res, open(f"runs/{a.name}/eval_{a.split}.json", "w"), indent=1)
     print(json.dumps(res, indent=1))
+
+
+def habits(state):
+    """Simple pattern statistics of a chart, from its [steps, 4] panel states."""
+    used = state > 0
+    single = used.sum(1) == 1
+    panel = used[single].argmax(1)
+    same = panel[1:] == panel[:-1]
+    return {"jump_share": float((used.sum(1) >= 2).mean()), "hold_share": float((state == 2).any(1).mean()),
+            "same_panel_twice_in_a_row": float(same.mean()) if len(same) else 0.0,
+            "left": float((panel == 0).mean()), "down": float((panel == 1).mean()), "up": float((panel == 2).mean()), "right": float((panel == 3).mean()),
+            "left_right_alternation": float(((panel[1:] == 0) & (panel[:-1] == 3) | (panel[1:] == 3) & (panel[:-1] == 0)).mean()) if len(same) else 0.0}
 
 
 if __name__ == "__main__":

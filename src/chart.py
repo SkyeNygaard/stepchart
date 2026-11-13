@@ -58,15 +58,18 @@ def comb_fit(beats, period):
     return abs(z), (np.angle(z) / (2 * np.pi) * period) % period
 
 
-def tempo_map(beats, downbeats, steady_share=0.75, tol=0.035, shift=0.0, double_below=0.0):
+def tempo_map(beats, downbeats, steady_share=0.6, tol=0.035, shift=0.0, double_below=0.0):
     """beats, downbeats: times in seconds from the beat tracker. Returns (Grid, info dict).
     shift: constant (seconds) added to the grid, to line the tracker's idea of 'the beat' up with step charts.
     double_below: if the tracked tempo is slower than this many BPM, chart at twice the tempo (step charts rarely go that slow)."""
     beats = np.asarray(beats, float) + shift
     downbeats = np.asarray(downbeats, float) + shift
+    if len(beats) < 8:                                         # the tracker found no beat to speak of: plain 120 BPM grid
+        return Grid([0.0, 8.0], [0.0, 4.0]), {"steady": True, "bpm": 120.0, "on_grid_share": 0.0, "bar_phase": 0, "no_beats_found": True}
     d = np.diff(beats)
     med = float(np.median(d))
-    coarse = float(d[np.abs(d - med) < 0.1 * med].mean())      # average of the normal-looking gaps: finer than one frame
+    normal = d[np.abs(d - med) < 0.1 * med]
+    coarse = float(normal.mean()) if len(normal) else med      # average of the normal-looking gaps: finer than one frame
     # steady tempo? scan periods near the coarse one for the grid the beats agree with best
     cands = coarse * np.linspace(0.97, 1.03, 1201)
     score = np.array([comb_fit(beats, p)[0] for p in cands])

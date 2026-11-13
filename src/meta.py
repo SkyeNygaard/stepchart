@@ -1,51 +1,71 @@
 """Collect the handful of numbers the generator needs into runs/meta.json, so generating a chart needs no training data.
-  python src/meta.py <timing model name> <arrow model name>
-Everything here is measured on training/validation songs only."""
-import collections, json, pathlib, pickle, sys
+  python src/meta.py <timing model name> <arrow model name>     writes runs/meta.json
+  python src/meta.py grid                                        only reports how good the tempo grid is, on test songs
+Calibration uses training/validation songs only; the test report uses test songs only."""
+import json, pathlib, pickle, sys
 import numpy as np
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 from chart import tempo_map
 
-S = [s for s in pickle.load(open("data/index.pkl", "rb")) if s["split"] != "test" and abs(s["lag"]) <= 7]
-placer, arrows = sys.argv[1], sys.argv[2]
-
-# typical steps per second for each chart family and difficulty
-nps = {st: [float(np.median([c["nps"] for s in S if s["style"] == st for c in s["charts"] if c["slot"] == k] or [1.0])) for k in range(6)]
-       for st in ("ddr_ac", "ddr_cs", "itg", "community")}
-
-# difficulty number from steps per second, fitted on arcade DDR releases that use the modern 1-19 scale
-modern = {6335, 9611, 901, 9777, 9778, 1112, 1185, 9609, 9604, 5208}
-xy = np.array([(np.log(c["nps"]), c["meter"]) for s in S if s["pack"] in modern for c in s["charts"] if 0 < c["meter"] <= 19])
-meter_fit = np.polyfit(xy[:, 0], xy[:, 1], 2).tolist()
+ALL = [s for s in pickle.load(open("data/index.pkl", "rb")) if abs(s["lag"]) <= 7 and s["lag_z"] >= 2.5]
+DEV = [s for s in ALL if s["split"] != "test"]
+MODERN = {6335, 9611, 901, 9777, 9778, 1112, 1185, 9609, 9604, 5208}     # arcade DDR releases on the modern 1-19 scale
 
 
-def grid_stats(shift, double_below):
-    """Compare the tracked grid with the human grid on steady-tempo songs. Returns signed offsets (ms) and tempo ratios."""
-    off, ratio = [], []
-    for s in S:
+def grid_stats(songs, shift, double_below):
+    """Compare the tracked grid with the human grid on steady-tempo songs.
+    Per song: signed offset of beat lines (ms), human tempo / our tempo, bar-start disagreement (beats), worst drift (beats), judged steady."""
+    rows = []
+    for s in songs:
         c = s["charts"][0]
-        f = pathlib.Path(f"data/beats/{s['id']}.npz")
-        if c["n_bpm_changes"] or c["n_stops"] or not f.exists():
+        if c["n_bpm_changes"] or c["n_stops"]:
             continue
-        b = np.load(f)
+        b = np.load(f"data/beats/{s['id']}.npz")
         if len(b["beats"]) < 16:
-            continue
+            rows.append((999.0, 0.0, -1, 99.0, False)); continue
         g, info = tempo_map(b["beats"], b["downbeats"], shift=shift, double_below=double_below)
         p_h, t0 = np.polyfit(c["beat"].astype(float), c["t"].astype(float) + s["lag"] / 100, 1)
         n = np.arange(int(np.ceil((5 - t0) / p_h)), int((s["seconds"] - 5 - t0) / p_h))
         mine = g.beat_at(t0 + n * p_h)
-        off.append(float(np.median(mine - np.round(mine))) * 60 / info["bpm"] * 1000); ratio.append(60 / p_h / info["bpm"])
-    return np.array(off), np.array(ratio)
+        bar = int(np.bincount((np.round(mine).astype(int) - n) % 4, minlength=4).argmax())
+        rows.append((float(np.median(mine - np.round(mine))) * 60 / info["bpm"] * 1000, 60 / p_h / info["bpm"], bar,
+                     float(np.abs(mine - mine[0] - (n - n[0])).max()), info["steady"]))
+    return np.array(rows, dtype=float)
 
 
-off, ratio = grid_stats(0.0, 0.0)
-same = np.abs(ratio - 1) < 0.02
-shift = float(np.median(off[same & (np.abs(off) < 60)])) / 1000      # seconds to add so tracked beat lines sit on human beat lines
-best = max((float((np.abs(grid_stats(shift, d)[1] - 1) < 0.02).mean()), -d) for d in (0, 80, 90, 100, 105, 110, 120))
-double_below = -best[1]
+def calibrate():
+    r = grid_stats(DEV, 0.0, 0.0)
+    same = np.abs(r[:, 1] - 1) < 0.02
+    # a negative offset means our beat lines come late, so the grid must move earlier by that much
+    shift = float(np.median(r[same & (np.abs(r[:, 0]) < 60), 0])) / 1000
+    scores = {d: float((np.abs(grid_stats(DEV, shift, d)[:, 1] - 1) < 0.02).mean()) for d in (0, 80, 90, 100, 105, 110, 120)}
+    return shift, max(scores, key=lambda d: (scores[d], -d)), scores
 
-thr = json.load(open(f"runs/{placer}/eval_val.json"))["thresholds"]
-meta = {"placer": placer, "arrows": arrows, "nps": nps, "meter_fit": meter_fit, "thresholds": thr,
-        "grid_shift": shift, "double_below": double_below, "tempo_agreement_train_val": best[0]}
-json.dump(meta, open("runs/meta.json", "w"), indent=1)
-print(json.dumps(meta, indent=1))
+
+def report(songs, shift, double_below, label):
+    r = grid_stats(songs, shift, double_below)
+    same = np.abs(r[:, 1] - 1) < 0.02
+    on = np.abs(r[:, 0]) < 20
+    good = same & on & (r[:, 3] < 0.25)
+    out = {"songs": len(r), "judged_steady": float(r[:, 4].mean()), "same_tempo": float(same.mean()),
+           "double_or_half_tempo": float(((np.abs(r[:, 1] - 2) < 0.04) | (np.abs(r[:, 1] - 0.5) < 0.01)).mean()),
+           "beat_lines_within_20ms_given_same_tempo": float(on[same].mean()), "bars_right_given_same_tempo": float((r[same, 2] == 0).mean()),
+           "fully_usable_grid": float(good.mean()), "fully_usable_grid_and_bars_right": float((good & (r[:, 2] == 0)).mean())}
+    print(label, json.dumps(out, indent=1))
+    return out
+
+
+if __name__ == "__main__":
+    shift, double_below, scores = calibrate()
+    print("calibration on train+val: shift", round(shift * 1000, 1), "ms; tempo agreement by 'double below' setting:", {k: round(v, 3) for k, v in scores.items()})
+    test = report([s for s in ALL if s["split"] == "test"], shift, double_below, "tempo grid on TEST songs with a steady human tempo:")
+    if sys.argv[1] != "grid":
+        placer, arrows = sys.argv[1], sys.argv[2]
+        nps = {st: [float(np.median([c["nps"] for s in DEV if s["style"] == st for c in s["charts"] if c["slot"] == k] or [1.0])) for k in range(6)]
+               for st in ("ddr_ac", "ddr_cs", "itg", "community")}
+        xy = np.array([(np.log(c["nps"]), c["meter"]) for s in DEV if s["pack"] in MODERN for c in s["charts"] if 0 < c["meter"] <= 19])
+        meta = {"placer": placer, "arrows": arrows, "nps": nps, "meter_fit": np.polyfit(xy[:, 0], xy[:, 1], 2).tolist(),
+                "thresholds": json.load(open(f"runs/{placer}/eval_val.json"))["thresholds"],
+                "grid_shift": shift, "double_below": double_below, "grid_test_report": test}
+        json.dump(meta, open("runs/meta.json", "w"), indent=1)
+        print("wrote runs/meta.json")

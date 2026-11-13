@@ -227,17 +227,31 @@ def train(a):
                 torch.save({"model": model.state_dict(), "use_beats": not a.no_beats, "step": step, "val_f1": f}, out / "best.pt")
 
 
+def typical_nps():
+    """Median steps-per-second of training charts for each (chart family, difficulty): what we ask for when nothing
+    about the particular chart is known."""
+    out = {}
+    for s in index():
+        if s["split"] == "train" and usable(s):
+            for c in s["charts"]:
+                out.setdefault((s["style"], c["slot"]), []).append(c["nps"])
+    return {k: float(np.median(v)) for k, v in out.items()}
+
+
 def evaluate(a):
     """Full scoring on a split: per difficulty slot and per chart family, at two timing tolerances, with the threshold
-    chosen on validation songs only. Also the 'right number of steps' variant, which keeps the N strongest peaks."""
+    chosen on validation songs only. Also the 'right number of steps' variant, which keeps the N strongest peaks.
+    --typical: do not tell the model the human chart's steps-per-second; give it the typical value for that difficulty."""
     dev = torch.device("mps")
     model, ck = load_model(a.name, dev)
+    typ = typical_nps() if a.typical else None
     def run(split):
         rows = []
         for s in (s for s in index() if s["split"] == split and usable(s)):
             mel, beat = song_inputs(s)
             for c in s["charts"]:
-                rows.append((s, c, predict(model, mel, beat, c["slot"], STYLES[s["style"]], c["nps"], dev)))
+                nps = typ.get((s["style"], c["slot"]), c["nps"]) if typ else c["nps"]
+                rows.append((s, c, predict(model, mel, beat, c["slot"], STYLES[s["style"]], nps, dev)))
         return rows
     grid = np.arange(0.05, 0.9, 0.025)
     thr = {}
@@ -253,10 +267,10 @@ def evaluate(a):
         res.append({"id": s["id"], "style": s["style"], "slot": c["slot"], "n": len(ref),
                     "p": prf(ref, est)[0], "r": prf(ref, est)[1], "f20": prf(ref, est)[2], "f50": prf(ref, est, 5)[2],
                     "f20_topn": prf(ref, peaks(p, count=len(ref))[0])[2]})
-    json.dump({"thresholds": thr, "charts": res, "checkpoint_step": ck["step"]}, open(f"runs/{a.name}/eval_{a.split}.json", "w"))
+    json.dump({"thresholds": thr, "charts": res, "checkpoint_step": ck["step"]}, open(f"runs/{a.name}/eval_{a.split}{'_typical' if a.typical else ''}.json", "w"))
     names = ["Beginner", "Easy", "Medium", "Hard", "Challenge", "Edit"]
     mean = lambda rs, k: np.mean([r[k] for r in rs]) if rs else float("nan")
-    print(f"{a.name} on {a.split}: {len(res)} charts from {len({r['id'] for r in res})} songs; thresholds {({names[k]: round(v, 3) for k, v in thr.items()})}")
+    print(f"{a.name} on {a.split}{' (typical density, not the chart\'s own)' if a.typical else ''}: {len(res)} charts from {len({r['id'] for r in res})} songs; thresholds {({names[k]: round(v, 3) for k, v in thr.items()})}")
     print(f"{'group':12s} {'charts':>6s} {'prec':>6s} {'recall':>6s} {'F1@20ms':>8s} {'F1@50ms':>8s} {'F1 topN':>8s}")
     groups = [("ALL", res)] + [(names[k], [r for r in res if r["slot"] == k]) for k in range(6)] + [(st, [r for r in res if r["style"] == st]) for st in STYLES]
     for g, rs in groups:
@@ -273,5 +287,6 @@ if __name__ == "__main__":
     ap.add_argument("--lr", type=float, default=4e-4)
     ap.add_argument("--eval-every", type=int, default=1000)
     ap.add_argument("--split", default="test")
+    ap.add_argument("--typical", action="store_true")
     a = ap.parse_args()
     train(a) if a.cmd == "train" else evaluate(a)

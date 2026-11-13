@@ -1,0 +1,73 @@
+"""Whole-pipeline test on held-out songs: audio file in, .sm out, nothing from the human chart used except which
+difficulties exist. The written file is read back with the standard `simfile` library and compared with the human chart
+of the same difficulty.
+
+  python src/endtoend.py [max songs]
+
+Reports, per difficulty: how many generated steps land within 20 ms / 50 ms of a human step (F1), and how the generated
+charts compare with the human ones in density, rhythm (quarter / 8th / 16th share), jumps and holds.
+"""
+import json, pathlib, pickle, shutil, sys
+sys.path.insert(0, str(pathlib.Path(__file__).parent))
+import numpy as np, torch
+from place import usable, prf, load_model as load_placer, FPS
+from arrows import load_model as load_arrows, chart_arrays
+from generate import make
+from preview import chart_json
+from chart import SLOT_NAMES
+
+
+def shape(times, cols, ends, q):
+    """Summary of one chart from its notes: steps/second, rhythm mix, jump and hold share."""
+    t = np.asarray(times); rows = np.unique(np.round(t, 3))
+    n = max(len(rows), 1)
+    q = np.asarray(q)
+    return {"nps": len(rows) / max(rows[-1] - rows[0], 1.0), "quarter": float((q == 4).mean()), "eighth": float((q == 8).mean()),
+            "sixteenth": float((q == 16).mean()), "other": float((q == 12).mean()),
+            "jumps": float((len(t) - len(rows)) / n), "holds": float((np.asarray(ends) > t).sum() / n)}
+
+
+if __name__ == "__main__":
+    meta = json.load(open("runs/meta.json"))
+    dev = torch.device("mps")
+    models = (load_placer(meta["placer"], dev)[0], load_arrows(meta["arrows"], dev))
+    songs = [s for s in pickle.load(open("data/index.pkl", "rb")) if s["split"] == "test" and usable(s)]
+    if len(sys.argv) > 1:
+        songs = songs[:: max(len(songs) // int(sys.argv[1]), 1)][: int(sys.argv[1])]
+    out = pathlib.Path("songs_eval"); shutil.rmtree(out, ignore_errors=True)
+    rows, grids = [], []
+    for i, s in enumerate(songs):
+        info = make(s["audio"], title=s["id"], out=out, style=s["style"], meta=meta, models=models, dev=dev)
+        grids.append({"id": s["id"], "steady": info["steady"], "bpm": info["bpm"]})
+        gen = {c["name"]: c for c in chart_json(next(pathlib.Path(info["folder"]).glob("*.sm")))["charts"]}
+        for c in s["charts"]:
+            g = gen.get(SLOT_NAMES[c["slot"]])
+            if c["slot"] > 4 or g is None:
+                continue
+            ref = np.round((c["t"][c["is_step"]] + s["lag"] / 100) * FPS)
+            est = np.unique(np.round(np.array([n[0] for n in g["notes"]]) * FPS))
+            a = chart_arrays(c)
+            sub = np.round(a["beat"] * 48).astype(int) % 48
+            hq = np.where(sub == 0, 4, np.where(sub == 24, 8, np.where(np.isin(sub, [12, 36]), 16, 12)))
+            human = {"nps": c["nps"], "quarter": float((hq == 4).mean()), "eighth": float((hq == 8).mean()), "sixteenth": float((hq == 16).mean()),
+                     "other": float((hq == 12).mean()), "jumps": float(((a["state"] > 0).sum(1) > 1).mean()), "holds": float((a["state"] == 2).any(1).mean())}
+            rows.append({"id": s["id"], "style": s["style"], "slot": c["slot"], "f20": prf(ref, est)[2], "f50": prf(ref, est, 5)[2],
+                         "human": human, "gen": shape([n[0] for n in g["notes"]], [n[1] for n in g["notes"]], [n[3] for n in g["notes"]], [n[2] for n in g["notes"]])})
+        if i % 20 == 0:
+            print(i, "songs done", flush=True)
+    json.dump({"charts": rows, "grids": grids}, open("runs/endtoend_test.json", "w"))
+    shutil.rmtree(out, ignore_errors=True)
+    print(f"\n{len(songs)} test songs, {len(rows)} charts generated from audio alone and read back from the .sm files")
+    print(f"{'difficulty':10s} {'charts':>6s} {'F1@20ms':>8s} {'F1@50ms':>8s} | steps/sec, quarter/8th/16th share, jumps, holds  (human -> generated)")
+    for k in range(5):
+        r = [x for x in rows if x["slot"] == k]
+        if not r:
+            continue
+        m = lambda who, key: np.mean([x[who][key] for x in r])
+        pair = lambda key: f"{m('human', key):.2f}->{m('gen', key):.2f}"
+        print(f"{SLOT_NAMES[k]:10s} {len(r):6d} {np.mean([x['f20'] for x in r]):8.3f} {np.mean([x['f50'] for x in r]):8.3f} | "
+              f"{pair('nps')}  {pair('quarter')}/{pair('eighth')}/{pair('sixteenth')}  {pair('jumps')}  {pair('holds')}")
+    print(f"{'ALL':10s} {len(rows):6d} {np.mean([x['f20'] for x in rows]):8.3f} {np.mean([x['f50'] for x in rows]):8.3f}")
+    for st in ("ddr_ac", "ddr_cs", "itg", "community"):
+        r = [x for x in rows if x["style"] == st]
+        print(f"  {st:10s} {len(r):4d} charts  F1@20ms {np.mean([x['f20'] for x in r]):.3f}  F1@50ms {np.mean([x['f50'] for x in r]):.3f}")

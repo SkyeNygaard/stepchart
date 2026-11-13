@@ -69,6 +69,8 @@ def chart_json(sm_path):
     sf = simfile.open(str(sm_path))
     charts, beats, bpm_txt = [], [], ""
     for ch in sf.charts:
+        if (ch.stepstype or "").strip() != "dance-single":
+            continue
         eng = TimingEngine(TimingData(sf, ch))
         if not beats:
             bpms = [float(v) for _, v in TimingData(sf, ch).bpms]

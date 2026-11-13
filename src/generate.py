@@ -60,6 +60,53 @@ def audible(mel):
     return np.maximum.reduce([np.roll(z, d) for d in (-2, -1, 0, 1, 2)]) > 0
 
 
+def with_memory(net, bar, wanted, probs, grid, beats, downs, mel, events, meta, style, honest, density):
+    """Choose every level's steps one after another, each choice knowing the earlier ones (src/rhythm.py). Hardest level
+    first; each easier level chooses among the steps of the level above it (in human chart sets 91-94% of an easier
+    chart's steps reappear in the harder one) and starts where that one starts.
+    probs: level -> the timing model's curve for that level. bar: difficulty -> the bias at which the chooser matches
+    human charts best. The bias is then moved, per chart, until the chart has the density typical of its level - but
+    (honest) never by adding steps where nothing audibly starts.
+    Returns [(difficulty, level, positions in 48ths of a beat, smoothed curve)], hardest first."""
+    import rhythm
+    hamming, out, above, T = np.hamming(5) / np.hamming(5).sum(), [], None, len(events)
+    for slot, level in sorted(wanted, key=lambda x: -x[1]):
+        prob = probs[level]; sm = np.convolve(prob, hamming, "same")
+        if above is None:                                       # candidates: the curve's peaks that can be written on the grid
+            idx, st = peaks(prob, 0.02); tick = snap(idx / FPS, grid, GRID_STEP[slot])
+            order = np.lexsort((-st, tick)); keep = np.sort(order[np.unique(tick[order], return_index=True)[1]])    # one per position: the strongest
+            keep = keep[tick[keep] >= 0]; idx, st, tick = idx[keep], st[keep], tick[keep]
+        else:                                                   # candidates: the steps of the level above that fit this difficulty's grid
+            tick = above[(above % int(GRID_STEP[slot] * TICKS) == 0) | (slot >= 2)]
+            idx = np.clip(np.round(grid.time_at(tick / TICKS) * FPS).astype(int), 1, T - 2)
+            st = np.maximum(np.maximum(sm[idx - 1], sm[idx]), sm[idx + 1])
+        if len(idx) < 8:
+            continue
+        X, off, bpos = rhythm.fixed(prob, idx, st, beats, downs, mel, slot, level, STYLES[style])
+        heard = events[np.clip(np.round(grid.time_at(tick / TICKS) * FPS).astype(int), 0, T - 1)]
+        run = lambda bias: rhythm.decode(net, X, off, bpos, idx, T, bias, strict=None if not honest else ~heard, bar=bar[slot])
+        lo, hi, want = bar[slot] - 2.0, bar[slot] + 1.5, None    # how far the dial may move: never pad with steps it finds very unlikely
+        for _ in range(2):                                      # two rounds of eight settings side by side (plus the ordinary one)
+            biases = np.append(np.linspace(lo, hi, 8), bar[slot]); chosen, score = run(biases); n = chosen[:8].sum(1)
+            if want is None:                                    # the stretch the chooser itself considers chart-worthy, at the ordinary setting
+                t = idx[chosen[8]] / FPS if chosen[8].sum() >= 8 else idx / FPS
+                want = meta["level_nps"][str(level)] * density * max(t[-1] - t[0], 10.0)
+            k = int(np.argmin(np.abs(n - want)))
+            lo, hi = biases[max(k - 1, 0)], biases[min(k + 1, 7)]
+        chosen, score = chosen[k].copy(), score[k]
+        if above is not None:
+            chosen[0] = True                                    # every level starts on the first step of the level above that fits its grid
+        if honest:                                              # no more steps on silence than human charts of the level it really reaches
+            c = np.flatnonzero(chosen)
+            real = min(level, level_of(len(c) / max((idx[c[-1]] - idx[c[0]]) / FPS, 1.0), meta)) if len(c) else level
+            chosen[:] = False; chosen[c[pick(score[c], heard[c], len(c), OFF_EVENT[int(meta["level_slots"][str(real)])])]] = True
+        if chosen.sum() < 8:
+            continue
+        above = tick[chosen]
+        out.append((slot, level, above, sm))
+    return out
+
+
 def load_placer(name, dev):
     """Either generation of timing model, by name. Returns (model, checkpoint info) like the loaders it wraps."""
     is3 = "n_packs" in torch.load(f"runs/{name}/best.pt", map_location="cpu")
@@ -114,6 +161,14 @@ def make(path, title=None, artist=None, out="songs", style="ddr_ac", seed=0, slo
     # 1. timing: where the steps go, for every chart wanted
     hamming = np.hamming(5) / np.hamming(5).sum()
     picked = []                                                   # (slot, level, tick positions, smoothed probability curve)
+    memory = by_level and meta.get("rhythm")
+    if memory:                                                    # step-by-step choice with memory; it also takes care of the ladder (1b)
+        import rhythm
+        net, info_r = rhythm.load(meta["rhythm"])
+        probs = {level: predict3(placer, mel, bf, slot, STYLES[style], dev, pack=pack, meter=level) for slot, level in wanted}
+        picked = sorted(with_memory(net, {int(k): v for k, v in info_r["bias"].items()}, wanted, probs, grid, beats, downs, mel, events, meta, style, honest, density),
+                        key=lambda x: x[1])
+        wanted = []
     for slot, level in wanted:
         if by_level:                                            # ask for a level number in the style of one game release
             prob = predict3(placer, mel, bf, slot, STYLES[style], dev, pack=pack, meter=level, nps=meta["level_nps"][str(level)] * density)
@@ -147,7 +202,7 @@ def make(path, title=None, artist=None, out="songs", style="ddr_ac", seed=0, slo
     # 1b. one song, one ladder: every level's steps are taken from the steps of the level above it (in human chart sets
     #     91-94% of an easier chart's steps reappear in the harder one). Going down from the hardest chart, a level keeps
     #     as many steps as it chose on its own, picked from the harder chart's steps by its own model's confidence there.
-    if by_level and len(picked) > 1:
+    if by_level and not memory and len(picked) > 1:
         picked.sort(key=lambda x: -x[1])
         for i in range(1, len(picked)):
             slot, level, own, sm = picked[i]
@@ -170,7 +225,7 @@ def make(path, title=None, artist=None, out="songs", style="ddr_ac", seed=0, slo
             t = grid.time_at(ticks / TICKS)
             real = min(level, level_of(len(ticks) / max(t[-1] - t[0], 1.0), meta))
             if real > last:
-                kept.append((int(meta["level_slots"][str(real)]), real, ticks, sm)); last = real
+                kept.append((slot, real, ticks, sm)); last = real       # the difficulty name stays: it says which note values the chart uses
         picked = kept
     todo = []
     for slot, level, ticks, _ in picked:
@@ -188,13 +243,13 @@ def make(path, title=None, artist=None, out="songs", style="ddr_ac", seed=0, slo
     share = lambda steps, f: sum(1 for _, st, _ in steps if f(st)) / max(len(steps), 1)
     off = lambda c, steps: (share(steps, lambda st: sum(v > 0 for v in st) > 1) > 0.2 or share(steps, lambda st: 2 in st) > 0.15
                             or len(steps) < 0.97 * len(c["t"]))
-    written = write_arrows_many(arrow, todo, dev, jump_bias=meta.get("jump_bias", 0.0))
+    written = write_arrows_many(arrow, todo, dev, jump_bias=meta.get("jump_bias", 0.0), jack_bias=meta.get("jack_bias", 0.0))
     for attempt in (1, 2, 3):
         redo = [i for i, st in enumerate(written) if off(todo[i], st)]
         if not redo:
             break
         again = write_arrows_many(arrow, [dict(todo[i], seed=seed + attempt) for i in redo], dev,
-                                  jump_bias=meta.get("jump_bias", 0.0) - 0.3 * attempt, hold_bias=-0.6 * attempt)
+                                  jump_bias=meta.get("jump_bias", 0.0) - 0.3 * attempt, hold_bias=-0.6 * attempt, jack_bias=meta.get("jack_bias", 0.0))
         for i, st in zip(redo, again):
             written[i] = st
     # 3. name the charts. A .sm file has five named difficulties; with one chart per level, the level in the middle of

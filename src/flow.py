@@ -1,6 +1,8 @@
 """Chart critic: the things step artists say make a chart good, turned into numbers.
 
-  python src/flow.py [charts=120] [device=cpu]    official test charts: human arrows vs our arrow model on the same step positions
+  python src/flow.py [charts=120] [device=cpu] [split] [jack bias] [jump bias] [arrow model]
+                                                  official charts: human arrows vs our arrow model on the same step positions
+                                                  (defaults: test charts and the generator's settings in runs/meta.json)
   python src/flow.py songs/<Title>                the same numbers for every level of a generated song
 
 From community charting guides (see README, "What chart writers say"):
@@ -97,15 +99,14 @@ def repeats(beat, state, aud=None):
                     v = verdict(other, rows); n += 1; same += v[0]; mirror += v[1]
                     break
         return n, same, mirror
-    z = (aud - aud.mean(0)) / (aud.std(0) + 1e-6)
-    vec = {i: z[[r[2] for r in rows]].ravel() for i, rows in bars.items()}
+    from arrows import reference_steps
+    ref, sim = reference_steps(np.asarray(beat), aud)
     out = []
-    for i, rows in bars.items():
-        cands = [j for j in bars if j <= i - 2 and rhythm(bars[j]) == rhythm(rows)] if len(rows) >= 3 else []
-        if cands:
-            sims = [float(vec[i] @ vec[j] / (np.linalg.norm(vec[i]) * np.linalg.norm(vec[j]) + 1e-9)) for j in cands]
-            j = cands[int(np.argmax(sims))]
-            out.append((max(sims), *verdict(bars[j], rows)))
+    for rows in bars.values():
+        k = [r[2] for r in rows]
+        if len(rows) >= 3 and ref[k[0]] >= 0:
+            old = [tuple(int(v > 0) for v in state[ref[i]]) for i in k]
+            out.append((float(sim[k[0]]), old == arrows(rows), [flip(x) for x in old] == arrows(rows) and old != arrows(rows)))
     return out
 
 
@@ -126,6 +127,14 @@ def critique(t, beat, state, aud=None):
             **{f"bar {k}: bars per chart": len(vs) for k, vs in sorted(by_sound.items())}}
 
 
+def from_notes(d, c):
+    """A chart read back from a .sm file (d = preview.chart_json(...), c = one of d["charts"]) -> step times, beat positions, panel states."""
+    bt = np.array([b[0] for b in d["beats"]]); ts = np.array(sorted({n[0] for n in c["notes"]})); state = np.zeros((len(ts), 4), int)
+    for n in c["notes"]:
+        state[np.searchsorted(ts, n[0]), n[1]] = 2 if n[3] > n[0] else 1
+    return ts, np.interp(ts, bt, np.arange(len(bt))), state
+
+
 def demo():
     one = lambda p: [int(i == p) for i in range(4)]
     seq = lambda ps, gap=0.15: (np.arange(len(ps)) * gap, np.array([one(p) for p in ps]))
@@ -136,6 +145,10 @@ def demo():
     assert feet(*seq([2, 2, 2]))["jack"] == 2
     beat = np.array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11.0]); st = np.array([one(p) for p in [0, 1, 2, 3, 0, 1, 2, 3, 3, 1, 2, 0]])
     assert repeats(beat, st) == (2, 1, 1), repeats(beat, st)
+    from arrows import reference_steps                           # bar 3 repeats bar 0's rhythm and sound; bar 1 has another rhythm
+    rng = np.random.default_rng(0); A, B = rng.normal(size=(4, 5)), rng.normal(size=(4, 5))
+    ref, sim = reference_steps(np.array([0, 1, 2, 3, 4, 6, 8, 9, 10, 11, 12, 13, 14, 15.0]), np.concatenate([A, rng.normal(size=(2, 5)), B, A + 0.01]))
+    assert ref.tolist() == [-1] * 6 + [0, 1, 2, 3] * 2 and sim[6] < 0.5 < 0.99 < sim[10], (ref, sim)
     print("flow.py self-check passed")
 
 
@@ -145,28 +158,30 @@ if __name__ == "__main__":
     rows = {}
     if not arg.isdigit():                                       # a generated song folder: every level
         from preview import chart_json
-        d = chart_json(next(pathlib.Path(arg).glob("*.sm"))); bpm = float(str(d["bpm"]).split("-")[0].split()[0])
+        d = chart_json(next(pathlib.Path(arg).glob("*.sm")))
         for c in d["charts"]:
-            ts = sorted({n[0] for n in c["notes"]}); state = np.zeros((len(ts), 4), int)
-            for n in c["notes"]:
-                state[ts.index(n[0]), n[1]] = 2 if n[3] > n[0] else 1
-            t = np.array(ts); rows[f"level {c['meter']}"] = [critique(t, (t - d["beats"][0][0]) * bpm / 60, state)]
+            rows[f"level {c['meter']}"] = [critique(*from_notes(d, c))]
     else:
         import math, pickle, torch
         from arrows import Charts, write_arrows_many, step_audio, load_model
         meta = __import__("json").load(open("runs/meta.json")); dev = torch.device(sys.argv[2] if len(sys.argv) > 2 else "cpu")
+        opt = dict(zip(("split", "jack", "jump", "model", "ref"), sys.argv[3:]))   # defaults: test charts, the generator's own settings; ref=off blanks the "last time" input
+        jack, jump = float(opt.get("jack", meta.get("jack_bias", 0.0))), float(opt.get("jump", meta.get("jump_bias", 0.0)))
         gold = {s["id"] for s in pickle.load(open("data/index.pkl", "rb")) if s.get("gold")}
-        te = Charts("test", augment=False); model = load_model(meta["arrows"], dev)
+        te = Charts(opt.get("split", "test"), augment=False); model = load_model(opt.get("model", meta["arrows"]), dev)
         items = [x for x in te.items if x[0]["song"] in gold and x[1] >= 1 and len(x[0]["t"]) >= 60]
         pick = [items[i] for i in np.random.default_rng(0).permutation(len(items))[: int(arg)]]
-        for j, (arr, slot, style, lognps) in enumerate(pick):
-            aud = step_audio(np.load(f"data/feat/{arr['song']}.npy", mmap_mode="r"), np.round(arr["t"] * 100).astype(int) + arr["lag"])
-            out = write_arrows_many(model, [dict(t=arr["t"], beat=arr["beat"], slot=slot, style=style, nps=math.exp(lognps), audio=aud, pack=arr["pack"],
-                                                 meter=arr["meter"], seed=j, sty=(10 * arr["jump_share"], 10 * arr["hold_share"], 1))], dev)[0]
+        auds = [step_audio(np.load(f"data/feat/{arr['song']}.npy", mmap_mode="r"), np.round(arr["t"] * 100).astype(int) + arr["lag"]) for arr, *_ in pick]
+        outs = write_arrows_many(model, [dict(t=arr["t"], beat=arr["beat"], slot=slot, style=style, nps=math.exp(lognps), audio=aud, pack=arr["pack"], meter=arr["meter"],
+                                              seed=j, sty=(10 * arr["jump_share"], 10 * arr["hold_share"], 1), no_ref=opt.get("ref") == "off") for j, ((arr, slot, style, lognps), aud) in enumerate(zip(pick, auds))],
+                                 dev, jump_bias=jump, jack_bias=jack)
+        print(f"arrow model {opt.get('model', meta['arrows'])}, {opt.get('split', 'test')} charts, jack bias {jack}, jump bias {jump}" + (", 'last time' input blanked" if opt.get("ref") == "off" else ""))
+        for (arr, slot, style, lognps), aud, out in zip(pick, auds, outs):
             group = "Easy-Medium" if slot < 3 else "Hard-Challenge"
-            rows.setdefault(f"{group}, human", []).append(critique(arr["t"], arr["beat"], arr["state"], aud))
-            ob = np.array([b for b, _, _ in out]); same_steps = len(out) == len(arr["t"])      # sound per step only lines up if every step was written
-            rows.setdefault(f"{group}, ours", []).append(critique(np.interp(ob, arr["beat"], arr["t"]), ob, np.array([st for _, st, _ in out]), aud if same_steps else None))
+            h = critique(arr["t"], arr["beat"], arr["state"], aud); h["jumps, % of steps"] = 100 * arr["jump_share"]
+            ob = np.array([b for b, _, _ in out]); st = np.array([x for _, x, _ in out]); same_steps = len(out) == len(arr["t"])   # sound per step only lines up if every step was written
+            o = critique(np.interp(ob, arr["beat"], arr["t"]), ob, st, aud if same_steps else None); o["jumps, % of steps"] = 100 * float(((st > 0).sum(1) >= 2).mean())
+            rows.setdefault(f"{group}, human", []).append(h); rows.setdefault(f"{group}, ours", []).append(o)
     keys = sorted({k for v in rows.values() for r in v for k in r}, key=lambda k: (k.startswith("bar "), k))
     print(f"{'':62s}" + "".join(f"{k:>24s}" for k in rows))
     for key in keys:

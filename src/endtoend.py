@@ -2,7 +2,7 @@
 difficulties exist (older models) or which level numbers exist (level-based models, tested on official arcade DDR). The written file is read back with the standard `simfile` library and compared with the human chart
 of the same difficulty.
 
-  python src/endtoend.py [max songs] [test|val]
+  python src/endtoend.py [max songs] [test|val] [setting=value ...]
 
 Reports, per difficulty: how many generated steps land within 20 ms / 50 ms of a human step (F1), and how the generated
 charts compare with the human ones in density, rhythm (quarter / 8th / 16th share), jumps and holds.
@@ -11,7 +11,8 @@ import json, pathlib, pickle, shutil, sys
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import numpy as np, torch
 from place import usable, prf, FPS
-from arrows import load_model as load_arrows, chart_arrays
+from arrows import load_model as load_arrows, chart_arrays, step_audio
+from flow import critique, from_notes
 from generate import make, load_placer
 from preview import chart_json
 from chart import SLOT_NAMES
@@ -29,6 +30,12 @@ def shape(times, cols, ends, q):
 
 if __name__ == "__main__":
     meta = json.load(open("runs/meta.json"))
+    for kv in sys.argv[3:]:                                       # try other settings without touching runs/meta.json, e.g. arrows=a4 jack_bias=1.0 rhythm=
+        k, v = kv.split("=", 1)
+        try:
+            meta[k] = json.loads(v)
+        except ValueError:
+            meta[k] = v
     dev = torch.device("mps")
     models = (load_placer(meta["placer"], dev)[0], load_arrows(meta["arrows"], dev))
     split = sys.argv[2] if len(sys.argv) > 2 else "test"
@@ -47,7 +54,8 @@ if __name__ == "__main__":
             continue
         info = make(s["audio"], title=s["id"], out=out, style=s["style"], meta=meta, models=models, dev=dev, levels=want, honest=False)
         grids.append({"id": s["id"], "steady": info["steady"], "bpm": info["bpm"]})
-        made = chart_json(next(pathlib.Path(info["folder"]).glob("*.sm")))["charts"]
+        written = chart_json(next(pathlib.Path(info["folder"]).glob("*.sm"))); made = written["charts"]
+        mel = np.load(f"data/feat/{s['id']}.npy", mmap_mode="r")
         gen = {c["meter"]: c for c in made} if by_level else {c["name"]: c for c in made}      # asked for by level, or by name
         for c in s["charts"]:
             g = gen.get(lv(c) if by_level else SLOT_NAMES[c["slot"]])
@@ -67,6 +75,8 @@ if __name__ == "__main__":
                 mix = lambda x: np.histogram(np.diff(x) / beat_len, [0, 0.4, 0.75, 1.5, 1e9])[0] / max(len(x) - 1, 1)
                 gaps = {"human": mix(ref).tolist(), "gen": mix(est).tolist()}
             rows.append({"id": s["id"], "style": s["style"], "slot": c["slot"], "p": prf(ref, est)[0], "r": prf(ref, est)[1], "f20": prf(ref, est)[2], "f50": prf(ref, est, 5)[2], "gaps": gaps,
+                         "critic": {"human": critique(a["t"] + s["lag"] / 100, a["beat"], a["state"], step_audio(mel, ref.astype(int))),
+                                    "gen": (lambda t, b, st: critique(t, b, st, step_audio(mel, np.round(t * FPS).astype(int))))(*from_notes(written, g))},
                          "n_human": len(ref), "n_gen": len(est), "first_human": float(ref[0] / FPS), "first_gen": float(est[0] / FPS),
                          "human": human, "gen": shape([n[0] for n in g["notes"]], [n[1] for n in g["notes"]], [n[3] for n in g["notes"]], [n[2] for n in g["notes"]])})
         if i % 20 == 0:
@@ -90,6 +100,13 @@ if __name__ == "__main__":
         if r:
             h, g = np.mean([x["human"] for x in r], 0), np.mean([x["gen"] for x in r], 0)
             print(f"{SLOT_NAMES[k]:10s} " + "   ".join(f"{a:.2f}->{b:.2f}" for a, b in zip(h, g)))
+    print("\nchart critic (src/flow.py), human -> generated")
+    for name, sel in (("Beginner-Medium", lambda x: x["slot"] < 3), ("Hard-Challenge", lambda x: x["slot"] >= 3)):
+        r = [x["critic"] for x in rows if sel(x)]
+        print(f"  {name} ({len(r)} charts)")
+        for key in r[0]["human"] if r else ():
+            if "bars per chart" not in key and "in between" not in key:
+                print(f"    {key:58s} {np.nanmean([x['human'].get(key, np.nan) for x in r]):6.1f} -> {np.nanmean([x['gen'].get(key, np.nan) for x in r]):6.1f}")
     print(f"{'ALL':10s} {len(rows):6d} {np.mean([x['f20'] for x in rows]):8.3f} {np.mean([x['f50'] for x in rows]):8.3f}")
     steady = [x for x in rows if x["gaps"]]
     other = [x for x in rows if not x["gaps"]]

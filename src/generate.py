@@ -47,12 +47,18 @@ def make(path, title=None, artist="Unknown artist", out="songs", style="ddr_ac",
     safe = re.sub(r"[^\w .,'()&!+-]", "_", title).strip() or "song"
     folder = pathlib.Path(out) / safe
     folder.mkdir(parents=True, exist_ok=True)
-    if path.suffix.lower() in (".ogg", ".mp3"):
-        music = safe + path.suffix.lower()
+    # Always write Ogg Vorbis made from the same ffmpeg decode we analysed. MP3 players disagree by tens of milliseconds
+    # about where an MP3 starts; with Ogg, what StepMania plays is exactly the timeline the chart was written against.
+    music = safe + ".ogg"
+    if path.suffix.lower() == ".ogg":
         shutil.copyfile(path, folder / music)
-    else:                                       # StepMania plays ogg/mp3; convert anything else
-        music = safe + ".ogg"
-        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(path), "-c:a", "libvorbis", "-q:a", "6", str(folder / music)], check=True)
+    else:
+        import soundfile as sf
+        raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-vn", "-ac", "2", "-ar", "44100", "-f", "f32le", "-"], capture_output=True, check=True).stdout
+        pcm = np.frombuffer(raw, dtype=np.float32).reshape(-1, 2)
+        with sf.SoundFile(str(folder / music), "w", 44100, 2, format="OGG", subtype="VORBIS") as f:
+            for a in range(0, len(pcm), 44100):                 # one second at a time (libsndfile dislikes huge Ogg writes)
+                f.write(pcm[a:a + 44100])
     preview = float(grid.time_at(np.floor(grid.beat_at(mel.shape[0] / FPS * 0.35) / 4) * 4))
     (folder / (safe + ".sm")).write_text(sm_text(title, artist, music, grid, charts, preview_start=max(preview, 0)))
     info.update({"folder": str(folder), "charts": summary, "seconds": round(mel.shape[0] / FPS, 1)})

@@ -18,13 +18,17 @@ ROOT = pathlib.Path("data")
 FPS, WIN = 100, 2048
 STYLES = {"ddr_ac": 0, "ddr_cs": 1, "itg": 2, "community": 3}
 MEL_MEAN, MEL_STD = 2.1, 2.0            # measured over 300 songs
-NBEAT = 9
+NBEAT, NPOS = 9, 2                      # beat-tracker columns, then position-in-song columns
 
 
 def beat_features(logits50, beats, n):
     """Per-10ms-frame view of the beat tracker's output. Used identically in training and on new songs.
-    Columns: beat strength, bar-start strength, sin/cos of the position inside the beat at 1x, 2x, 4x, log tempo."""
-    out = np.zeros((n, NBEAT), dtype=np.float32)
+    Columns: beat strength, bar-start strength, sin/cos of the position inside the beat at 1x, 2x, 4x, log tempo,
+    then how far into the song we are and how far from its end (each capped at 30 s) - human charts leave the first
+    bars empty, and the model cannot know to do that unless it knows where the song starts."""
+    out = np.zeros((n, NBEAT + NPOS), dtype=np.float32)
+    sec = np.arange(n) / FPS
+    out[:, NBEAT], out[:, NBEAT + 1] = np.minimum(sec, 30) / 30, np.minimum(sec[::-1], 30) / 30
     lg = np.repeat(np.clip(logits50.astype(np.float32), -10, 10) / 5, 2, axis=0)[:n]
     out[: len(lg), :2] = lg
     if len(beats) >= 4:
@@ -43,9 +47,10 @@ def beat_features(logits50, beats, n):
 
 
 class Placer(nn.Module):
-    def __init__(self, d=256, layers=6, heads=4, use_beats=True):
+    def __init__(self, d=256, layers=6, heads=4, use_beats=True, use_pos=True):
         super().__init__()
-        self.use_beats = use_beats
+        self.use_beats, self.use_pos = use_beats, use_pos
+        self.posf = nn.Linear(NPOS, d)
         conv = lambda i, o, k, fs=1: [nn.Conv2d(i, o, k, stride=(1, fs), padding=(k[0] // 2, k[1] // 2)), nn.BatchNorm2d(o), nn.ReLU(), nn.MaxPool2d((1, 2))]
         self.stem = nn.Sequential(*conv(1, 32, (7, 3), 2), *conv(32, 64, (3, 3)), *conv(64, 64, (3, 3)))   # 80 bands -> 5
         self.proj = nn.Linear(320, d)
@@ -62,7 +67,9 @@ class Placer(nn.Module):
         x = self.stem(((mel - MEL_MEAN) / MEL_STD).unsqueeze(1))            # [B, 64, T, 5]
         x = self.proj(x.permute(0, 2, 1, 3).flatten(2))                     # [B, T, d]
         if self.use_beats:
-            x = x + self.beat(beat)
+            x = x + self.beat(beat[..., :NBEAT])
+        if self.use_pos:
+            x = x + self.posf(beat[..., NBEAT:])
         x = x + (self.slot(slot) + self.style(style) + self.nps(lognps.unsqueeze(-1))).unsqueeze(1)
         fine = x.transpose(1, 2)
         h = self.down(fine)
@@ -115,7 +122,7 @@ class Windows(torch.utils.data.Dataset):
         T = mel.shape[0]
         a = int(rng.integers(0, max(T - WIN, 0) + 1))
         m = np.full((WIN, 80), math.log(1e-4), dtype=np.float32)
-        b = np.zeros((WIN, NBEAT), dtype=np.float32)
+        b = np.zeros((WIN, NBEAT + NPOS), dtype=np.float32)
         n = min(WIN, T - a)
         m[:n], b[:n] = mel[a:a + n], beat[a:a + n]
         m[:n] += rng.uniform(-0.7, 0.7)                                   # random loudness
@@ -143,7 +150,7 @@ def predict(model, mel, beat, slot, style, nps, dev):
     for i in range(0, len(starts), 16):
         chunk = starts[i:i + 16]
         m = np.full((len(chunk), WIN, 80), math.log(1e-4), dtype=np.float32)
-        b = np.zeros((len(chunk), WIN, NBEAT), dtype=np.float32)
+        b = np.zeros((len(chunk), WIN, NBEAT + NPOS), dtype=np.float32)
         for j, a in enumerate(chunk):
             n = min(WIN, T - a)
             m[j, :n], b[j, :n] = mel[a:a + n], beat[a:a + n]
@@ -182,20 +189,21 @@ def prf(ref_frames, est_frames, tol=2):
 
 def load_model(name, dev):
     ck = torch.load(f"runs/{name}/best.pt", map_location="cpu")
-    model = Placer(use_beats=ck["use_beats"]).to(dev).eval()
-    model.load_state_dict(ck["model"])
+    ck["model"] = {k: v for k, v in ck["model"].items() if ck.get("use_pos", False) or not k.startswith("posf.")}
+    model = Placer(use_beats=ck["use_beats"], use_pos=ck.get("use_pos", False)).to(dev).eval()
+    model.load_state_dict(ck["model"], strict=False)
     return model, ck
 
 
-def score_songs(model, songs, dev, thr=0.3):
-    """Mean F1 at a fixed threshold over the given songs (all their charts). Used to pick the best checkpoint."""
-    fs = []
+def score_songs(model, songs, dev):
+    """Mean F1 over the given songs (all their charts), at whichever single threshold suits this checkpoint best.
+    Used to pick the best checkpoint; a fixed threshold made that choice noisy, because calibration drifts during training."""
+    probs = []
     for s in songs:
         mel, beat = song_inputs(s)
         for c in s["charts"]:
-            prob = predict(model, mel, beat, c["slot"], STYLES[s["style"]], c["nps"], dev)
-            fs.append(prf(onset_frames(s, c), peaks(prob, thr)[0])[2])
-    return float(np.mean(fs))
+            probs.append((onset_frames(s, c), predict(model, mel, beat, c["slot"], STYLES[s["style"]], c["nps"], dev)))
+    return max(float(np.mean([prf(ref, peaks(p, t)[0])[2] for ref, p in probs])) for t in (0.15, 0.2, 0.25, 0.3, 0.35, 0.4, 0.5))
 
 
 def train(a):
@@ -222,9 +230,11 @@ def train(a):
             model.eval(); f = score_songs(model, val, dev); model.train()
             log.write(json.dumps({"step": step, "loss": run, "val_f1": f, "minutes": (time.time() - t0) / 60}) + "\n"); log.flush()
             print(f"== step {step} val F1 {f:.4f} (best {max(best, f):.4f})", flush=True)
+            ck = {"model": model.state_dict(), "use_beats": not a.no_beats, "use_pos": True, "step": step, "val_f1": f}
+            torch.save(ck, out / "last.pt")
             if f > best:
                 best = f
-                torch.save({"model": model.state_dict(), "use_beats": not a.no_beats, "step": step, "val_f1": f}, out / "best.pt")
+                torch.save(ck, out / "best.pt")
 
 
 def typical_nps():
@@ -259,6 +269,14 @@ def evaluate(a):
     for slot in range(6):
         sub = [(s, c, p) for s, c, p in val if c["slot"] == slot]
         thr[slot] = float(grid[int(np.argmax([np.mean([prf(onset_frames(s, c), peaks(p, t)[0])[2] for s, c, p in sub]) for t in grid]))]) if sub else 0.3
+    # second set of thresholds for generating charts: the ones at which the model writes as many steps as humans do
+    # (median over validation charts of predicted/human step count = 1). F1 is nearly flat around its optimum, so this
+    # costs almost nothing in F1 and keeps difficulty honest.
+    fine = np.arange(0.05, 0.8, 0.0125)
+    thr_density = {}
+    for slot in range(6):
+        sub = [(s, c, p) for s, c, p in val if c["slot"] == slot]
+        thr_density[slot] = float(fine[int(np.argmin([abs(np.median([len(peaks(p, t)[0]) / len(onset_frames(s, c)) for s, c, p in sub]) - 1) for t in fine]))]) if sub else 0.3
     rows = run(a.split) if a.split != "val" else val
     res = []
     for s, c, p in rows:
@@ -267,10 +285,11 @@ def evaluate(a):
         res.append({"id": s["id"], "style": s["style"], "slot": c["slot"], "n": len(ref),
                     "p": prf(ref, est)[0], "r": prf(ref, est)[1], "f20": prf(ref, est)[2], "f50": prf(ref, est, 5)[2],
                     "f20_topn": prf(ref, peaks(p, count=len(ref))[0])[2]})
-    json.dump({"thresholds": thr, "charts": res, "checkpoint_step": ck["step"]}, open(f"runs/{a.name}/eval_{a.split}{'_typical' if a.typical else ''}.json", "w"))
+    json.dump({"thresholds": thr, "thresholds_density": thr_density, "charts": res, "checkpoint_step": ck["step"]}, open(f"runs/{a.name}/eval_{a.split}{'_typical' if a.typical else ''}.json", "w"))
     names = ["Beginner", "Easy", "Medium", "Hard", "Challenge", "Edit"]
     mean = lambda rs, k: np.mean([r[k] for r in rs]) if rs else float("nan")
     print(f"{a.name} on {a.split}{' (typical density, not the chart\'s own)' if a.typical else ''}: {len(res)} charts from {len({r['id'] for r in res})} songs; thresholds {({names[k]: round(v, 3) for k, v in thr.items()})}")
+    print("thresholds that match human step counts:", {names[k]: round(v, 3) for k, v in thr_density.items()})
     print(f"{'group':12s} {'charts':>6s} {'prec':>6s} {'recall':>6s} {'F1@20ms':>8s} {'F1@50ms':>8s} {'F1 topN':>8s}")
     groups = [("ALL", res)] + [(names[k], [r for r in res if r["slot"] == k]) for k in range(6)] + [(st, [r for r in res if r["style"] == st]) for st in STYLES]
     for g, rs in groups:

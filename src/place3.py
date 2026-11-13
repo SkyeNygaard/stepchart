@@ -70,16 +70,19 @@ def soft_target(frames, a, n):
 
 
 class Windows3(torch.utils.data.Dataset):
-    def __init__(self, n):
-        self.songs = [i for i, s in enumerate(index()) if s["split"] == "train" and usable(s)]
-        self.n = n
+    def __init__(self, n, quality=False):
+        """quality: draw songs in proportion to their quality weight (src/quality.py) and tell the model the unified
+        level number; otherwise every usable song is equally likely and the pack's own number is used."""
+        self.songs = [i for i, s in enumerate(index()) if s["split"] == "train" and usable(s) and (s.get("q", 1.0) > 0 or not quality)]
+        w = np.array([index()[i].get("q", 1.0) if quality else 1.0 for i in self.songs])
+        self.p, self.level_key, self.n = w / w.sum(), "level" if quality else "meter", n
 
     def __len__(self):
         return self.n
 
     def __getitem__(self, i):
         rng = np.random.default_rng()
-        s = index()[self.songs[rng.integers(len(self.songs))]]
+        s = index()[self.songs[rng.choice(len(self.songs), p=self.p)]]
         c = s["charts"][rng.integers(len(s["charts"]))]
         mel, beat = song_inputs(s)
         T = mel.shape[0]
@@ -96,17 +99,17 @@ class Windows3(torch.utils.data.Dataset):
         # what the model is told this time: nothing extra / level+pack / level+pack+density / a random mix
         u = rng.random()
         give_pack, give_meter, told = (0, 0, 0) if u < 0.25 else (1, 1, 0) if u < 0.55 else (1, 1, 1) if u < 0.8 else tuple(rng.integers(0, 2, 3))
-        return (m, b, c["slot"], STYLES[s["style"]], PACK_INDEX.get(s["pack"], 0) * give_pack, meter_index(c["meter"]) * give_meter,
+        return (m, b, c["slot"], STYLES[s["style"]], PACK_INDEX.get(s["pack"], 0) * give_pack, meter_index(c.get(self.level_key, c["meter"])) * give_meter,
                 np.float32(math.log(c["nps"])), np.float32(told), np.stack([y, y_any]), w)
 
 
-def condition(s, c, mode):
-    """(pack index, level index, steps per second or None) the model is given in each scoring mode."""
+def condition(s, c, mode, level_key="meter"):
+    """(pack index, level index, steps per second or None) the model is given in each scoring mode.
+    level_key: "meter" = the pack's own level number; "level" = the unified one (models trained with --quality)."""
     if mode == "slot":
         return 0, 0, None
-    if mode == "level":
-        return PACK_INDEX.get(s["pack"], 0), meter_index(c["meter"]), None
-    return PACK_INDEX.get(s["pack"], 0), meter_index(c["meter"]), c["nps"]        # "told"
+    lv = meter_index(c.get(level_key, c["meter"]))
+    return PACK_INDEX.get(s["pack"], 0), lv, (c["nps"] if mode == "told" else None)
 
 
 @torch.no_grad()
@@ -145,12 +148,12 @@ def load_model(name, dev, which="best"):
     return model, ck
 
 
-def score_songs(model, songs, dev, mode="level"):
+def score_songs(model, songs, dev, mode="level", level_key="meter"):
     probs = []
     for s in songs:
         mel, beat = song_inputs(s)
         for c in s["charts"]:
-            pack, meter, nps = condition(s, c, mode)
+            pack, meter, nps = condition(s, c, mode, level_key)
             probs.append((onset_frames(s, c), predict3(model, mel, beat, c["slot"], STYLES[s["style"]], dev, pack, meter, nps)))
     return max(float(np.mean([prf(ref, peaks(p, t)[0])[2] for ref, p in probs])) for t in (0.15, 0.2, 0.25, 0.3, 0.35, 0.4, 0.5))
 
@@ -159,12 +162,17 @@ def train(a):
     dev = torch.device("mps")
     out = pathlib.Path("runs") / a.name; out.mkdir(parents=True, exist_ok=True)
     model = Placer3(use_beats=not a.no_beats).to(dev)
+    if a.init:                                                   # continue from an earlier model instead of from scratch
+        model.load_state_dict(torch.load(f"runs/{a.init}/best.pt", map_location="cpu")["model"])
     ema = copy.deepcopy(model).eval()
+    level_key = "level" if a.quality else "meter"
     print(f"{sum(p.numel() for p in model.parameters()) / 1e6:.1f}M parameters; {len(PACK_INDEX)} packs", flush=True)
-    dl = torch.utils.data.DataLoader(Windows3(a.steps * a.batch), batch_size=a.batch, num_workers=6, persistent_workers=True, drop_last=True)
+    dl = torch.utils.data.DataLoader(Windows3(a.steps * a.batch, a.quality), batch_size=a.batch, num_workers=6, persistent_workers=True, drop_last=True)
     opt = torch.optim.AdamW(model.parameters(), lr=a.lr, weight_decay=0.01)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, a.lr, total_steps=a.steps, pct_start=0.05)
     val = [s for s in index() if s["split"] == "val" and usable(s)][:: 4][:60]
+    if a.quality:                                                # choose checkpoints on official charts, the ones we trust most
+        val = [s for s in index() if s["split"] == "val" and usable(s) and s.get("gold")][:: 2][:60]
     best, t0, run = -1, time.time(), 0.0
     log = open(out / "log.jsonl", "a")
     for step, batch in enumerate(dl, 1):
@@ -183,10 +191,10 @@ def train(a):
             print(f"step {step} loss {run:.4f} {(time.time() - t0) / step:.2f}s/step", flush=True)
         if step % a.eval_every == 0 or step == a.steps:
             ema.load_state_dict({**ema.state_dict(), **{k: v for k, v in model.state_dict().items() if "running_" in k or "num_batches" in k}})
-            f = score_songs(ema, val, dev)
+            f = score_songs(ema, val, dev, level_key=level_key)
             log.write(json.dumps({"step": step, "loss": run, "val_f1_level_mode": f, "minutes": (time.time() - t0) / 60}) + "\n"); log.flush()
             print(f"== step {step} val F1 (told level+pack) {f:.4f} (best {max(best, f):.4f})", flush=True)
-            ck = {"model": ema.state_dict(), "use_beats": not a.no_beats, "n_packs": len(PACK_INDEX), "packs": sorted(STYLE_OF), "step": step, "val_f1": f}
+            ck = {"model": ema.state_dict(), "use_beats": not a.no_beats, "n_packs": len(PACK_INDEX), "packs": sorted(STYLE_OF), "step": step, "val_f1": f, "level_key": level_key}
             torch.save(ck, out / "last.pt")
             if f > best:
                 best = f
@@ -202,4 +210,6 @@ if __name__ == "__main__":
     ap.add_argument("--batch", type=int, default=16)
     ap.add_argument("--lr", type=float, default=4e-4)
     ap.add_argument("--eval-every", type=int, default=1000)
+    ap.add_argument("--quality", action="store_true", help="draw better-made charts more often; use unified level numbers (src/quality.py)")
+    ap.add_argument("--init", help="start from this model's weights (fine-tuning)")
     train(ap.parse_args())

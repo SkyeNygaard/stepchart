@@ -6,8 +6,9 @@
 
 Score = F1 with one-to-one matching inside 20 ms, averaged over charts. One threshold per difficulty, chosen on
 validation songs, then frozen. Reported on
+  GOLD       the official charts among the benchmark songs - the best-made data, reported first (src/quality.py)
   BENCHMARK  the 172 test songs frozen in data/benchmark_test_ids.json (unchanged since the first model)
-  POP        test songs from the pop packs added later (src/packs.py: POP)
+  POP        test songs from the pop packs added later (src/packs.py: POP), minus the rejected Dance Praise packs
 Also saves every chart's raw probabilities to runs/<model>/probs_<mode>.pkl for offline experiments."""
 import json, pathlib, pickle, sys
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
@@ -48,7 +49,7 @@ if __name__ == "__main__":
     if (pathlib.Path("runs") / name / "best.pt").exists() and "n_packs" in torch.load(f"runs/{name}/best.pt", map_location="cpu"):
         from place3 import load_model, predict3, condition
         model, ck = load_model(name, dev)
-        run = lambda s, c, mel, beat: predict3(model, mel, beat, c["slot"], STYLES[s["style"]], dev, *condition(s, c, mode))
+        run = lambda s, c, mel, beat: predict3(model, mel, beat, c["slot"], STYLES[s["style"]], dev, *condition(s, c, mode, ck.get("level_key", "meter")))
     else:
         model, ck = load2(name, dev)
         typ = typical_nps()
@@ -63,7 +64,9 @@ if __name__ == "__main__":
     thr = tune({k: v for k, v in prob.items() if k[0] == "val"}, ref)
     bench_ids = set(json.load(open("data/benchmark_test_ids.json")))
     print(f"{name}, mode '{mode}', checkpoint step {ck['step']}; thresholds {({NAMES[k]: round(v, 3) for k, v in thr.items()})}")
+    test = [k for k in prob if k[0] == "test"]
     out = {"thresholds": thr, "step": ck["step"],
-           "benchmark": table("BENCHMARK (172 frozen test songs)", [k for k in prob if k[0] == "test" and k[1] in bench_ids], prob, ref, thr),
-           "pop": table("POP test songs", [k for k in prob if k[0] == "test" and info[k]["pack"] in POP_PACKS], prob, ref, thr)}
+           "gold": table("GOLD: official charts among the benchmark songs (arcade + console DDR, In The Groove)", [k for k in test if k[1] in bench_ids and info[k].get("gold")], prob, ref, thr),
+           "benchmark": table("BENCHMARK (172 frozen test songs)", [k for k in test if k[1] in bench_ids], prob, ref, thr),
+           "pop": table("POP test songs", [k for k in test if info[k]["pack"] in POP_PACKS and info[k].get("q", 1) > 0], prob, ref, thr)}
     json.dump(out, open(f"runs/{name}/bench_{mode}.json", "w"))

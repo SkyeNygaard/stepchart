@@ -46,19 +46,20 @@ class Placer(nn.Module):
     def __init__(self, d=256, layers=6, heads=4, use_beats=True):
         super().__init__()
         self.use_beats = use_beats
-        conv = lambda i, o, k: [nn.Conv2d(i, o, k, padding=(k[0] // 2, k[1] // 2)), nn.BatchNorm2d(o), nn.ReLU(), nn.MaxPool2d((1, 2))]
-        self.stem = nn.Sequential(*conv(1, 32, (7, 3)), *conv(32, 64, (3, 3)), *conv(64, 64, (3, 3)))   # 80 bands -> 10
-        self.proj = nn.Linear(640, d)
+        conv = lambda i, o, k, fs=1: [nn.Conv2d(i, o, k, stride=(1, fs), padding=(k[0] // 2, k[1] // 2)), nn.BatchNorm2d(o), nn.ReLU(), nn.MaxPool2d((1, 2))]
+        self.stem = nn.Sequential(*conv(1, 32, (7, 3), 2), *conv(32, 64, (3, 3)), *conv(64, 64, (3, 3)))   # 80 bands -> 5
+        self.proj = nn.Linear(320, d)
         self.beat = nn.Linear(NBEAT, d)
         self.slot, self.style, self.nps = nn.Embedding(6, d), nn.Embedding(4, d), nn.Linear(1, d)
-        self.down = nn.Conv1d(d, d, 4, stride=2, padding=1)                 # transformer runs at 50 frames/second
+        # the transformer (long-range rhythm) runs at 25 frames/second; exact timing comes from the 100/s path it is joined with
+        self.down = nn.Sequential(nn.Conv1d(d, d, 4, stride=2, padding=1), nn.GELU(), nn.Conv1d(d, d, 4, stride=2, padding=1))
         self.pos = nn.Conv1d(d, d, 31, padding=15, groups=16)               # convolutional position signal
         self.tf = nn.TransformerEncoder(nn.TransformerEncoderLayer(d, heads, 4 * d, 0.1, "gelu", batch_first=True, norm_first=True), layers)
-        self.up = nn.ConvTranspose1d(d, d, 4, stride=2, padding=1)
-        self.head = nn.Sequential(nn.Conv1d(2 * d, d, 5, padding=2), nn.GELU(), nn.Conv1d(d, 1, 1))
+        self.up = nn.Sequential(nn.ConvTranspose1d(d, d, 4, stride=2, padding=1), nn.GELU(), nn.ConvTranspose1d(d, d, 4, stride=2, padding=1))
+        self.head = nn.Sequential(nn.Conv1d(2 * d, 128, 5, padding=2), nn.GELU(), nn.Conv1d(128, 1, 1))
 
     def forward(self, mel, beat, slot, style, lognps):
-        x = self.stem(((mel - MEL_MEAN) / MEL_STD).unsqueeze(1))            # [B, 64, T, 10]
+        x = self.stem(((mel - MEL_MEAN) / MEL_STD).unsqueeze(1))            # [B, 64, T, 5]
         x = self.proj(x.permute(0, 2, 1, 3).flatten(2))                     # [B, T, d]
         if self.use_beats:
             x = x + self.beat(beat)

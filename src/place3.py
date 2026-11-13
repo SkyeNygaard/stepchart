@@ -22,9 +22,9 @@ os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import numpy as np, torch, torch.nn as nn, torch.nn.functional as F
 from place import Placer, index, usable, song_inputs, onset_frames, peaks, prf, STYLES, FPS, WIN, NBEAT, NPOS, MEL_MEAN, MEL_STD
-from packs import STYLE_OF
+from packs import STYLE_OF, ORDER
 
-PACK_INDEX = {pid: i + 1 for i, pid in enumerate(sorted(STYLE_OF))}      # 0 = pack not specified
+PACK_INDEX = {pid: i + 1 for i, pid in enumerate(ORDER)}                 # 0 = pack not specified; ORDER only ever grows at the end
 NMETER = 26                                                               # level numbers 1..25; 0 = not specified
 
 
@@ -143,8 +143,8 @@ def predict3(model, mel, beat, slot, style, dev, pack=0, meter=0, nps=None):
 
 def load_model(name, dev, which="best"):
     ck = torch.load(f"runs/{name}/{which}.pt", map_location="cpu")
-    # pack numbers are positions in the sorted pack list; adding a pack to packs.py would silently renumber them
-    assert ck["packs"] == sorted(STYLE_OF), "src/packs.py changed since this model was trained: its pack numbers no longer match"
+    # pack numbers are positions in packs.ORDER; packs may be appended there, but never inserted or removed
+    assert ck["packs"] == ORDER[:len(ck["packs"])], "src/packs.py ORDER changed under this model: its pack numbers no longer match"
     model = Placer3(n_packs=ck["n_packs"], use_beats=ck["use_beats"]).to(dev).eval()
     model.load_state_dict(ck["model"])
     return model, ck
@@ -196,7 +196,7 @@ def train(a):
             f = score_songs(ema, val, dev, level_key=level_key)
             log.write(json.dumps({"step": step, "loss": run, "val_f1_level_mode": f, "minutes": (time.time() - t0) / 60}) + "\n"); log.flush()
             print(f"== step {step} val F1 (told level+pack) {f:.4f} (best {max(best, f):.4f})", flush=True)
-            ck = {"model": ema.state_dict(), "use_beats": not a.no_beats, "n_packs": len(PACK_INDEX), "packs": sorted(STYLE_OF), "step": step, "val_f1": f, "level_key": level_key}
+            ck = {"model": ema.state_dict(), "use_beats": not a.no_beats, "n_packs": len(PACK_INDEX), "packs": list(ORDER), "step": step, "val_f1": f, "level_key": level_key}
             torch.save(ck, out / "last.pt")
             if f > best:
                 best = f

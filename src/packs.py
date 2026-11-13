@@ -26,4 +26,14 @@ POP = {
 for _style, _ids in POP.items():
     PACKS[_style] = PACKS[_style] + _ids
 POP_PACKS = {pid for ids in POP.values() for pid in ids}
+# Models that are told the pack know packs by position in ORDER. The first 119 positions (everything above, sorted) are
+# what timing model v3 was trained with; anything added later is appended, never inserted, so old models stay valid.
+ORDER = sorted(pid for ids in PACKS.values() for pid in ids)
+
+# Added 2026-11-13 (second batch): fan-made "DDR mixes" - DDR-style charts in five difficulties, much of it on J-pop and
+# pop. Quality varies, so these get their training weight from the automatic checks in quality.py, not from reputation.
+FANMIX = [10169, 806, 6344, 815, 10160, 6369, 10768, 10090, 6234, 810, 6224, 10147, 844, 845, 6229, 6228, 6223, 10077,
+          6352, 6357, 6356, 10145, 6350, 6222, 6221, 1186, 10164, 10163, 6329, 1116, 1115, 829, 830]
+PACKS["community"] = PACKS["community"] + FANMIX
+ORDER = ORDER + FANMIX
 STYLE_OF = {pid: style for style, ids in PACKS.items() for pid in ids}

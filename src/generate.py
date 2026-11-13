@@ -74,7 +74,8 @@ def make(path, title=None, artist=None, out="songs", style="ddr_ac", seed=0, slo
     # what to write: (named difficulty 0-4, level number or None)
     wanted = [(int(meta["level_slots"][str(lv)]), int(lv)) for lv in (levels or meta["levels"])] if by_level else [(sl, None) for sl in slots]
     # 1. timing: where the steps go, for every chart wanted
-    todo = []
+    hamming = np.hamming(5) / np.hamming(5).sum()
+    picked = []                                                   # (slot, level, tick positions, smoothed probability curve)
     for slot, level in wanted:
         if by_level:                                            # ask for a level number in the style of one game release
             prob = predict3(placer, mel, bf, slot, STYLES[style], dev, pack=pack, meter=level, nps=meta["level_nps"][str(level)] * density)
@@ -90,7 +91,27 @@ def make(path, title=None, artist=None, out="songs", style="ddr_ac", seed=0, slo
         idx, strength = idx[keep], strength[keep]
         if len(idx) < 8:
             continue
-        b = quantize(idx / FPS, strength, grid, step=GRID_STEP[slot], allow_triplets=slot >= 3) / TICKS
+        picked.append((slot, level, quantize(idx / FPS, strength, grid, step=GRID_STEP[slot], allow_triplets=slot >= 3), np.convolve(prob, hamming, "same")))
+    # 1b. one song, one ladder: every level's steps are taken from the steps of the level above it (in human chart sets
+    #     91-94% of an easier chart's steps reappear in the harder one). Going down from the hardest chart, a level keeps
+    #     as many steps as it chose on its own, picked from the harder chart's steps by its own model's confidence there.
+    if by_level and len(picked) > 1:
+        picked.sort(key=lambda x: -x[1])
+        for i in range(1, len(picked)):
+            slot, level, own, sm = picked[i]
+            above = picked[i - 1][2]
+            unit = int(GRID_STEP[slot] * TICKS)
+            fits = (above % unit == 0) | ((above % (TICKS // 3) == 0) if slot >= 3 else False)       # on this difficulty's grid
+            fr = np.clip(np.round(grid.time_at(above / TICKS) * FPS).astype(int), 1, len(sm) - 2)
+            conf = np.maximum(np.maximum(sm[fr - 1], sm[fr]), sm[fr + 1]) / np.array(meta["class_thresholds"][str(slot)])[rhythm_class(above / TICKS)]
+            order = np.argsort(-np.where(fits, conf, -1.0))[: min(len(own), int(fits.sum()))]
+            picked[i] = (slot, level, np.sort(above[order]), sm)
+        picked.sort(key=lambda x: x[1])
+    todo = []
+    for slot, level, ticks, _ in picked:
+        if len(ticks) < 8:
+            continue
+        b = ticks / TICKS
         t = grid.time_at(b)
         js, hs = meta.get("arrow_style", {}).get(str(slot), (0, 0))  # typical share of jumps and of holds for this difficulty
         todo.append(dict(t=t, beat=b, slot=slot, style=STYLES[style], nps=len(b) / max(t[-1] - t[0], 1.0), level=level,

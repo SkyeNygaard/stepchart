@@ -17,6 +17,9 @@ STYLES = {"ddr_ac": 0, "ddr_cs": 1, "itg": 2, "community": 3}
 NTOK, NDUR, LOOK, CTX = 81, 40, 4, 192
 NF = 2 * (LOOK + 1) + 4
 NAUD = 30
+WRITE_CTX = 96        # earlier steps the writer looks back on when generating. Trained with up to 192, but measured on
+                      # validation charts the uncertainty is 1.15 with 64-128 steps of history against 1.11 with 128-192,
+                      # and half the window makes chart writing about twice as fast.
 POW3 = np.array([1, 3, 9, 27])
 # every token as 4 panel states (0 nothing, 1 tap, 2 hold start)
 TOK_PANELS = np.array([[(k // 3 ** p) % 3 for p in range(4)] for k in range(NTOK)])
@@ -191,6 +194,7 @@ def train(a):
     dev = torch.device("mps")
     out = pathlib.Path("runs") / a.name; out.mkdir(parents=True, exist_ok=True)
     from place3 import PACK_INDEX
+    from packs import ORDER
     model = Arrows(use_audio=not a.no_audio, n_packs=len(PACK_INDEX)).to(dev)
     print(f"{sum(p.numel() for p in model.parameters()) / 1e6:.1f}M parameters", flush=True)
     dl = torch.utils.data.DataLoader(Charts("train", a.steps * a.batch), batch_size=a.batch, num_workers=4, drop_last=True)
@@ -214,7 +218,7 @@ def train(a):
             model.train()
             log.write(json.dumps({"step": step, "train": run, "val_arrow_nats": r[0], "val_hold_nats": r[1], "val_acc": r[2]}) + "\n"); log.flush()
             print(f"== step {step} val arrow loss {r[0]:.4f} hold-length loss {r[1]:.4f} accuracy {r[2]:.3f}", flush=True)
-            ck = {"model": model.state_dict(), "step": step, "val": r.tolist(), "use_audio": not a.no_audio, "n_packs": model.n_packs, "packs": sorted(PACK_INDEX)}
+            ck = {"model": model.state_dict(), "step": step, "val": r.tolist(), "use_audio": not a.no_audio, "n_packs": model.n_packs, "packs": list(ORDER)}
             torch.save(ck, out / "last.pt")
             if r[0] < best:
                 best = r[0]
@@ -224,8 +228,8 @@ def train(a):
 def load_model(name, dev):
     ck = torch.load(f"runs/{name}/best.pt", map_location="cpu")
     if ck.get("packs"):
-        from place3 import PACK_INDEX
-        assert ck["packs"] == sorted(PACK_INDEX), "src/packs.py changed since this model was trained: its pack numbers no longer match"
+        from packs import ORDER
+        assert ck["packs"] == ORDER[:len(ck["packs"])], "src/packs.py ORDER changed under this model: its pack numbers no longer match"
     model = Arrows(use_audio=ck.get("use_audio", False), n_packs=ck.get("n_packs", 0)).to(dev).eval()
     model.load_state_dict(ck["model"], strict=False)       # older checkpoints have no audio layer; it is unused for them
     return model
@@ -255,7 +259,7 @@ def write_arrows_many(model, charts, dev, temperature=1.0, max_feet=2, jump_bias
     feet = (TOK_PANELS > 0).sum(1)
     for i in range(max(n, default=0)):
         act = [j for j in range(C) if n[j] > i]
-        a = max(0, i + 1 - CTX)
+        a = max(0, i + 1 - WRITE_CTX)
         f, sub, bar, prev = [], [], [], []
         for j in act:
             held[j][i] = ends[j] > charts[j]["beat"][i] + 1e-6

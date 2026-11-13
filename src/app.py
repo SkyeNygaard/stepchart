@@ -4,9 +4,10 @@
   .venv/bin/python src/app.py --device mps   (faster; only when no training job is using the GPU)
 
 Runs on this computer only (it listens on 127.0.0.1). Dropped files are saved under songs/_uploads/ and the generated
-song folder (chart, audio, play page) goes to songs/<title>/. Standard library only - no web framework.
+song folder (chart, audio, play page) goes to songs/<title>/. Ratings given on a play page are appended to
+songs/ratings.jsonl (song, level, rating, tags, note, and how the play went). Standard library only - no web framework.
 """
-import argparse, http.server, json, os, pathlib, re, sys, threading, urllib.parse
+import argparse, http.server, json, os, pathlib, re, sys, threading, time, urllib.parse
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 os.chdir(ROOT)
 sys.path.insert(0, str(ROOT / "src"))
@@ -72,7 +73,20 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 left -= len(chunk)
 
     def do_POST(self):
-        if urllib.parse.urlparse(self.path).path != "/add":
+        route = urllib.parse.urlparse(self.path).path
+        if route == "/rate":                                   # a rating from the play page: one line in songs/ratings.jsonl
+            try:
+                body = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length", 0)), 20000)))
+                body["when"] = time.strftime("%Y-%m-%d %H:%M:%S")
+                info = ROOT / "songs" / pathlib.PurePosixPath(str(body.get("song", ""))).name / "info.json"
+                if info.exists():                               # which models wrote the chart being rated
+                    body["models"] = json.loads(info.read_text()).get("models")
+                with LOCK, open(ROOT / "songs" / "ratings.jsonl", "a") as fh:
+                    fh.write(json.dumps(body) + "\n")
+                return self.reply(200, "{}")
+            except Exception as e:
+                return self.reply(400, json.dumps({"error": repr(e)[:200]}))
+        if route != "/add":
             return self.send_error(404)
         name = pathlib.PurePosixPath(urllib.parse.unquote(self.headers.get("X-Filename", "song")).replace("\\", "/")).name
         name = re.sub(r"[^\w .,'()&!+\[\]-]", "_", name).strip(". ") or "song"

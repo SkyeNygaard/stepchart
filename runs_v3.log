@@ -34,3 +34,28 @@ step 3000 loss 0.0916 0.35s/step
 == step 3000 val F1 (told level+pack) 0.7471 (best 0.7471)
 step 3100 loss 0.0916 0.35s/step
 step 3200 loss 0.0887 0.35s/step
+step 3300 loss 0.0861 0.35s/step
+step 3400 loss 0.0883 0.35s/step
+step 3500 loss 0.0889 0.35s/step
+step 3600 loss 0.0917 0.35s/step
+step 3700 loss 0.0900 0.35s/step
+step 3800 loss 0.0889 0.35s/step
+step 3900 loss 0.0913 0.35s/step
+step 4000 loss 0.0892 0.35s/step
+== step 4000 val F1 (told level+pack) 0.7511 (best 0.7511)
+step 4100 loss 0.0906 0.36s/step
+step 4200 loss 0.0923 0.36s/step
+step 4300 loss 0.0899 0.36s/step
+step 4400 loss 0.0882 0.36s/step
+step 4500 loss 0.0886 0.36s/step
+step 4600 loss 0.0878 0.36s/step
+step 4700 loss 0.0872 0.36s/step
+step 4800 loss 0.0907 0.36s/step
+step 4900 loss 0.0886 0.36s/step
+step 5000 loss 0.0854 0.36s/step
+== step 5000 val F1 (told level+pack) 0.7540 (best 0.7540)
+step 5100 loss 0.0894 0.36s/step
+step 5200 loss 0.0878 0.36s/step
+step 5300 loss 0.0873 0.36s/step
+step 5400 loss 0.0901 0.36s/step
+step 5500 loss 0.0860 0.36s/step

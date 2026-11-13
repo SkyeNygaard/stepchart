@@ -70,5 +70,9 @@ if __name__ == "__main__":
                       + f" | sync {info['charts'][-1]['sync_shift_ms']:+d} ms" if info["charts"] else " | no charts", flush=True)
             except Exception as e:
                 print("FAILED", path, repr(e)[:200], flush=True)
+    else:                                   # no arguments: refresh every play page (after the page design changes) and the index
+        import preview
+        for f in sorted(pathlib.Path("songs").glob("*/info.json")):
+            preview.write(f.parent)
     write_index()
     print("wrote songs/index.html")

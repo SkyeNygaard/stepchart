@@ -1,6 +1,6 @@
 """Make a self-contained play.html next to a song's .sm file: plays the song, scrolls the arrows, and lets you play
-with the arrow keys (or D F J K). Before the first key press it plays itself. Two optional clicks let you check sync by
-ear: one on every beat line (is the tempo grid on the music?) and one on every step (are the steps on the music?).
+with the arrow keys (or A S W D). A button lets it play itself instead. Two optional ticks let you check sync by ear:
+one on every beat line (is the tempo grid on the music?) and one on every step (are the steps on the music?).
 
   python src/preview.py songs/SomeSong        (or several folders)
 
@@ -15,39 +15,44 @@ from simfile.timing.engine import TimingEngine
 
 PAGE = r"""<!doctype html><meta charset="utf-8"><title>__TITLE__</title>
 <style>
- body{margin:0;background:#101218;color:#e8e8ee;font:15px/1.4 system-ui,sans-serif;display:flex;flex-direction:column;align-items:center}
- h1{font-size:18px;margin:14px 0 2px} .sub{color:#9aa0b0;margin-bottom:8px;text-align:center}
- .row{display:flex;gap:12px;flex-wrap:wrap;justify-content:center;align-items:center;margin:6px 0;max-width:640px}
- button{background:#232733;color:#e8e8ee;border:1px solid #3a4052;border-radius:6px;padding:6px 12px;font:inherit;cursor:pointer}
- button.on{background:#3b6cf6;border-color:#3b6cf6} canvas{background:#0a0b10;border-radius:8px;margin:8px 0}
- audio{width:min(560px,94vw)} label{color:#9aa0b0} a{color:#7aa7ff} kbd{background:#232733;border:1px solid #3a4052;border-radius:4px;padding:1px 6px}
+ body{margin:0;background:#0d0f14;color:#e8e8ee;font:15px/1.4 system-ui,sans-serif;display:flex;flex-direction:column;align-items:center}
+ h1{font-size:19px;margin:14px 0 2px} .sub{color:#9aa0b0;margin-bottom:8px;text-align:center}
+ .row{display:flex;gap:14px;flex-wrap:wrap;justify-content:center;align-items:center;margin:6px 0;max-width:680px}
+ button{background:#1e222d;color:#e8e8ee;border:1px solid #343a4a;border-radius:7px;padding:6px 13px;font:inherit;cursor:pointer}
+ button.on{background:#3b6cf6;border-color:#3b6cf6} canvas{border-radius:10px;margin:8px 0;outline:none}
+ audio{width:min(560px,94vw)} label{color:#9aa0b0} a{color:#7aa7ff} kbd{background:#1e222d;border:1px solid #343a4a;border-radius:4px;padding:1px 6px}
+ details{color:#9aa0b0;max-width:640px} summary{cursor:pointer}
 </style>
 <h1>__TITLE__</h1><div class="sub" id="sub"></div>
 <div class="row" id="diffs"></div>
-<canvas id="c" width="360" height="600"></canvas>
+<canvas id="c"></canvas>
 <audio id="a" src="__MUSIC__" controls preload="auto"></audio>
-<div class="row"><span>Play: <kbd>←</kbd> <kbd>↓</kbd> <kbd>↑</kbd> <kbd>→</kbd> or <kbd>D</kbd> <kbd>F</kbd> <kbd>J</kbd> <kbd>K</kbd> · <kbd>Space</kbd> start/pause · <kbd>R</kbd> restart</span></div>
-<div class="row"><label><input type="checkbox" id="tick" checked> click on every step</label>
- <label><input type="checkbox" id="beat"> click on every beat (sync check)</label></div>
-<div class="row"><label>scroll speed <input type="range" id="speed" min="200" max="1000" value="520"></label>
- <label title="Raise this if hits that feel on time are judged early (Bluetooth speakers add delay)">audio delay <input type="range" id="delay" min="-100" max="300" value="0"> <span id="delayv">0</span> ms</label></div>
+<div class="row"><span><kbd>←</kbd><kbd>↓</kbd><kbd>↑</kbd><kbd>→</kbd> or <kbd>A</kbd><kbd>S</kbd><kbd>W</kbd><kbd>D</kbd> to step · <kbd>Space</kbd> start / pause · <kbd>R</kbd> restart</span>
+ <button id="auto">watch it play itself</button></div>
+<div class="row"><label>speed <input type="range" id="speed" min="250" max="1100" value="560"></label>
+ <label title="If your hits are judged early or late even when they feel right (Bluetooth speakers add delay), move this">audio delay <input type="range" id="delay" min="-100" max="300" value="0"> <span id="delayv">0</span> ms</label></div>
+<details><summary>Check the sync by ear</summary>
+ <div class="row"><label><input type="checkbox" id="beat"> tick on every beat (is the tempo grid on the music?)</label>
+ <label><input type="checkbox" id="tick"> tick on every step (are the steps on the music?)</label></div></details>
 <div class="row"><a href="../index.html">← all songs</a></div>
 <script>
 const D = __DATA__;
-const cv = document.getElementById('c'), g = cv.getContext('2d'), au = document.getElementById('a');
-const COLS = [60, 140, 220, 300], ROT = [Math.PI/2, 0, Math.PI, -Math.PI/2], Y0 = 70;   // Left, Down, Up, Right
-const COLOR = q => q==4 ? '#ff4d5e' : q==8 ? '#4d8dff' : q==16 ? '#ffd23f' : '#3fdc7a';     // quarter, 8th, 16th, other
-const KEYS = {ArrowLeft:0, ArrowDown:1, ArrowUp:2, ArrowRight:3, KeyD:0, KeyF:1, KeyJ:2, KeyK:3};
+const W = 400, H = 640, cv = document.getElementById('c'), g = cv.getContext('2d'), au = document.getElementById('a');
+const dpr = Math.max(1, window.devicePixelRatio || 1); cv.width = W * dpr; cv.height = H * dpr; cv.style.width = W + 'px'; cv.style.height = H + 'px'; g.scale(dpr, dpr);
+const COLS = [80, 160, 240, 320], ROT = [Math.PI/2, 0, Math.PI, -Math.PI/2], Y0 = 92;       // Left, Down, Up, Right
+const COLOR = q => q==4 ? ['#ff6b7a','#d92743'] : q==8 ? ['#6aa5ff','#2a62e0'] : q==16 ? ['#ffe27a','#e0a514'] : ['#6bea9c','#1fa85a'];   // quarter, 8th, 16th, other
+const KEYS = {ArrowLeft:0, ArrowDown:1, ArrowUp:2, ArrowRight:3, KeyA:0, KeyS:1, KeyW:2, KeyD:3};
 // timing windows in seconds, as in the arcade game: name, colour, points
-const WINS = [[0.0225,'MARVELOUS','#7df9ff',3],[0.045,'PERFECT','#ffe066',3],[0.09,'GREAT','#6dff8a',2],[0.135,'GOOD','#7aa7ff',1],[0.18,'ALMOST','#ff9de1',0]];
-let cur = D.charts[Math.min(1, D.charts.length-1)], ac = null, tickNext = 0, beatNext = 0, lastT = 0;
-let st, p0, holds, down = [0,0,0,0], playing, combo, maxCombo, counts, pts, judged, flash, done;
+const WINS = [[0.0225,'MARVELOUS','#8ff7ff',3],[0.045,'PERFECT','#ffe680',3],[0.09,'GREAT','#7dff9a',2],[0.135,'GOOD','#8fb6ff',1],[0.18,'ALMOST','#ffa8e4',0]];
+let cur = D.charts[Math.min(1, D.charts.length-1)], ac = null, tickNext = 0, beatNext = 0, lastT = 0, auto = false;
+let st, p0, holds, down = [0,0,0,0], pressedAt = [0,0,0,0], rings = [], playing, combo, maxCombo, counts, pts, judged, flash, done, errs;
 const el = id => document.getElementById(id);
 try { for (const k of ['speed','delay']) if (localStorage['ddr_'+k]) el(k).value = localStorage['ddr_'+k]; } catch(e) {}
 for (const k of ['speed','delay']) el(k).oninput = () => { try { localStorage['ddr_'+k] = el(k).value; } catch(e) {} el('delayv').textContent = el('delay').value; };
 el('delayv').textContent = el('delay').value;
+el('auto').onclick = () => { auto = !auto; el('auto').classList.toggle('on', auto); el('auto').blur(); reset(); };
 function reset(){ const t = au.currentTime; st = cur.notes.map(n => n[0] < t - 0.2 ? 3 : 0); p0 = cur.notes.findIndex(n => n[0] >= t - 0.2); if (p0 < 0) p0 = cur.notes.length;
-  holds = []; playing = false; combo = 0; maxCombo = 0; counts = {MARVELOUS:0,PERFECT:0,GREAT:0,GOOD:0,ALMOST:0,MISS:0,OK:0,NG:0}; pts = 0; judged = 0; flash = null; done = false;
+  holds = []; rings = []; playing = false; combo = 0; maxCombo = 0; counts = {MARVELOUS:0,PERFECT:0,GREAT:0,GOOD:0,ALMOST:0,MISS:0,OK:0,NG:0}; pts = 0; judged = 0; flash = null; done = false; errs = [];
   tickNext = p0; beatNext = D.beats.findIndex(b => b[0] >= t); if (beatNext < 0) beatNext = D.beats.length; }
 const diffs = el('diffs');
 function pick(ch){ cur = ch; [...diffs.children].forEach(b => b.classList.toggle('on', b.dataset.n == ch.name)); reset();
@@ -60,62 +65,79 @@ au.addEventListener('play', () => { ac = ac || new AudioContext(); ac.resume(); 
 let aT = 0, aW = 0;
 function clock(){ const w = performance.now()/1000, ct = au.currentTime; if (au.paused) { aT = ct; aW = w; return ct; }
   let est = aT + (w - aW) * au.playbackRate; if (Math.abs(est - ct) > 0.06) { aT = ct; aW = w; return ct; } aT += (ct - est) * 0.03; return est; }
-function judge(name, color, points, keepsCombo){ counts[name]++; flash = {name, color, t: performance.now()};
+function judge(name, color, points, keepsCombo, col){ counts[name]++; flash = {name, color, t: performance.now()};
+  if (col !== undefined && name != 'MISS' && name != 'NG') rings.push({c: col, color, t: performance.now()});
   if (name == 'OK' || name == 'NG') return; judged++; pts += points;
   if (keepsCombo) { combo++; maxCombo = Math.max(maxCombo, combo); } else combo = 0; }
 function hit(c, t){ const N = cur.notes; let best = -1, bd = 1e9;
   for (let i = p0; i < N.length && N[i][0] < t + 0.2; i++) if (st[i] === 0 && N[i][1] === c){ const d = Math.abs(N[i][0] - t); if (d < bd){ bd = d; best = i; } }
   if (best < 0 || bd > 0.18) return;
-  const w = WINS.find(x => bd <= x[0]); st[best] = 1; judge(w[1], w[2], w[3], w[3] >= 2);
+  const w = WINS.find(x => bd <= x[0]); st[best] = 1; errs.push(t - N[best][0]); judge(w[1], w[2], w[3], w[3] >= 2, c);
   if (N[best][3] > N[best][0]) holds.push({i: best, c, end: N[best][3], let: null}); }
 addEventListener('keydown', e => {
+  if (e.target.tagName == 'INPUT' && e.target.type != 'range' && e.target.type != 'checkbox') return;
   if (e.code == 'Space'){ e.preventDefault(); au.paused ? au.play() : au.pause(); return; }
   if (e.code == 'KeyR'){ au.currentTime = 0; reset(); return; }
   const c = KEYS[e.code]; if (c === undefined) return; e.preventDefault(); if (e.repeat) return;
-  down[c] = 1; if (au.paused) return; playing = true; hit(c, clock() - el('delay').value/1000); });
+  down[c] = 1; pressedAt[c] = performance.now(); if (au.paused || auto) return; playing = true; hit(c, clock() - el('delay').value/1000); });
 addEventListener('keyup', e => { const c = KEYS[e.code]; if (c !== undefined) down[c] = 0; });
-function arrow(x, y, rot, fill, stroke){ g.save(); g.translate(x, y); g.rotate(rot); g.beginPath();
-  g.moveTo(0, 26); g.lineTo(-24, 0); g.lineTo(-10, 0); g.lineTo(-10, -24); g.lineTo(10, -24); g.lineTo(10, 0); g.lineTo(24, 0); g.closePath();
-  if (fill){ g.fillStyle = fill; g.fill(); } g.lineWidth = 3; g.strokeStyle = stroke; g.stroke(); g.restore(); }
+function shape(){ g.beginPath(); g.moveTo(0, 28); g.lineTo(-26, 2); g.lineTo(-11, 2); g.lineTo(-11, -26); g.lineTo(11, -26); g.lineTo(11, 2); g.lineTo(26, 2); g.closePath(); }
+function arrow(x, y, rot, cols, alpha){ g.save(); g.translate(x, y); g.rotate(rot); g.globalAlpha = alpha; shape();
+  const gr = g.createLinearGradient(0, -26, 0, 28); gr.addColorStop(0, cols[0]); gr.addColorStop(1, cols[1]); g.fillStyle = gr; g.fill();
+  g.lineJoin = 'round'; g.lineWidth = 3.5; g.strokeStyle = '#0d0f14'; g.stroke(); g.lineWidth = 1.2; g.strokeStyle = 'rgba(255,255,255,.75)'; g.stroke(); g.restore(); }
+function receptor(c, lit){ g.save(); g.translate(COLS[c], Y0); g.rotate(ROT[c]); const k = lit ? 0.93 : 1; g.scale(k, k); shape();
+  g.fillStyle = lit ? 'rgba(255,255,255,.22)' : 'rgba(255,255,255,.04)'; g.fill(); g.lineJoin = 'round'; g.lineWidth = 2.5; g.strokeStyle = lit ? '#ffffff' : '#7c8499'; g.stroke(); g.restore(); }
 function blip(when, hz, vol){ const o = ac.createOscillator(), v = ac.createGain(); o.frequency.value = hz; v.gain.setValueAtTime(vol, when);
   v.gain.exponentialRampToValueAtTime(0.001, when + 0.04); o.connect(v).connect(ac.destination); o.start(when); o.stop(when + 0.05); }
-function text(s, y, size, color){ g.font = `700 ${size}px system-ui`; g.textAlign = 'center'; g.fillStyle = color; g.fillText(s, 180, y); }
+function text(s, y, size, color, alpha){ g.save(); g.globalAlpha = alpha ?? 1; g.font = `700 ${size}px system-ui`; g.textAlign = 'center'; g.fillStyle = color; g.fillText(s, W / 2, y); g.restore(); }
 function frame(){
-  const raw = clock(), t = raw - el('delay').value/1000, sp = +el('speed').value, N = cur.notes, B = D.beats;
+  const raw = clock(), t = raw - el('delay').value/1000, sp = +el('speed').value, N = cur.notes, B = D.beats, now = performance.now();
   if (raw < lastT - 0.05) reset(); lastT = raw;
   if (ac && !au.paused){
-    while (tickNext < N.length && N[tickNext][0] < raw + 0.12){ if (el('tick').checked && N[tickNext][0] >= raw - 0.02) blip(ac.currentTime + Math.max(0, N[tickNext][0] - raw), 1500, 0.22); tickNext++; }
+    while (tickNext < N.length && N[tickNext][0] < raw + 0.12){ if (el('tick').checked && N[tickNext][0] >= raw - 0.02) blip(ac.currentTime + Math.max(0, N[tickNext][0] - raw), 1500, 0.2); tickNext++; }
     while (beatNext < B.length && B[beatNext][0] < raw + 0.12){ if (el('beat').checked && B[beatNext][0] >= raw - 0.02) blip(ac.currentTime + Math.max(0, B[beatNext][0] - raw), B[beatNext][1] ? 880 : 590, 0.3); beatNext++; } }
-  while (p0 < N.length && N[p0][0] < t - 0.18){ if (playing && st[p0] === 0){ st[p0] = 2; judge('MISS', '#ff5a5a', 0, false); } p0++; }
+  // notes that went by: a miss when you are playing; taken silently when the page plays itself
+  while (p0 < N.length && N[p0][0] < t - (auto ? 0 : 0.18)){
+    if (auto && st[p0] === 0){ st[p0] = 1; rings.push({c: N[p0][1], color: '#ffffff', t: now}); if (N[p0][3] > N[p0][0]) holds.push({i: p0, c: N[p0][1], end: N[p0][3], let: null}); }
+    else if (playing && st[p0] === 0){ st[p0] = 2; judge('MISS', '#ff6464', 0, false); }
+    p0++; }
   for (let k = holds.length - 1; k >= 0; k--){ const h = holds[k];
-    if (t >= h.end - 0.1){ judge('OK', '#6dff8a'); holds.splice(k, 1); }
-    else if (!down[h.c]){ h.let = h.let ?? t; if (t - h.let > 0.25){ st[h.i] = 2; judge('NG', '#ff5a5a'); holds.splice(k, 1); } } else h.let = null; }
-  g.clearRect(0, 0, cv.width, cv.height);
-  let beatGlow = 0;
-  for (const b of B){ const y = Y0 + (b[0] - t) * sp; if (b[0] <= t && t - b[0] < 0.07) beatGlow = b[1] ? 2 : 1;
-    if (y > 0 && y < cv.height){ g.fillStyle = b[1] ? '#4a5268' : '#232836'; g.fillRect(20, y - 1, 320, b[1] ? 2 : 1); } }
-  if (beatGlow){ g.fillStyle = beatGlow == 2 ? 'rgba(255,255,255,.16)' : 'rgba(255,255,255,.07)'; g.fillRect(20, Y0 - 32, 320, 64); }
-  const glow = [0, 0, 0, 0];
-  for (let i = Math.max(0, p0 - 40); i < N.length; i++){ const n = N[i], y = Y0 + (n[0] - t) * sp, ye = Y0 + (n[3] - t) * sp;
-    if (y > cv.height + 40) break;
-    if (!playing){ if (n[0] <= t && t - n[0] < 0.1) glow[n[1]] = 1; if (n[3] > n[0] && n[0] <= t && t <= n[3]) glow[n[1]] = 1; }
-    if (ye < -40) continue;
-    const held = st[i] === 1 && holds.some(h => h.i === i), gone = playing ? (st[i] === 1 && !held) : (y < Y0 - 2 && !(n[3] > n[0] && ye > Y0));
-    if (gone) continue;
-    if (n[3] > n[0]){ g.fillStyle = st[i] === 2 ? '#33404a' : held ? '#58e0a0' : '#2f9e6a'; const top = (held || !playing) ? Math.max(y, Y0) : y; if (ye > top) g.fillRect(COLS[n[1]] - 14, top, 28, ye - top); }
-    if (held) { glow[n[1]] = 1; continue; }
-    if (playing ? true : y >= Y0 - 2) arrow(COLS[n[1]], y, ROT[n[1]], st[i] === 2 ? '#3a3f4d' : COLOR(n[2]), '#0a0b10'); }
-  for (let c = 0; c < 4; c++) arrow(COLS[c], Y0, ROT[c], (down[c] || glow[c]) ? '#ffffff' : null, '#8088a0');
-  if (flash && performance.now() - flash.t < 500) text(flash.name, 250, 30, flash.color);
-  if (playing){ if (combo > 3) text(combo + ' combo', 285, 20, '#e8e8ee');
-    g.textAlign = 'left'; g.font = '13px system-ui'; g.fillStyle = '#9aa0b0'; g.fillText(judged ? (100 * pts / (3 * judged)).toFixed(1) + '%' : '', 12, 20); }
-  else if (!au.paused) text('press an arrow key to play', 590, 13, '#6a7186');
-  else text('Space to start', 320, 18, '#6a7186');
-  if (done && playing){ g.fillStyle = 'rgba(10,11,16,.88)'; g.fillRect(30, 150, 300, 330);
-    const total = N.filter((n, i) => st[i] !== 3).length;
-    text((100 * pts / (3 * Math.max(total, 1))).toFixed(1) + '%', 205, 44, '#ffffff'); text('max combo ' + maxCombo, 240, 16, '#9aa0b0');
-    ['MARVELOUS','PERFECT','GREAT','GOOD','ALMOST','MISS'].forEach((k, j) => text(k + '  ' + counts[k], 280 + 26 * j, 16, k == 'MISS' ? '#ff5a5a' : '#e8e8ee'));
-    text('holds kept ' + counts.OK + ' / ' + (counts.OK + counts.NG), 446, 14, '#9aa0b0'); }
+    if (t >= h.end - 0.1){ if (!auto) judge('OK', '#7dff9a', 0, true, h.c); holds.splice(k, 1); }
+    else if (!auto && !down[h.c]){ h.let = h.let ?? t; if (t - h.let > 0.25){ st[h.i] = 2; judge('NG', '#ff6464'); holds.splice(k, 1); } } else h.let = null; }
+  // background and lanes
+  g.fillStyle = '#090a0f'; g.fillRect(0, 0, W, H);
+  for (let c = 0; c < 4; c++){ g.fillStyle = c % 2 ? 'rgba(255,255,255,.018)' : 'rgba(255,255,255,.035)'; g.fillRect(COLS[c] - 40, 0, 80, H); }
+  for (const b of B){ const y = Y0 + (b[0] - t) * sp; if (y > Y0 - 40 && y < H){ g.fillStyle = b[1] ? 'rgba(255,255,255,.20)' : 'rgba(255,255,255,.07)'; g.fillRect(40, y - 0.5, 320, b[1] ? 1.5 : 1); } }
+  if (el('beat').checked) for (const b of B) if (b[0] <= t && t - b[0] < 0.06){ g.fillStyle = b[1] ? 'rgba(255,255,255,.8)' : 'rgba(255,255,255,.4)'; g.fillRect(40, Y0 - 1, 320, 2); }
+  for (let c = 0; c < 4; c++) receptor(c, down[c] || holds.some(h => h.c === c && h.let === null && (auto || down[c])));
+  // hold bodies, then arrows
+  const live = playing || auto, first = Math.max(0, p0 - 60);
+  for (let pass = 0; pass < 2; pass++) for (let i = first; i < N.length; i++){ const n = N[i], y = Y0 + (n[0] - t) * sp, ye = Y0 + (n[3] - t) * sp;
+    if (y > H + 40) break; if (ye < -40) continue;
+    const isHold = n[3] > n[0], held = st[i] === 1 && holds.some(h => h.i === i), taken = st[i] === 1 && !held, missed = st[i] === 2;
+    if (taken || st[i] === 3 || (!live && y < Y0 - 2 && !(isHold && ye > Y0))) continue;
+    if (pass == 0 && isHold){ const top = held ? Y0 : Math.max(y, !live ? Y0 : -50); if (ye > top){ g.globalAlpha = missed ? 0.3 : 1;
+        const gr = g.createLinearGradient(0, top, 0, ye); gr.addColorStop(0, held ? '#9dffcb' : '#4fd08e'); gr.addColorStop(1, held ? '#4fd08e' : '#1f8a58');
+        g.fillStyle = gr; g.beginPath(); g.roundRect(COLS[n[1]] - 15, top, 30, ye - top, 9); g.fill(); g.globalAlpha = 1; } }
+    if (pass == 1 && !held && (live || y >= Y0 - 2)) arrow(COLS[n[1]], y, ROT[n[1]], missed ? ['#4a5060','#333846'] : COLOR(n[2]), missed ? 0.45 : 1); }
+  // a short ring where a step was hit
+  rings = rings.filter(r => now - r.t < 220);
+  for (const r of rings){ const k = (now - r.t) / 220; g.save(); g.globalAlpha = 0.8 * (1 - k); g.lineWidth = 3; g.strokeStyle = r.color; g.beginPath(); g.arc(COLS[r.c], Y0, 30 + 16 * k, 0, 7); g.stroke(); g.restore(); }
+  // song progress, score, feedback
+  if (au.duration){ g.fillStyle = 'rgba(255,255,255,.08)'; g.fillRect(0, 0, W, 3); g.fillStyle = '#3b6cf6'; g.fillRect(0, 0, W * au.currentTime / au.duration, 3); }
+  if (playing){ g.save(); g.font = '600 14px system-ui'; g.fillStyle = '#c9cede'; g.textAlign = 'left'; g.fillText(judged ? (100 * pts / (3 * judged)).toFixed(1) + '%' : '', 12, 24);
+    g.textAlign = 'right'; g.fillText(combo > 1 ? combo + ' combo' : '', W - 12, 24); g.restore();
+    if (flash && now - flash.t < 450){ const k = (now - flash.t) / 450, quiet = flash.name == 'MISS' || flash.name == 'NG';
+      text(flash.name.toLowerCase(), 250 - 10 * k, quiet ? 17 : 26, flash.color, (quiet ? 0.6 : 1) * (1 - k * k)); } }
+  if (au.paused && !done) { g.fillStyle = 'rgba(9,10,15,.55)'; g.fillRect(0, 200, W, 120); text(au.currentTime > 0.5 ? 'Paused' : 'Press Space to start', 255, 24, '#ffffff'); text(auto ? 'watching' : 'then step with the arrow keys or A S W D', 285, 14, '#9aa0b0'); }
+  if (done && playing){ g.fillStyle = 'rgba(9,10,15,.92)'; g.beginPath(); g.roundRect(40, 130, 320, 400, 14); g.fill();
+    const total = N.filter((n, i) => st[i] !== 3).length, pct = 100 * pts / (3 * Math.max(total, 1));
+    const grade = pct >= 99 ? 'AAA' : pct >= 95 ? 'AA' : pct >= 89 ? 'A' : pct >= 80 ? 'B' : pct >= 65 ? 'C' : 'D';
+    text(grade, 200, 54, '#ffe680'); text(pct.toFixed(1) + '%', 240, 26, '#ffffff'); text('max combo ' + maxCombo, 268, 15, '#9aa0b0');
+    ['MARVELOUS','PERFECT','GREAT','GOOD','ALMOST','MISS'].forEach((k, j) => text(k + '   ' + counts[k], 304 + 25 * j, 16, k == 'MISS' ? '#ff6464' : '#e8e8ee'));
+    text('holds kept ' + counts.OK + ' of ' + (counts.OK + counts.NG), 468, 14, '#9aa0b0');
+    if (errs.length > 20){ const m = 1000 * errs.reduce((a, b) => a + b, 0) / errs.length; text(Math.abs(m) < 8 ? 'your timing: centred' : `you hit ${Math.abs(m).toFixed(0)} ms ${m > 0 ? 'late' : 'early'} on average`, 494, 14, '#9aa0b0'); }
+    text('R to play again', 518, 13, '#6a7186'); }
   requestAnimationFrame(frame);
 }
 frame();

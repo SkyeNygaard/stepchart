@@ -12,7 +12,9 @@ import numpy as np
 
 TICKS = 48                       # StepMania's finest grid: 48 positions per beat
 GRID_SHIFT = -0.0106             # seconds; the beat tracker marks beats ~11 ms later than step charts do (python src/meta.py grid)
-DOUBLE_BELOW = 100.0             # BPM; below this, chart at double tempo (human charts under 100 BPM are rare)
+DOUBLE_BELOW = 80.0              # BPM; below this, chart at double tempo. Measured on training songs: for DDR-style packs
+                                 # 80 and 100 agree with human charts equally often (92.5% vs 93.1%), but pop charters
+                                 # keep slow songs slow, and 100 costs pop 5 points of agreement (81.9% vs 77.1%)
 SLOT_NAMES = ["Beginner", "Easy", "Medium", "Hard", "Challenge", "Edit"]
 
 

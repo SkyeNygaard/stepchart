@@ -101,3 +101,33 @@ step 9000 loss 0.0842 0.35s/step
 step 9100 loss 0.0824 0.35s/step
 step 9200 loss 0.0876 0.35s/step
 step 9300 loss 0.0835 0.35s/step
+step 9400 loss 0.0862 0.35s/step
+step 9500 loss 0.0872 0.35s/step
+step 9600 loss 0.0843 0.35s/step
+step 9700 loss 0.0831 0.35s/step
+step 9800 loss 0.0857 0.35s/step
+step 9900 loss 0.0839 0.35s/step
+step 10000 loss 0.0852 0.35s/step
+== step 10000 val F1 (told level+pack) 0.7610 (best 0.7610)
+step 10100 loss 0.0834 0.35s/step
+step 10200 loss 0.0832 0.35s/step
+step 10300 loss 0.0847 0.35s/step
+step 10400 loss 0.0837 0.35s/step
+step 10500 loss 0.0847 0.35s/step
+step 10600 loss 0.0833 0.35s/step
+step 10700 loss 0.0843 0.35s/step
+step 10800 loss 0.0842 0.35s/step
+step 10900 loss 0.0819 0.35s/step
+step 11000 loss 0.0812 0.35s/step
+== step 11000 val F1 (told level+pack) 0.7615 (best 0.7615)
+step 11100 loss 0.0838 0.35s/step
+step 11200 loss 0.0831 0.35s/step
+step 11300 loss 0.0818 0.35s/step
+step 11400 loss 0.0863 0.35s/step
+step 11500 loss 0.0841 0.35s/step
+step 11600 loss 0.0831 0.35s/step
+step 11700 loss 0.0827 0.35s/step
+step 11800 loss 0.0851 0.35s/step
+step 11900 loss 0.0842 0.35s/step
+step 12000 loss 0.0833 0.35s/step
+== step 12000 val F1 (told level+pack) 0.7617 (best 0.7617)

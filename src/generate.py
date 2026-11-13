@@ -18,6 +18,24 @@ GRID_STEP = [1.0, 0.5, 0.25, 0.25, 0.25]      # coarsest note spacing per diffic
                                                # (Beginner 99% quarter notes, Easy 99.5% quarter+8th, 16ths from Medium up)
 
 
+def density_factor(t, score, target, lo=0.3, hi=2.0):
+    """How far to move the cut-off so a chart lands at `target` steps per second.
+    t: candidate step times; score: each candidate's strength divided by the calibrated cut-off for its rhythm kind
+    (1.0 = exactly at the cut-off). Returns the factor f: candidates with score >= f are kept. f is the score of the
+    k-th strongest candidate inside the stretch of the song the model already considers chart-worthy, k = target x that
+    stretch, bounded to [lo, hi] so a sparse song is never padded with steps the model finds very unlikely."""
+    base = t[score >= 1.0]
+    if len(base) < 8:
+        base = t[score >= lo]
+    if len(base) < 8:
+        return 1.0, (t >= 0)
+    inside = (t >= base[0]) & (t <= base[-1])
+    k = int(round(target * max(base[-1] - base[0], 10.0)))
+    ranked = np.sort(score[inside])[::-1]
+    f = float(np.clip(ranked[k - 1], lo, hi)) if 0 < k <= len(ranked) else lo
+    return f, inside
+
+
 def load_placer(name, dev):
     """Either generation of timing model, by name. Returns (model, checkpoint info) like the loaders it wraps."""
     is3 = "n_packs" in torch.load(f"runs/{name}/best.pt", map_location="cpu")
@@ -59,13 +77,17 @@ def make(path, title=None, artist=None, out="songs", style="ddr_ac", seed=0, slo
     todo = []
     for slot, level in wanted:
         if by_level:                                            # ask for a level number in the style of one game release
-            prob = predict3(placer, mel, bf, slot, STYLES[style], dev, pack=pack, meter=level)
+            prob = predict3(placer, mel, bf, slot, STYLES[style], dev, pack=pack, meter=level, nps=meta["level_nps"][str(level)] * density)
         else:                                                   # older models: ask for a typical number of steps per second
             prob = predict(placer, mel, bf, slot, STYLES[style], meta["nps"][style][slot] * density, dev)
-        idx, strength = peaks(prob, 0.05)
+        idx, strength = peaks(prob, 0.02)
         # separate bars for on-beat, off-beat and finer steps, so the mix of rhythms matches human charts of this difficulty
-        bar = np.array(meta["class_thresholds"][str(slot)])[rhythm_class(grid.beat_at(idx / FPS))]
-        idx, strength = idx[strength >= bar], strength[strength >= bar]
+        score = strength / np.array(meta["class_thresholds"][str(slot)])[rhythm_class(grid.beat_at(idx / FPS))]
+        keep = score >= 1.0
+        if by_level:      # ... moved together, chart by chart, until the chart has the density typical of the level asked for
+            f, inside = density_factor(idx / FPS, score, meta["level_nps"][str(level)] * density)
+            keep = (score >= f) & (inside | keep)
+        idx, strength = idx[keep], strength[keep]
         if len(idx) < 8:
             continue
         b = quantize(idx / FPS, strength, grid, step=GRID_STEP[slot], allow_triplets=slot >= 3) / TICKS

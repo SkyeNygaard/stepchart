@@ -20,10 +20,10 @@ if __name__ == "__main__":
     dev = torch.device(sys.argv[3] if len(sys.argv) > 3 else "mps")
     limit = int(sys.argv[4]) if len(sys.argv) > 4 else 10 ** 9          # for a quick dry run on a few songs
     is3 = "n_packs" in torch.load(f"runs/{placer}/best.pt", map_location="cpu")
-    if is3:        # v3: told the chart's level number and pack, as the generator will be
+    if is3:        # v3: told the chart's level number, pack and steps per second, as the generator will be
         from place3 import load_model as load3, predict3, condition
-        model, _ = load3(placer, dev)
-        run = lambda s, c, mel, beat: predict3(model, mel, beat, c["slot"], STYLES[s["style"]], dev, *condition(s, c, "level"))
+        model, ck3 = load3(placer, dev)
+        run = lambda s, c, mel, beat: predict3(model, mel, beat, c["slot"], STYLES[s["style"]], dev, *condition(s, c, "told", ck3.get("level_key", "meter")))
     else:
         model, _ = load_model(placer, dev)
         typ = typical_nps()
@@ -82,6 +82,15 @@ if __name__ == "__main__":
                 if c["slot"] < 5 and 1 <= c["meter"] <= 19:
                     seen.setdefault(c["meter"], []).append(c["slot"])
     level_slots = {str(lv): int(np.bincount(seen[lv], minlength=5).argmax()) for lv in range(1, 20)}
+    # typical steps per second of each level in those releases: what the generator asks for. Without it the model follows
+    # the audio, and a sparse slow song came out at 1.5 steps/s when level 13 was asked for (a real 13 has about 4.3).
+    dens = {}
+    for s in S:
+        if s["pack"] in MODERN:
+            for c in s["charts"]:
+                if c["slot"] < 5 and 1 <= c["meter"] <= 19:
+                    dens.setdefault(c["meter"], []).append(c["nps"])
+    level_nps = {str(lv): round(float(np.median(dens[lv])), 3) for lv in range(1, 20)}
     from arrows import chart_arrays
     sty = {k: [] for k in range(5)}
     for s in S:
@@ -91,7 +100,7 @@ if __name__ == "__main__":
                     a = chart_arrays(c); sty[c["slot"]].append((a["jump_share"], a["hold_share"]))
     arrow_style = {str(k): [round(float(x), 4) for x in np.median(np.array(v), 0)] for k, v in sty.items()}
     meta = {"placer": placer, "arrows": arrows, "nps": nps, "meter_fit": np.polyfit(xy[:, 0], xy[:, 1], 2).tolist(),
-            "pack": 9604, "levels": list(range(1, 20)), "level_slots": level_slots,
+            "pack": 9604, "levels": list(range(1, 20)), "level_slots": level_slots, "level_nps": level_nps,
             "class_thresholds": {str(k): v for k, v in thr.items()}, "calibration_songs": used,
             # How jump- and hold-heavy each difficulty's charts are in arcade DDR on the modern scale (medians). The arrow
             # model (a3 on) is told these, which replaced an earlier fudge that nudged jump scores directly.

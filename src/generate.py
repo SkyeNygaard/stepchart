@@ -1,0 +1,69 @@
+"""Song file in, StepMania song folder out (five difficulties, DDR style by default).
+
+  python src/generate.py path/to/song.mp3 [--title T] [--artist A] [--out songs] [--style ddr_ac] [--seed 0]
+
+Needs only runs/ (the two trained models and runs/meta.json), not the training data.
+"""
+import argparse, json, math, pathlib, re, shutil, subprocess, sys
+sys.path.insert(0, str(pathlib.Path(__file__).parent))
+import numpy as np, torch
+from prep import decode, logmel, SR
+from beats import track
+from place import beat_features, predict, peaks, load_model as load_placer, STYLES, FPS
+from arrows import write_arrows, load_model as load_arrows
+from chart import tempo_map, quantize, chart_rows, sm_text, TICKS, SLOT_NAMES
+
+GRID_STEP = [1.0, 0.5, 0.25, 0.25, 0.25]      # coarsest note spacing per difficulty, read off official DDR charts
+                                               # (Beginner 99% quarter notes, Easy 99.5% quarter+8th, 16ths from Medium up)
+
+
+def make(path, title=None, artist="Unknown artist", out="songs", style="ddr_ac", seed=0, slots=range(5), meta=None, models=None, dev=None):
+    path = pathlib.Path(path)
+    meta = meta or json.load(open("runs/meta.json"))
+    dev = dev or torch.device("mps" if torch.backends.mps.is_available() else "cpu")
+    placer, arrow = models or (load_placer(meta["placer"], dev)[0], load_arrows(meta["arrows"], dev))
+    title = title or path.stem
+    mel = logmel(decode(path))
+    logits, beats, downs = track(decode(path, 22050), device=str(dev))
+    grid, info = tempo_map(beats, downs, shift=meta["grid_shift"], double_below=meta["double_below"])
+    bf = beat_features(logits, beats, mel.shape[0])
+    charts, summary = [], []
+    for slot in slots:
+        nps = meta["nps"][style][slot]
+        prob = predict(placer, mel, bf, slot, STYLES[style], nps, dev)
+        idx, strength = peaks(prob, meta["thresholds"][str(slot)])
+        if len(idx) < 8:
+            continue
+        ticks = quantize(idx / FPS, strength, grid, step=GRID_STEP[slot], allow_triplets=slot >= 3)
+        b = ticks / TICKS
+        t = grid.time_at(b)
+        real_nps = len(b) / max(t[-1] - t[0], 1.0)
+        steps = write_arrows(arrow, t, b, slot, STYLES[style], real_nps, dev, seed=seed)
+        x = math.log(real_nps)
+        meter = int(np.clip(round(np.polyval(meta["meter_fit"], x)), 1, 19))
+        charts.append((slot, meter, chart_rows(steps)))
+        summary.append({"difficulty": SLOT_NAMES[slot], "level": meter, "steps": len(b), "steps_per_second": round(real_nps, 2),
+                        "jumps": sum(1 for _, s, _ in steps if sum(v > 0 for v in s) > 1), "holds": sum(1 for _, s, _ in steps if 2 in s)})
+    safe = re.sub(r"[^\w .,'()&!+-]", "_", title).strip() or "song"
+    folder = pathlib.Path(out) / safe
+    folder.mkdir(parents=True, exist_ok=True)
+    if path.suffix.lower() in (".ogg", ".mp3"):
+        music = safe + path.suffix.lower()
+        shutil.copyfile(path, folder / music)
+    else:                                       # StepMania plays ogg/mp3; convert anything else
+        music = safe + ".ogg"
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(path), "-c:a", "libvorbis", "-q:a", "6", str(folder / music)], check=True)
+    preview = float(grid.time_at(np.floor(grid.beat_at(mel.shape[0] / FPS * 0.35) / 4) * 4))
+    (folder / (safe + ".sm")).write_text(sm_text(title, artist, music, grid, charts, preview_start=max(preview, 0)))
+    info.update({"folder": str(folder), "charts": summary, "seconds": round(mel.shape[0] / FPS, 1)})
+    return info
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("audio")
+    ap.add_argument("--title"); ap.add_argument("--artist", default="Unknown artist")
+    ap.add_argument("--out", default="songs"); ap.add_argument("--style", default="ddr_ac", choices=list(STYLES))
+    ap.add_argument("--seed", type=int, default=0)
+    a = ap.parse_args()
+    print(json.dumps(make(a.audio, a.title, a.artist, a.out, a.style, a.seed), indent=1))

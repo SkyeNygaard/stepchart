@@ -1,0 +1,71 @@
+"""Build data/index.pkl: one compact record per song with every chart as arrays, a train/val/test split, and a sync check.
+- Duplicates (same title+artist in several packs) are collapsed to one copy, so a test song is never also a training song.
+- Split is decided by a hash of title+artist: 90% train, 5% validation, 5% test.
+- Sync check: slide the chart's step times against the audio's "something just happened" curve and record the shift
+  (in 10 ms frames) at which they line up best, plus how sharply they line up (z-score of that best shift)."""
+import hashlib, json, pathlib, pickle
+from multiprocessing import Pool
+import numpy as np
+
+ROOT = pathlib.Path("data")
+FPS = 100
+MAXLAG = 15
+
+
+def flux(mel):
+    """Onset-strength curve: how much louder each frame got than the last, summed over frequency bands."""
+    m = mel.astype(np.float32)
+    f = np.maximum(m[1:] - m[:-1], 0).sum(1)
+    return np.concatenate([[0], f])
+
+
+def sync(mel, times):
+    f = flux(mel); f = (f - f.mean()) / (f.std() + 1e-6)
+    idx = np.round(np.asarray(times) * FPS).astype(int)
+    scores = []
+    for lag in range(-MAXLAG, MAXLAG + 1):
+        j = idx + lag
+        j = j[(j >= 0) & (j < len(f))]
+        scores.append(f[j].mean() if len(j) else 0.0)
+    scores = np.array(scores)
+    best = int(scores.argmax())
+    return best - MAXLAG, float((scores[best] - np.median(scores)) / (scores.std() + 1e-6)), float(scores[best])
+
+
+def load(path):
+    d = json.loads(path.read_text())
+    mel = np.load(ROOT / "feat" / f"{d['id']}.npy", mmap_mode="r")
+    charts = []
+    for c in d["charts"]:
+        t = np.array([r[0] for r in c["rows"]], dtype=np.float32)
+        beat = np.array([r[1] for r in c["rows"]], dtype=np.float32)
+        code = np.array([int(r[2], 4) for r in c["rows"]], dtype=np.uint8)          # 4 panels, base 4
+        is_step = np.array([("1" in r[2]) or ("2" in r[2]) for r in c["rows"]])
+        on = t[is_step]
+        if len(on) < 30 or on[-1] > d["seconds"] + 1 or on[0] < -0.5:
+            continue
+        span = max(float(on[-1] - on[0]), 1.0)
+        charts.append({"slot": c["slot"], "meter": c["meter"], "t": t, "beat": beat, "code": code, "is_step": is_step,
+                       "nps": len(on) / span, "bpm_min": c["bpm_min"], "bpm_max": c["bpm_max"],
+                       "n_bpm_changes": c["n_bpm_changes"], "n_stops": c["n_stops"]})
+    if not charts:
+        return None
+    hardest = max(charts, key=lambda c: c["is_step"].sum())
+    lag, z, peak = sync(mel, hardest["t"][hardest["is_step"]])
+    h = int(hashlib.md5(d["key"].encode()).hexdigest(), 16) % 100
+    return {"id": d["id"], "pack": d["pack"], "style": d["style"], "key": d["key"], "title": d["title"], "artist": d["artist"],
+            "audio": d["audio"], "ext": d["audio_ext"], "seconds": d["seconds"], "frames": int(mel.shape[0]),
+            "split": "test" if h < 5 else "val" if h < 10 else "train", "lag": lag, "lag_z": z, "lag_peak": peak, "charts": charts}
+
+
+if __name__ == "__main__":
+    with Pool(8) as pool:
+        songs = [s for s in pool.imap(load, sorted((ROOT / "charts").glob("*.json")), chunksize=16) if s]
+    best = {}
+    for s in songs:          # collapse duplicates: keep the copy with the most charts
+        if s["key"] not in best or len(s["charts"]) > len(best[s["key"]]["charts"]):
+            best[s["key"]] = s
+    kept = sorted(best.values(), key=lambda s: s["id"])
+    pickle.dump(kept, open(ROOT / "index.pkl", "wb"))
+    print(f"{len(songs)} songs parsed, {len(kept)} after removing duplicates, {sum(len(s['charts']) for s in kept)} charts, "
+          f"{sum(s['seconds'] for s in kept) / 3600:.1f} hours of audio")

@@ -1,0 +1,224 @@
+"""From tracked beats and predicted step times to a StepMania .sm file.
+
+  tempo_map  - turn the beat tracker's beat times into a tempo (one BPM if the song is steady, a BPM per bar if not),
+               the time of beat 0, and which beats start a bar
+  quantize   - move each predicted step time onto the beat grid (16th notes, or triplets where they clearly fit better)
+  sm_text    - write the chart file
+
+Self-check:  python src/chart.py
+"""
+import math
+import numpy as np
+
+TICKS = 48                       # StepMania's finest grid: 48 positions per beat
+SLOT_NAMES = ["Beginner", "Easy", "Medium", "Hard", "Challenge", "Edit"]
+
+
+class Grid:
+    """Maps seconds <-> beat numbers. anchors: (beat number, time) pairs, tempo is constant between neighbours."""
+
+    def __init__(self, anchor_beats, anchor_times):
+        self.b, self.t = np.asarray(anchor_beats, float), np.asarray(anchor_times, float)
+
+    def beat_at(self, t):
+        t = np.asarray(t, float)
+        out = np.interp(t, self.t, self.b)
+        lo, hi = (self.b[1] - self.b[0]) / (self.t[1] - self.t[0]), (self.b[-1] - self.b[-2]) / (self.t[-1] - self.t[-2])
+        out = np.where(t < self.t[0], self.b[0] + (t - self.t[0]) * lo, out)
+        return np.where(t > self.t[-1], self.b[-1] + (t - self.t[-1]) * hi, out)
+
+    def time_at(self, b):
+        b = np.asarray(b, float)
+        out = np.interp(b, self.b, self.t)
+        lo, hi = (self.t[1] - self.t[0]) / (self.b[1] - self.b[0]), (self.t[-1] - self.t[-2]) / (self.b[-1] - self.b[-2])
+        out = np.where(b < self.b[0], self.t[0] + (b - self.b[0]) * lo, out)
+        return np.where(b > self.b[-1], self.t[-1] + (b - self.b[-1]) * hi, out)
+
+    @property
+    def bpms(self):
+        """[(beat, bpm)] the way StepMania wants it; beat 0 must come first."""
+        seg = 60 * np.diff(self.b) / np.diff(self.t)
+        out = [(0.0, float(seg[0]))]
+        for b, v in zip(self.b[1:-1], seg[1:]):
+            if b > 0 and abs(v - out[-1][1]) > 1e-6:
+                out.append((float(b), float(v)))
+        return out
+
+    @property
+    def offset(self):
+        """StepMania #OFFSET: minus the time (seconds into the audio) at which beat 0 happens."""
+        return -float(self.time_at(0.0))
+
+
+def comb_fit(beats, period):
+    """How well do the beat times sit on an evenly spaced grid with this period? Returns (agreement 0..1, time of a
+    grid line). Works on the beat times as points on a circle, so missing beats, extra beats, or a stretch where the
+    tracker slipped to the off-beat only lower the agreement a little instead of derailing the fit."""
+    z = np.exp(2j * np.pi * beats / period).mean()
+    return abs(z), (np.angle(z) / (2 * np.pi) * period) % period
+
+
+def tempo_map(beats, downbeats, steady_share=0.75, tol=0.035, shift=0.0, double_below=0.0):
+    """beats, downbeats: times in seconds from the beat tracker. Returns (Grid, info dict).
+    shift: constant (seconds) added to the grid, to line the tracker's idea of 'the beat' up with step charts.
+    double_below: if the tracked tempo is slower than this many BPM, chart at twice the tempo (step charts rarely go that slow)."""
+    beats = np.asarray(beats, float) + shift
+    downbeats = np.asarray(downbeats, float) + shift
+    d = np.diff(beats)
+    med = float(np.median(d))
+    coarse = float(d[np.abs(d - med) < 0.1 * med].mean())      # average of the normal-looking gaps: finer than one frame
+    # steady tempo? scan periods near the coarse one for the grid the beats agree with best
+    cands = coarse * np.linspace(0.97, 1.03, 1201)
+    score = np.array([comb_fit(beats, p)[0] for p in cands])
+    best = int(score.argmax())
+    period = float(cands[best])
+    for round_to in (1.0, 0.5):                               # prefer a round BPM when the beats agree with it just as well
+        cand = round(60 / period / round_to) * round_to
+        if abs(cand - 60 / period) < 0.25 and comb_fit(beats, 60 / cand)[0] >= score[best] - 0.01:
+            period = 60 / cand
+            break
+    if 60 / period < double_below:
+        period /= 2
+    agree, t_line = comb_fit(beats, period)
+    k = np.round((beats - t_line) / period)                    # beat number of every tracked beat on that grid
+    on_grid = np.abs(beats - (t_line + k * period)) < tol
+    if on_grid.mean() >= steady_share:
+        t_line += float(np.mean((beats - (t_line + k * period))[on_grid]))
+        k0 = k.min()
+        if len(downbeats):                                     # bars start where most of the tracker's bar marks fall
+            phase = int(np.bincount((np.round((downbeats - t_line) / period) - k0).astype(int) % 4, minlength=4).argmax())
+        else:
+            phase = 0
+        t0 = t_line + (k0 - (4 - phase) % 4) * period           # time of chart beat 0 (a bar start at or before the first beat)
+        last = float(k.max() - k0) + 12
+        return Grid([0.0, last], [t0, t0 + last * period]), {"steady": True, "bpm": 60 / period, "on_grid_share": float(on_grid.mean()), "bar_phase": phase}
+    # unsteady tempo: number the beats as tracked and pin the grid to the tracked beat at every bar start
+    k = np.concatenate([[0], np.cumsum(np.maximum(np.round(d / coarse), 1))])
+    if 60 / coarse < double_below:
+        k, coarse = 2 * k, coarse / 2
+    if len(downbeats):
+        near = k[np.abs(beats[None, :] - downbeats[:, None]).argmin(1)].astype(int)
+        phase = int(np.bincount(near % 4, minlength=4).argmax())
+    else:
+        phase = 0
+    k = k + (4 - phase) % 4
+    sm = np.convolve(np.pad(beats, 1, "edge"), [0.25, 0.5, 0.25], "valid")
+    sm[0], sm[-1] = beats[0], beats[-1]
+    sel = np.flatnonzero((k % 4 == 0) | (np.arange(len(k)) == len(k) - 1))
+    ab, at = k[sel], sm[sel]
+    if ab[0] > 0:                                              # extend back to beat 0 at the first bar's tempo
+        at = np.concatenate([[at[0] - ab[0] * (at[1] - at[0]) / (ab[1] - ab[0])], at]); ab = np.concatenate([[0.0], ab])
+    g = Grid(ab, at)
+    return g, {"steady": False, "bpm": 60 / coarse, "on_grid_share": float(on_grid.mean()), "bar_phase": phase, "tempo_changes": len(g.bpms) - 1}
+
+
+def quantize(times, strength, grid, step=0.25, allow_triplets=True):
+    """Snap step times to the grid. step: coarsest allowed spacing in beats (1 = quarter notes, 0.5 = 8ths, 0.25 = 16ths).
+    Returns sorted unique positions in 48ths of a beat. When two steps land on the same position the stronger one stays
+    (they are the same position, so nothing else to keep)."""
+    b = grid.beat_at(np.asarray(times, float))
+    q = np.round(b / step) * step
+    if allow_triplets and step <= 0.25:
+        tri = np.round(b * 3) / 3
+        bar = np.floor(b / 4)
+        for m in np.unique(bar):
+            i = np.flatnonzero(bar == m)
+            better = np.abs(b[i] - tri[i]) + 0.02 < np.abs(b[i] - q[i])
+            if better.sum() >= 2 and np.abs(b[i] - tri[i]).sum() < np.abs(b[i] - q[i]).sum():
+                q[i] = tri[i]
+    ticks = np.round(q * TICKS).astype(int)
+    keep = {}
+    for tk, s in zip(ticks, strength):
+        if tk >= 0 and (tk not in keep or s > keep[tk]):
+            keep[int(tk)] = float(s)
+    return np.array(sorted(keep))
+
+
+def chart_rows(steps):
+    """steps: [(beat, states[4], hold_beats[4])] with states 0 nothing / 1 tap / 2 hold start -> {tick: 4-char row}."""
+    rows = {}
+    cell = lambda tk: rows.setdefault(tk, ["0"] * 4)
+    for beat, state, hold in steps:
+        tk = int(round(beat * TICKS))
+        for p in range(4):
+            if state[p] == 1:
+                cell(tk)[p] = "1"
+            elif state[p] == 2:
+                end = tk + max(int(round(hold[p] * TICKS)), TICKS // 4)
+                cell(tk)[p] = "2"
+                rows.setdefault(end, ["0"] * 4)
+                if rows[end][p] != "0":
+                    end -= TICKS // 4                                   # never end a hold on top of another note
+                    rows.setdefault(end, ["0"] * 4)
+                if end <= tk or rows[end][p] != "0":
+                    cell(tk)[p] = "1"                                   # no room for a hold: make it a tap
+                else:
+                    rows[end][p] = "3"
+    return {t: "".join(r) for t, r in sorted(rows.items()) if any(ch != "0" for ch in r)}
+
+
+def notes_block(rows):
+    per_bar = 4 * TICKS
+    out = []
+    for m in range(max(rows) // per_bar + 1 if rows else 1):
+        inside = {t - m * per_bar: r for t, r in rows.items() if m * per_bar <= t < (m + 1) * per_bar}
+        lines = next(q for q in (4, 8, 12, 16, 24, 32, 48, 64, 96, 192) if all(t % (per_bar // q) == 0 for t in inside))
+        out.append("\n".join(inside.get(i * per_bar // lines, "0000") for i in range(lines)))
+    return "\n,\n".join(out)
+
+
+def sm_text(title, artist, music, grid, charts, preview_start=30.0, credit="ddr-chart-gen"):
+    """charts: [(slot, meter, rows dict)]."""
+    head = (f"#TITLE:{title};\n#SUBTITLE:;\n#ARTIST:{artist};\n#CREDIT:{credit};\n#MUSIC:{music};\n"
+            f"#OFFSET:{grid.offset:.4f};\n#SAMPLESTART:{preview_start:.3f};\n#SAMPLELENGTH:15.000;\n#SELECTABLE:YES;\n"
+            f"#BPMS:{','.join(f'{b:.3f}={v:.3f}' for b, v in grid.bpms)};\n#STOPS:;\n")
+    body = "".join(f"\n#NOTES:\n     dance-single:\n     {credit}:\n     {SLOT_NAMES[slot]}:\n     {meter}:\n     0,0,0,0,0:\n{notes_block(rows)}\n;\n"
+                   for slot, meter, rows in charts)
+    return head + body
+
+
+def demo():
+    """Round trip: build a chart on an unsteady grid, write it, read it back with the standard `simfile` library,
+    and require every note to come back at the time we intended (within 2 ms)."""
+    import os, tempfile, simfile
+    from simfile.notes import NoteData
+    from simfile.timing import TimingData
+    from simfile.timing.engine import TimingEngine
+    rng = np.random.default_rng(0)
+    # steady song at 128 BPM starting 0.31 s in; bar starts on tracked beat 1
+    beats = 0.31 + np.arange(200) * 60 / 128 + rng.normal(0, 0.006, 200)
+    g, info = tempo_map(beats, beats[1::4])
+    assert info["steady"] and abs(info["bpm"] - 128) < 1e-9 and info["bar_phase"] == 1, info
+    slipped = beats.copy(); slipped[60:90] += 60 / 128 / 2; slipped = np.delete(slipped, [20, 21, 22, 150])   # off-beat stretch + lost beats
+    gs, infos = tempo_map(slipped, beats[1::4])
+    assert infos["steady"] and abs(infos["bpm"] - 128) < 1e-9 and abs(float(gs.time_at(3.0)) - 0.31) < 0.004, infos
+    assert abs(float(g.time_at(3.0)) - 0.31) < 0.004, g.time_at(3.0)        # tracked beat 0 is chart beat 3
+    # unsteady song: tempo drifts from 100 to 110 BPM
+    ibi = 60 / np.linspace(100, 110, 160)
+    beats2 = 0.5 + np.concatenate([[0], np.cumsum(ibi)])
+    g2, info2 = tempo_map(beats2, beats2[::4])
+    assert not info2["steady"] and np.abs(g2.time_at(np.arange(len(beats2))) - beats2).max() < 0.01
+    for grid in (g, g2):
+        true_beats = np.array([4, 4.5, 5, 5.25, 5.5, 6, 8, 8 + 1 / 3, 8 + 2 / 3, 9, 12, 13.75])
+        times = grid.time_at(true_beats) + rng.normal(0, 0.004, len(true_beats))
+        ticks = quantize(times, np.ones(len(times)), grid)
+        assert (ticks == np.round(true_beats * TICKS)).all(), ticks / TICKS
+        steps = [(tk / TICKS, [1, 0, 0, 0], [0] * 4) for tk in ticks]
+        steps[0] = (4.0, [0, 2, 0, 1], [0, 1.5, 0, 0])                       # a hold with a tap beside it
+        rows = chart_rows(steps)
+        txt = sm_text("t", "a", "x.ogg", grid, [(3, 9, rows)])
+        with tempfile.NamedTemporaryFile("w", suffix=".sm", delete=False) as f:
+            f.write(txt)
+        sf = simfile.open(f.name); os.unlink(f.name)
+        eng = TimingEngine(TimingData(sf, sf.charts[0]))
+        got = sorted({(round(float(n.beat) * TICKS), n.column, n.note_type.name) for n in NoteData(sf.charts[0])})
+        want_ticks = sorted(set(rows))
+        assert sorted({t for t, _, _ in got}) == want_ticks
+        assert (4 * TICKS, 1, "HOLD_HEAD") in got and (int(5.5 * TICKS), 1, "TAIL") in got and (4 * TICKS, 3, "TAP") in got
+        err = max(abs(float(eng.time_at(t / TICKS)) - float(grid.time_at(t / TICKS))) for t in want_ticks)
+        assert err < 0.002, err
+    print("chart.py self-check passed")
+
+
+if __name__ == "__main__":
+    demo()

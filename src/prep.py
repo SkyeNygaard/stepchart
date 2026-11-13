@@ -69,7 +69,7 @@ def read_charts(path):
 def one(job):
     sid, style, pid, folder = job
     out_json = ROOT / "charts" / f"{sid}.json"
-    if out_json.exists():
+    if out_json.exists() and (ROOT / "feat" / f"{sid}.npy").exists():
         return "skip"
     files = list(folder.iterdir())
     chart_files = sorted((f for f in files if f.suffix.lower() in {".ssc", ".sm"}), key=lambda f: f.suffix.lower() != ".ssc")

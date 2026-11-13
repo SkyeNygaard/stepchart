@@ -50,6 +50,35 @@ class Grid:
         return -float(self.time_at(0.0))
 
 
+def onset_strength(mel):
+    """How much louder each 10 ms frame got than the one before, summed over frequency bands (spectral flux)."""
+    m = np.asarray(mel, dtype=np.float32)
+    return np.concatenate([[0], np.maximum(m[1:] - m[:-1], 0).sum(1)])
+
+
+def comb_score(onset, t0, period, fps=100):
+    """Mean onset strength on the quarter- and 8th-note lines of a grid that has a beat at t0 (8ths count 0.6)."""
+    k = np.arange(0, int((len(onset) / fps - t0 - 1) / (period / 2)))
+    x = (t0 + k * period / 2) * fps
+    x = x[(x >= 1) & (x < len(onset) - 2)]
+    i = np.floor(x).astype(int); a = x - i
+    v = onset[i] * (1 - a) + onset[i + 1] * a
+    return float((v * np.where(np.arange(len(v)) % 2 == 0, 1.0, 0.6)).mean()) if len(v) else 0.0
+
+
+def refine(onset, t0, period, reach=0.04):
+    """Slide a steady grid (up to +-40 ms) to where the audio's onsets sit on its lines best, and allow the tempo to move
+    by up to 0.15% if that fits clearly better (>1%). The beat tracker reports beats in 20 ms steps; this recovers the rest."""
+    shifts = np.arange(-reach, reach + 1e-9, 0.002)
+    mid = len(onset) / 200                                     # tempo changes pivot around the middle of the song
+    best = max((comb_score(onset, t0 + d, period), t0 + d, period) for d in shifts)
+    for pp in period * (1 + np.linspace(-0.0015, 0.0015, 13)):
+        cand = max((comb_score(onset, t0 + d + (mid - t0) * (1 - pp / period), pp), t0 + d + (mid - t0) * (1 - pp / period), pp) for d in shifts)
+        if cand[0] > best[0] * 1.01:
+            best = cand
+    return best[1], best[2]
+
+
 def comb_fit(beats, period):
     """How well do the beat times sit on an evenly spaced grid with this period? Returns (agreement 0..1, time of a
     grid line). Works on the beat times as points on a circle, so missing beats, extra beats, or a stretch where the
@@ -58,10 +87,11 @@ def comb_fit(beats, period):
     return abs(z), (np.angle(z) / (2 * np.pi) * period) % period
 
 
-def tempo_map(beats, downbeats, steady_share=0.6, tol=0.035, shift=0.0, double_below=0.0):
+def tempo_map(beats, downbeats, steady_share=0.6, tol=0.035, shift=0.0, double_below=0.0, onset=None):
     """beats, downbeats: times in seconds from the beat tracker. Returns (Grid, info dict).
     shift: constant (seconds) added to the grid, to line the tracker's idea of 'the beat' up with step charts.
-    double_below: if the tracked tempo is slower than this many BPM, chart at twice the tempo (step charts rarely go that slow)."""
+    double_below: if the tracked tempo is slower than this many BPM, chart at twice the tempo (step charts rarely go that slow).
+    onset: onset_strength(mel) of the song; if given, a steady grid is fine-positioned on the audio (see refine)."""
     beats = np.asarray(beats, float) + shift
     downbeats = np.asarray(downbeats, float) + shift
     if len(beats) < 8:                                         # the tracker found no beat to speak of: plain 120 BPM grid
@@ -88,6 +118,11 @@ def tempo_map(beats, downbeats, steady_share=0.6, tol=0.035, shift=0.0, double_b
     if on_grid.mean() >= steady_share:
         t_line += float(np.mean((beats - (t_line + k * period))[on_grid]))
         k0 = k.min()
+        if onset is not None:
+            o = np.asarray(onset, dtype=np.float32)
+            anchor = t_line + k0 * period                      # first tracked beat, on the grid
+            new_anchor, period = refine(o / (o.std() + 1e-6), anchor, period)
+            t_line = new_anchor - k0 * period
         if len(downbeats):                                     # bars start where most of the tracker's bar marks fall
             phase = int(np.bincount((np.round((downbeats - t_line) / period) - k0).astype(int) % 4, minlength=4).argmax())
         else:

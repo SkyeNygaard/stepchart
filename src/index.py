@@ -1,22 +1,19 @@
 """Build data/index.pkl: one compact record per song with every chart as arrays, a train/val/test split, and a sync check.
 - Duplicates (same title+artist in several packs) are collapsed to one copy, so a test song is never also a training song.
-- Split is decided by a hash of title+artist: 90% train, 5% validation, 5% test.
+- Split is decided by a hash of the title+artist reduced to plain letters and digits: 90% train, 5% validation, 5% test.
+  (Duplicates are matched on the full title+artist in any script. An earlier version matched on the reduced form too,
+  which wrongly merged 140 songs with Japanese titles; the split rule was left as it was so no song changed group.)
 - Sync check: slide the chart's step times against the audio's "something just happened" curve and record the shift
   (in 10 ms frames) at which they line up best, plus how sharply they line up (z-score of that best shift)."""
-import hashlib, json, pathlib, pickle
+import hashlib, json, pathlib, pickle, re
 from multiprocessing import Pool
 import numpy as np
+import sys; sys.path.insert(0, str(pathlib.Path(__file__).parent))
+from chart import onset_strength as flux
 
 ROOT = pathlib.Path("data")
 FPS = 100
 MAXLAG = 15
-
-
-def flux(mel):
-    """Onset-strength curve: how much louder each frame got than the last, summed over frequency bands."""
-    m = mel.astype(np.float32)
-    f = np.maximum(m[1:] - m[:-1], 0).sum(1)
-    return np.concatenate([[0], f])
 
 
 def sync(mel, times):
@@ -52,8 +49,9 @@ def load(path):
         return None
     hardest = max(charts, key=lambda c: c["is_step"].sum())
     lag, z, peak = sync(mel, hardest["t"][hardest["is_step"]])
-    h = int(hashlib.md5(d["key"].encode()).hexdigest(), 16) % 100
-    return {"id": d["id"], "pack": d["pack"], "style": d["style"], "key": d["key"], "title": d["title"], "artist": d["artist"],
+    h = int(hashlib.md5(d["key"].encode()).hexdigest(), 16) % 100     # split: by the coarse key (letters and digits only)
+    un = lambda x: re.sub(r"[\W_]+", "", (x or "").lower())            # duplicates: by the full title and artist, any script
+    return {"id": d["id"], "pack": d["pack"], "style": d["style"], "key": d["key"] + "|" + un(d["title"]) + "|" + un(d["artist"]), "title": d["title"], "artist": d["artist"],
             "audio": d["audio"], "ext": d["audio_ext"], "seconds": d["seconds"], "frames": int(mel.shape[0]),
             "split": "test" if h < 5 else "val" if h < 10 else "train", "lag": lag, "lag_z": z, "lag_peak": peak, "charts": charts}
 

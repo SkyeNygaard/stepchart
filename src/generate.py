@@ -11,7 +11,7 @@ from prep import decode, logmel, SR
 from beats import track
 from place import beat_features, predict, peaks, load_model as load_placer, STYLES, FPS
 from arrows import write_arrows, load_model as load_arrows
-from chart import tempo_map, quantize, chart_rows, sm_text, TICKS, SLOT_NAMES
+from chart import tempo_map, quantize, chart_rows, sm_text, onset_strength, TICKS, SLOT_NAMES
 
 GRID_STEP = [1.0, 0.5, 0.25, 0.25, 0.25]      # coarsest note spacing per difficulty, read off official DDR charts
                                                # (Beginner 99% quarter notes, Easy 99.5% quarter+8th, 16ths from Medium up)
@@ -25,7 +25,7 @@ def make(path, title=None, artist="Unknown artist", out="songs", style="ddr_ac",
     title = title or path.stem
     mel = logmel(decode(path))
     logits, beats, downs = track(decode(path, 22050), device=str(dev))
-    grid, info = tempo_map(beats, downs, shift=meta["grid_shift"], double_below=meta["double_below"])
+    grid, info = tempo_map(beats, downs, shift=meta["grid_shift"], double_below=meta["double_below"], onset=onset_strength(mel))
     bf = beat_features(logits, beats, mel.shape[0])
     charts, summary = [], []
     for slot in slots:

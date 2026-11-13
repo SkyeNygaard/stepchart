@@ -1,0 +1,11 @@
+5.0M parameters
+step 200 arrow loss 1.9598 0.30s/step
+step 400 arrow loss 1.6486 0.28s/step
+step 600 arrow loss 1.5881 0.28s/step
+step 800 arrow loss 1.5458 0.28s/step
+step 1000 arrow loss 1.5049 0.28s/step
+== step 1000 val arrow loss 1.5116 hold-length loss 1.1694 accuracy 0.372
+step 1200 arrow loss 1.4695 0.28s/step
+step 1400 arrow loss 1.4329 0.27s/step
+step 1600 arrow loss 1.4025 0.27s/step
+step 1800 arrow loss 1.3730 0.27s/step

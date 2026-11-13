@@ -5,14 +5,14 @@ Calibration uses training/validation songs only; the test report uses test songs
 import json, pathlib, pickle, sys
 import numpy as np
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
-from chart import tempo_map
+from chart import tempo_map, onset_strength
 
 ALL = [s for s in pickle.load(open("data/index.pkl", "rb")) if abs(s["lag"]) <= 7 and s["lag_z"] >= 2.5]
 DEV = [s for s in ALL if s["split"] != "test"]
 MODERN = {6335, 9611, 901, 9777, 9778, 1112, 1185, 9609, 9604, 5208}     # arcade DDR releases on the modern 1-19 scale
 
 
-def grid_stats(songs, shift, double_below):
+def grid_stats(songs, shift, double_below, use_onsets=False):
     """Compare the tracked grid with the human grid on steady-tempo songs.
     Per song: signed offset of beat lines (ms), human tempo / our tempo, bar-start disagreement (beats), worst drift (beats), judged steady."""
     rows = []
@@ -23,7 +23,8 @@ def grid_stats(songs, shift, double_below):
         b = np.load(f"data/beats/{s['id']}.npz")
         if len(b["beats"]) < 16:
             rows.append((999.0, 0.0, -1, 99.0, False)); continue
-        g, info = tempo_map(b["beats"], b["downbeats"], shift=shift, double_below=double_below)
+        onset = onset_strength(np.load(f"data/feat/{s['id']}.npy", mmap_mode="r")) if use_onsets else None
+        g, info = tempo_map(b["beats"], b["downbeats"], shift=shift, double_below=double_below, onset=onset)
         p_h, t0 = np.polyfit(c["beat"].astype(float), c["t"].astype(float) + s["lag"] / 100, 1)
         n = np.arange(int(np.ceil((5 - t0) / p_h)), int((s["seconds"] - 5 - t0) / p_h))
         mine = g.beat_at(t0 + n * p_h)
@@ -42,12 +43,12 @@ def calibrate():
     return shift, max(scores, key=lambda d: (scores[d], -d)), scores
 
 
-def report(songs, shift, double_below, label):
-    r = grid_stats(songs, shift, double_below)
+def report(songs, shift, double_below, label, use_onsets=True):
+    r = grid_stats(songs, shift, double_below, use_onsets)
     same = np.abs(r[:, 1] - 1) < 0.02
     on = np.abs(r[:, 0]) < 20
     good = same & on & (r[:, 3] < 0.25)
-    out = {"songs": len(r), "judged_steady": float(r[:, 4].mean()), "same_tempo": float(same.mean()),
+    out = {"songs": len(r), "beat_lines_within_10ms_given_same_tempo": float((np.abs(r[same, 0]) < 10).mean()), "judged_steady": float(r[:, 4].mean()), "same_tempo": float(same.mean()),
            "double_or_half_tempo": float(((np.abs(r[:, 1] - 2) < 0.04) | (np.abs(r[:, 1] - 0.5) < 0.01)).mean()),
            "beat_lines_within_20ms_given_same_tempo": float(on[same].mean()), "bars_right_given_same_tempo": float((r[same, 2] == 0).mean()),
            "fully_usable_grid": float(good.mean()), "fully_usable_grid_and_bars_right": float((good & (r[:, 2] == 0)).mean())}
@@ -58,7 +59,10 @@ def report(songs, shift, double_below, label):
 if __name__ == "__main__":
     shift, double_below, scores = calibrate()
     print("calibration on train+val: shift", round(shift * 1000, 1), "ms; tempo agreement by 'double below' setting:", {k: round(v, 3) for k, v in scores.items()})
-    test = report([s for s in ALL if s["split"] == "test"], shift, double_below, "tempo grid on TEST songs with a steady human tempo:")
+    T = [s for s in ALL if s["split"] == "test"]
+    report(T, shift, double_below, "TEST songs, grid from the beat tracker alone:", use_onsets=False)
+    test = report(T, shift, double_below, "TEST songs, grid fine-positioned on the audio (what the generator uses):")
+    report([s for s in T if s["lag"] == 0], shift, double_below, "  same, only songs whose chart needed no sync correction (no circularity):")
     if sys.argv[1] != "grid":
         placer, arrows = sys.argv[1], sys.argv[2]
         nps = {st: [float(np.median([c["nps"] for s in DEV if s["style"] == st for c in s["charts"] if c["slot"] == k] or [1.0])) for k in range(6)]

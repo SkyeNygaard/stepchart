@@ -35,7 +35,7 @@ if __name__ == "__main__":
             chunk = todo[a:a + 24]
             for d, wav in zip(chunk, ex.map(functools.partial(decode, sr=22050), [d["audio"] for d in chunk])):
                 try:
-                    logits, beats, downs = track(wav)
+                    logits, beats, downs = track(wav, device=sys.argv[1] if len(sys.argv) > 1 else "mps")
                     np.savez(out / f"{d['id']}.npz", logits=logits, beats=beats, downbeats=downs)
                 except Exception as e:
                     print("FAILED", d["id"], repr(e)[:200], flush=True)

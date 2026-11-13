@@ -17,7 +17,7 @@ a:hover{text-decoration:underline}td,th{padding:6px 14px 6px 0;text-align:left;b
 <div id='drop'>Drop songs here (mp3, m4a, flac, wav, ogg) or click to choose.<br><small>Each takes about 20 seconds; then it opens ready to play.</small></div>
 <input id='pick' type='file' accept='audio/*' multiple hidden><div id='status'></div>
 <p>Click a song to play it with the arrow keys. On the play page, “click on every beat” lets you hear whether the tempo grid is on the music.</p>
-<table><tr><th>song</th><th>artist</th><th>tempo found</th><th>length</th><th>levels (Beginner → Challenge)</th></tr>__ROWS__</table>
+<table><tr><th>song</th><th>artist</th><th>tempo found</th><th>length</th><th>levels</th></tr>__ROWS__</table>
 <script>
 const drop = document.getElementById('drop'), pick = document.getElementById('pick'), status = document.getElementById('status');
 if (!location.protocol.startsWith('http')) { drop.innerHTML = 'To add songs by dropping them here, start the app:<br><code>.venv/bin/python src/app.py</code> and open http://localhost:8811'; }
@@ -41,8 +41,10 @@ def index_html(songs="songs"):
     for r, f in infos:
         name = f.parent.name
         tempo = f"{r['bpm']:g} BPM" + ("" if r["steady"] else " (wanders)")
+        lv = [c["level"] for c in r["charts"]]
+        levels = f"{min(lv)} to {max(lv)} ({len(lv)} charts)" if len(lv) > 6 else " · ".join(map(str, lv))
         rows.append(f"<tr><td><a href='{html.escape(name, quote=True)}/play.html'>{html.escape(r.get('title', name))}</a></td><td>{html.escape(r.get('artist', ''))}</td>"
-                    f"<td>{tempo}</td><td>{r['seconds'] / 60:.1f} min</td><td>{' · '.join(str(c['level']) for c in r['charts'])}</td></tr>")
+                    f"<td>{tempo}</td><td>{r['seconds'] / 60:.1f} min</td><td>{levels}</td></tr>")
     return PAGE.replace("__ROWS__", "".join(rows))
 
 

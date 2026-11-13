@@ -11,7 +11,7 @@ from prep import decode, logmel, SR
 from beats import track
 from place import beat_features, predict, peaks, load_model as load_placer2, STYLES, FPS
 from place3 import Placer3, predict3, PACK_INDEX, load_model as load_placer3
-from arrows import write_arrows, step_audio, load_model as load_arrows
+from arrows import write_arrows_many, step_audio, load_model as load_arrows
 from chart import tempo_map, quantize, chart_rows, sm_text, onset_strength, rhythm_class, sync_check, TICKS, SLOT_NAMES
 
 GRID_STEP = [1.0, 0.5, 0.25, 0.25, 0.25]      # coarsest note spacing per difficulty, read off official DDR charts
@@ -38,8 +38,8 @@ def tags(path):
 
 
 def make(path, title=None, artist=None, out="songs", style="ddr_ac", seed=0, slots=range(5), meta=None, models=None, dev=None, density=1.0, levels=None):
-    """levels: the level number wanted for each of the five difficulties (v3 timing models only; default in runs/meta.json).
-    density: for older timing models, a multiplier on the typical steps per second."""
+    """levels: which level numbers to write a chart for (v3 timing models; default in runs/meta.json is every level 1-19).
+    slots, density: for older timing models - which of the five named difficulties, and a multiplier on typical density."""
     path = pathlib.Path(path)
     meta = meta or json.load(open("runs/meta.json"))
     dev = dev or torch.device("mps" if torch.backends.mps.is_available() else "cpu")
@@ -51,13 +51,16 @@ def make(path, title=None, artist=None, out="songs", style="ddr_ac", seed=0, slo
     logits, beats, downs = track(decode(path, 22050), device=str(dev))
     grid, info = tempo_map(beats, downs, onset=onset_strength(mel))
     bf = beat_features(logits, beats, mel.shape[0])
-    charts, summary = [], []
-    for slot in slots:
-        if isinstance(placer, Placer3):                         # ask for a level number in the style of one game release
-            level = int((levels or meta["levels"])[slot])
-            prob = predict3(placer, mel, bf, slot, STYLES[style], dev, pack=PACK_INDEX.get(meta.get("pack"), 0), meter=level)
+    by_level = isinstance(placer, Placer3)
+    pack = PACK_INDEX.get(meta.get("pack"), 0) if by_level else 0
+    # what to write: (named difficulty 0-4, level number or None)
+    wanted = [(int(meta["level_slots"][str(lv)]), int(lv)) for lv in (levels or meta["levels"])] if by_level else [(sl, None) for sl in slots]
+    # 1. timing: where the steps go, for every chart wanted
+    todo = []
+    for slot, level in wanted:
+        if by_level:                                            # ask for a level number in the style of one game release
+            prob = predict3(placer, mel, bf, slot, STYLES[style], dev, pack=pack, meter=level)
         else:                                                   # older models: ask for a typical number of steps per second
-            level = None
             prob = predict(placer, mel, bf, slot, STYLES[style], meta["nps"][style][slot] * density, dev)
         idx, strength = peaks(prob, 0.05)
         # separate bars for on-beat, off-beat and finer steps, so the mix of rhythms matches human charts of this difficulty
@@ -65,25 +68,42 @@ def make(path, title=None, artist=None, out="songs", style="ddr_ac", seed=0, slo
         idx, strength = idx[strength >= bar], strength[strength >= bar]
         if len(idx) < 8:
             continue
-        ticks = quantize(idx / FPS, strength, grid, step=GRID_STEP[slot], allow_triplets=slot >= 3)
-        b = ticks / TICKS
+        b = quantize(idx / FPS, strength, grid, step=GRID_STEP[slot], allow_triplets=slot >= 3) / TICKS
         t = grid.time_at(b)
-        real_nps = len(b) / max(t[-1] - t[0], 1.0)
-        # Arrows are sampled, and a sample can run away into wall-to-wall jumps (humans exceed 20% jumps in about 1 chart
-        # in 25). If that happens, write the arrows again with jumps made less likely.
-        aud = step_audio(mel, np.round(t * FPS).astype(int))
-        for attempt in range(3):
-            steps = write_arrows(arrow, t, b, slot, STYLES[style], real_nps, dev, seed=seed + attempt, audio=aud,
-                                 jump_bias=meta.get("jump_bias", 0.0) - 0.3 * attempt,
-                                 pack=PACK_INDEX.get(meta.get("pack"), 0) if level else 0, meter=level or 0)
-            if sum(1 for _, st, _ in steps if sum(v > 0 for v in st) > 1) <= 0.2 * len(steps):
-                break
-        meter = level or int(np.clip(round(np.polyval(meta["meter_fit"], math.log(real_nps))), 1, 19))
-        charts.append((slot, meter, chart_rows(steps)))
-        shift, sharp, _ = sync_check(mel, t)                      # independent check: do the written steps sit on the audio's onsets?
-        summary.append({"difficulty": SLOT_NAMES[slot], "level": meter, "steps": len(b), "steps_per_second": round(float(real_nps), 2),
+        js, hs = meta.get("arrow_style", {}).get(str(slot), (0, 0))  # typical share of jumps and of holds for this difficulty
+        todo.append(dict(t=t, beat=b, slot=slot, style=STYLES[style], nps=len(b) / max(t[-1] - t[0], 1.0), level=level,
+                         audio=step_audio(mel, np.round(t * FPS).astype(int)), pack=pack, meter=level or 0, seed=seed,
+                         sty=(10 * js, 10 * hs, 1) if js or hs else None))
+    # 2. arrows, all charts in one pass. Arrows are sampled, and now and then a sample runs away into wall-to-wall jumps or
+    #    holds (humans exceed 20% jumps in about 1 chart in 25, and 15% holds in about 1 in 12), or leaves out steps
+    #    because both feet were held. Such charts are written again with jumps and holds made less likely.
+    share = lambda steps, f: sum(1 for _, st, _ in steps if f(st)) / max(len(steps), 1)
+    off = lambda c, steps: (share(steps, lambda st: sum(v > 0 for v in st) > 1) > 0.2 or share(steps, lambda st: 2 in st) > 0.15
+                            or len(steps) < 0.97 * len(c["t"]))
+    written = write_arrows_many(arrow, todo, dev, jump_bias=meta.get("jump_bias", 0.0))
+    for attempt in (1, 2, 3):
+        redo = [i for i, st in enumerate(written) if off(todo[i], st)]
+        if not redo:
+            break
+        again = write_arrows_many(arrow, [dict(todo[i], seed=seed + attempt) for i in redo], dev,
+                                  jump_bias=meta.get("jump_bias", 0.0) - 0.3 * attempt, hold_bias=-0.6 * attempt)
+        for i, st in zip(redo, again):
+            written[i] = st
+    # 3. name the charts. A .sm file has five named difficulties; with one chart per level, the level in the middle of
+    #    each difficulty's range takes the name and the others are stored as "Edit" charts.
+    named = {}
+    for c in todo:
+        named.setdefault(c["slot"], []).append(c["level"])
+    named = {sl: sorted(lv)[len(lv) // 2] for sl, lv in named.items()} if by_level else {}
+    charts, summary = [], []
+    for c, steps in zip(todo, written):
+        meter = c["level"] or int(np.clip(round(np.polyval(meta["meter_fit"], math.log(c["nps"]))), 1, 19))
+        is_named = not by_level or named[c["slot"]] == c["level"]
+        charts.append((SLOT_NAMES[c["slot"]] if is_named else "Edit", meter, chart_rows(steps), "" if is_named else f"Level {meter}"))
+        shift, sharp, _ = sync_check(mel, c["t"])               # independent check: do the written steps sit on the audio's onsets?
+        summary.append({"difficulty": SLOT_NAMES[c["slot"]], "level": meter, "steps": len(steps), "steps_per_second": round(float(c["nps"]), 2),
                         "sync_shift_ms": 10 * shift, "sync_sharpness": round(sharp, 1),
-                        "jumps": sum(1 for _, s, _ in steps if sum(v > 0 for v in s) > 1), "holds": sum(1 for _, s, _ in steps if 2 in s)})
+                        "jumps": sum(1 for _, st, _ in steps if sum(v > 0 for v in st) > 1), "holds": sum(1 for _, st, _ in steps if 2 in st)})
     safe = re.sub(r"[^\w .,'()&!+-]", "_", title).strip() or "song"
     folder = pathlib.Path(out) / safe
     folder.mkdir(parents=True, exist_ok=True)
@@ -116,7 +136,7 @@ if __name__ == "__main__":
     ap.add_argument("--out", default="songs"); ap.add_argument("--style", default="ddr_ac", choices=list(STYLES))
     ap.add_argument("--seed", type=int, default=0, help="different seeds give different arrow patterns on the same steps")
     ap.add_argument("--density", type=float, default=1.0, help="older timing models: 1.2 asks for about 20%% more steps")
-    ap.add_argument("--levels", help="five level numbers, Beginner to Challenge, e.g. 2,5,8,11,14")
+    ap.add_argument("--levels", help="which levels to write, e.g. 3,6,9,12 (default: every level 1-19)")
     a = ap.parse_args()
     lv = [int(x) for x in a.levels.split(",")] if a.levels else None
     print(json.dumps(make(a.audio, a.title, a.artist, a.out, a.style, a.seed, density=a.density, levels=lv), indent=1))

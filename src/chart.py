@@ -232,12 +232,12 @@ def notes_block(rows):
 
 
 def sm_text(title, artist, music, grid, charts, preview_start=30.0, credit="ddr-chart-gen"):
-    """charts: [(slot, meter, rows dict)]."""
+    """charts: [(difficulty name or slot number, meter, rows dict, description)]. Several charts may be named "Edit"."""
     head = (f"#TITLE:{title};\n#SUBTITLE:;\n#ARTIST:{artist};\n#CREDIT:{credit};\n#MUSIC:{music};\n"
             f"#OFFSET:{grid.offset:.4f};\n#SAMPLESTART:{preview_start:.3f};\n#SAMPLELENGTH:15.000;\n#SELECTABLE:YES;\n"
             f"#BPMS:{','.join(f'{b:.3f}={v:.3f}' for b, v in grid.bpms)};\n#STOPS:;\n")
-    body = "".join(f"\n#NOTES:\n     dance-single:\n     {credit}:\n     {SLOT_NAMES[slot]}:\n     {meter}:\n     0,0,0,0,0:\n{notes_block(rows)}\n;\n"
-                   for slot, meter, rows in charts)
+    body = "".join(f"\n#NOTES:\n     dance-single:\n     {(c[3] if len(c) > 3 and c[3] else credit)}:\n     {SLOT_NAMES[c[0]] if isinstance(c[0], int) else c[0]}:\n"
+                   f"     {c[1]}:\n     0,0,0,0,0:\n{notes_block(c[2])}\n;\n" for c in charts)
     return head + body
 
 

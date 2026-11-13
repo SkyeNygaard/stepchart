@@ -17,7 +17,7 @@ PAGE = r"""<!doctype html><meta charset="utf-8"><title>__TITLE__</title>
 <style>
  body{margin:0;background:#0d0f14;color:#e8e8ee;font:15px/1.4 system-ui,sans-serif;display:flex;flex-direction:column;align-items:center}
  h1{font-size:19px;margin:14px 0 2px} .sub{color:#9aa0b0;margin-bottom:8px;text-align:center}
- .row{display:flex;gap:14px;flex-wrap:wrap;justify-content:center;align-items:center;margin:6px 0;max-width:680px}
+ .row{display:flex;gap:14px;flex-wrap:wrap;justify-content:center;align-items:center;margin:6px 0;max-width:680px} #diffs{gap:6px}
  button{background:#1e222d;color:#e8e8ee;border:1px solid #343a4a;border-radius:7px;padding:6px 13px;font:inherit;cursor:pointer}
  button.on{background:#3b6cf6;border-color:#3b6cf6} canvas{border-radius:10px;margin:8px 0;outline:none}
  audio{width:min(560px,94vw)} label{color:#9aa0b0} a{color:#7aa7ff} kbd{background:#1e222d;border:1px solid #343a4a;border-radius:4px;padding:1px 6px}
@@ -44,7 +44,7 @@ const COLOR = q => q==4 ? ['#ff6b7a','#d92743'] : q==8 ? ['#6aa5ff','#2a62e0'] :
 const KEYS = {ArrowLeft:0, ArrowDown:1, ArrowUp:2, ArrowRight:3, KeyA:0, KeyS:1, KeyW:2, KeyD:3};
 // timing windows in seconds, as in the arcade game: name, colour, points
 const WINS = [[0.0225,'MARVELOUS','#8ff7ff',3],[0.045,'PERFECT','#ffe680',3],[0.09,'GREAT','#7dff9a',2],[0.135,'GOOD','#8fb6ff',1],[0.18,'ALMOST','#ffa8e4',0]];
-let cur = D.charts[Math.min(1, D.charts.length-1)], ac = null, tickNext = 0, beatNext = 0, lastT = 0, auto = false;
+let cur = D.charts.reduce((a, b) => Math.abs(b.meter - 5) < Math.abs(a.meter - 5) ? b : a), ac = null, tickNext = 0, beatNext = 0, lastT = 0, auto = false;
 let st, p0, holds, down = [0,0,0,0], pressedAt = [0,0,0,0], rings = [], playing, combo, maxCombo, counts, pts, judged, flash, done, errs;
 const el = id => document.getElementById(id);
 try { for (const k of ['speed','delay']) if (localStorage['ddr_'+k]) el(k).value = localStorage['ddr_'+k]; } catch(e) {}
@@ -55,9 +55,11 @@ function reset(){ const t = au.currentTime; st = cur.notes.map(n => n[0] < t - 0
   holds = []; rings = []; playing = false; combo = 0; maxCombo = 0; counts = {MARVELOUS:0,PERFECT:0,GREAT:0,GOOD:0,ALMOST:0,MISS:0,OK:0,NG:0}; pts = 0; judged = 0; flash = null; done = false; errs = [];
   tickNext = p0; beatNext = D.beats.findIndex(b => b[0] >= t); if (beatNext < 0) beatNext = D.beats.length; }
 const diffs = el('diffs');
-function pick(ch){ cur = ch; [...diffs.children].forEach(b => b.classList.toggle('on', b.dataset.n == ch.name)); reset();
-  el('sub').textContent = `${D.artist ? D.artist + ' · ' : ''}${D.bpm} · ${ch.name} level ${ch.meter} · ${ch.notes.length} arrows`; }
-D.charts.forEach(ch => { const b = document.createElement('button'); b.textContent = `${ch.name} ${ch.meter}`; b.dataset.n = ch.name; b.onclick = () => { pick(ch); b.blur(); }; diffs.appendChild(b); });
+const many = D.charts.length > 6;       // one chart per level: show just the numbers
+function pick(ch){ cur = ch; [...diffs.children].forEach((b, i) => b.classList.toggle('on', D.charts[i] === ch)); reset();
+  el('sub').textContent = `${D.artist ? D.artist + ' · ' : ''}${D.bpm} · level ${ch.meter}${ch.name != 'Edit' ? ' (' + ch.name + ')' : ''} · ${ch.notes.length} arrows`; }
+D.charts.forEach(ch => { const b = document.createElement('button'); b.textContent = many ? ch.meter : `${ch.name} ${ch.meter}`; b.title = ch.name == 'Edit' ? 'level ' + ch.meter : ch.name;
+  if (many) b.style.padding = '5px 9px'; b.onclick = () => { pick(ch); b.blur(); }; diffs.appendChild(b); });
 pick(cur);
 au.addEventListener('seeked', reset); au.addEventListener('ended', () => { done = true; });
 au.addEventListener('play', () => { ac = ac || new AudioContext(); ac.resume(); });
@@ -169,6 +171,7 @@ def chart_json(sm_path):
             elif n.note_type == NoteType.TAIL and n.column in open_holds:
                 notes[open_holds.pop(n.column)][3] = t
         charts.append({"name": ch.difficulty, "meter": int(ch.meter), "notes": notes})
+    charts.sort(key=lambda c: c["meter"])
     last = max((n[3] for c in charts for n in c["notes"]), default=0) + 4
     return {"title": sf.title, "artist": sf.artist, "music": sf.music, "bpm": bpm_txt, "charts": charts, "beats": [b for b in beats if b[0] <= last]}
 

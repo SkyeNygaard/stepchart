@@ -73,12 +73,28 @@ if __name__ == "__main__":
     xy = np.array([(np.log(c["nps"]), c["meter"]) for s in S if s["pack"] in MODERN for c in s["charts"] if 0 < c["meter"] <= 19])
     # what the generator asks a v3 model for by default: the style of DDR A3 (the largest arcade release on the modern
     # 1-19 scale) and that release's typical level for each difficulty
-    a3 = [[c["meter"] for s in S if s["pack"] == 9604 for c in s["charts"] if c["slot"] == k and c["meter"] > 0] for k in range(5)]
+    # ... and one chart for every level 1-19. Each level is written as the named difficulty that most often carries it in
+    # arcade DDR on the modern scale (1-4 Beginner, 5-7 Easy, 8-10 Medium, 11-17 Hard, 18-19 Challenge).
+    seen = {}
+    for s in S:
+        if s["pack"] in MODERN:
+            for c in s["charts"]:
+                if c["slot"] < 5 and 1 <= c["meter"] <= 19:
+                    seen.setdefault(c["meter"], []).append(c["slot"])
+    level_slots = {str(lv): int(np.bincount(seen[lv], minlength=5).argmax()) for lv in range(1, 20)}
+    from arrows import chart_arrays
+    sty = {k: [] for k in range(5)}
+    for s in S:
+        if s["pack"] in MODERN:
+            for c in s["charts"]:
+                if c["slot"] < 5:
+                    a = chart_arrays(c); sty[c["slot"]].append((a["jump_share"], a["hold_share"]))
+    arrow_style = {str(k): [round(float(x), 4) for x in np.median(np.array(v), 0)] for k, v in sty.items()}
     meta = {"placer": placer, "arrows": arrows, "nps": nps, "meter_fit": np.polyfit(xy[:, 0], xy[:, 1], 2).tolist(),
-            "pack": 9604, "levels": [int(np.median(x)) for x in a3],
+            "pack": 9604, "levels": list(range(1, 20)), "level_slots": level_slots,
             "class_thresholds": {str(k): v for k, v in thr.items()}, "calibration_songs": used,
-            # Jump rate: writing from its own output the arrow model uses fewer jumps than humans (5% vs 7% of steps on
-            # generated step times). +0.2 on two-panel choices was checked on validation songs with endtoend.py 40 val.
-            "jump_bias": 0.2}
+            # How jump- and hold-heavy each difficulty's charts are in arcade DDR on the modern scale (medians). The arrow
+            # model (a3 on) is told these, which replaced an earlier fudge that nudged jump scores directly.
+            "arrow_style": arrow_style, "jump_bias": 0.0}
     json.dump(meta, open("runs/meta.json", "w"), indent=1)
     print("wrote runs/meta.json")

@@ -66,3 +66,17 @@ step 5900 loss 0.0878 0.35s/step
 step 6000 loss 0.0867 0.35s/step
 == step 6000 val F1 (told level+pack) 0.7549 (best 0.7549)
 step 6100 loss 0.0875 0.36s/step
+step 6200 loss 0.0852 0.36s/step
+step 6300 loss 0.0857 0.36s/step
+step 6400 loss 0.0855 0.35s/step
+step 6500 loss 0.0862 0.35s/step
+step 6600 loss 0.0858 0.35s/step
+step 6700 loss 0.0839 0.35s/step
+step 6800 loss 0.0863 0.35s/step
+step 6900 loss 0.0843 0.35s/step
+step 7000 loss 0.0888 0.35s/step
+== step 7000 val F1 (told level+pack) 0.7563 (best 0.7563)
+step 7100 loss 0.0857 0.35s/step
+step 7200 loss 0.0867 0.35s/step
+step 7300 loss 0.0846 0.35s/step
+step 7400 loss 0.0859 0.35s/step

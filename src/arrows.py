@@ -230,8 +230,9 @@ def write_arrows(model, t, beat, slot, style, nps, dev, temperature=1.0, seed=0,
         h = model(torch.from_numpy(f)[None].to(dev), torch.from_numpy(sub)[None].to(dev), torch.from_numpy(bar)[None].to(dev),
                   torch.from_numpy(prev)[None].to(dev), *cond, aud)[0, -1]
         logits = model.tok(h).cpu() / temperature + jump_bias * JUMP
-        nheld = int(held[i].sum())
-        ok = np.array([(TOK_PANELS[k] > 0).sum() >= 1 and not (TOK_PANELS[k][held[i] > 0] > 0).any()
+        busy = ends > beat[i] - 1e-6            # held now, or being released at this very step (that foot is not free yet,
+        nheld = int(busy.sum())                 # and the hold's end marker occupies this cell of the chart)
+        ok = np.array([(TOK_PANELS[k] > 0).sum() >= 1 and not (TOK_PANELS[k][busy] > 0).any()
                        and (TOK_PANELS[k] > 0).sum() + nheld <= max_feet for k in range(NTOK)])
         if not ok.any():                                       # both feet are busy holding: leave this step out
             continue

@@ -197,26 +197,26 @@ def quantize(times, strength, grid, step=0.25, allow_triplets=True):
 
 
 def chart_rows(steps):
-    """steps: [(beat, states[4], hold_beats[4])] with states 0 nothing / 1 tap / 2 hold start -> {tick: 4-char row}."""
-    rows = {}
-    cell = lambda tk: rows.setdefault(tk, ["0"] * 4)
+    """steps: [(beat, states[4], hold_beats[4])] with states 0 nothing / 1 tap / 2 hold start -> {tick: 4-char row}.
+    A hold always ends at least a 16th before the next note on its own panel; if there is no room it becomes a tap.
+    (An end marker and a new note cannot share a cell: the note would overwrite the marker and the hold would never end.)"""
+    q = TICKS // 4
+    rows, holds = {}, []
     for beat, state, hold in steps:
         tk = int(round(beat * TICKS))
         for p in range(4):
-            if state[p] == 1:
-                cell(tk)[p] = "1"
-            elif state[p] == 2:
-                end = tk + max(int(round(hold[p] * TICKS)), TICKS // 4)
-                cell(tk)[p] = "2"
-                rows.setdefault(end, ["0"] * 4)
-                if rows[end][p] != "0":
-                    end -= TICKS // 4                                   # never end a hold on top of another note
-                    rows.setdefault(end, ["0"] * 4)
-                if end <= tk or rows[end][p] != "0":
-                    cell(tk)[p] = "1"                                   # no room for a hold: make it a tap
-                else:
-                    rows[end][p] = "3"
-    return {t: "".join(r) for t, r in sorted(rows.items()) if any(ch != "0" for ch in r)}
+            if state[p]:
+                rows.setdefault(tk, ["0"] * 4)[p] = "1"
+                if state[p] == 2:
+                    holds.append((tk, p, tk + max(int(round(hold[p] * TICKS)), q)))
+    for tk, p, end in holds:
+        later = [t for t, r in rows.items() if t > tk and r[p] != "0"]
+        if later:
+            end = min(end, min(later) - q)
+        if end > tk:
+            rows[tk][p] = "2"
+            rows.setdefault(end, ["0"] * 4)[p] = "3"
+    return {t: "".join(r) for t, r in sorted(rows.items())}
 
 
 def notes_block(rows):
@@ -268,6 +268,8 @@ def demo():
         steps = [(tk / TICKS, [1, 0, 0, 0], [0] * 4) for tk in ticks]
         steps[0] = (4.0, [0, 2, 0, 1], [0, 1.5, 0, 0])                       # a hold with a tap beside it
         rows = chart_rows(steps)
+        clash = chart_rows([(0.0, [2, 0, 0, 0], [2.0, 0, 0, 0]), (2.0, [1, 0, 0, 0], [0] * 4), (3.0, [2, 0, 0, 0], [0.25, 0, 0, 0]), (3.25, [1, 0, 0, 0], [0] * 4)])
+        assert clash == {0: "2000", 84: "3000", 96: "1000", 144: "1000", 156: "1000"}, clash   # hold cut short; the squeezed one became a tap
         txt = sm_text("t", "a", "x.ogg", grid, [(3, 9, rows)])
         with tempfile.NamedTemporaryFile("w", suffix=".sm", delete=False) as f:
             f.write(txt)

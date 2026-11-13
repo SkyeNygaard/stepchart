@@ -143,6 +143,8 @@ def predict3(model, mel, beat, slot, style, dev, pack=0, meter=0, nps=None):
 
 def load_model(name, dev, which="best"):
     ck = torch.load(f"runs/{name}/{which}.pt", map_location="cpu")
+    # pack numbers are positions in the sorted pack list; adding a pack to packs.py would silently renumber them
+    assert ck["packs"] == sorted(STYLE_OF), "src/packs.py changed since this model was trained: its pack numbers no longer match"
     model = Placer3(n_packs=ck["n_packs"], use_beats=ck["use_beats"]).to(dev).eval()
     model.load_state_dict(ck["model"])
     return model, ck

@@ -51,26 +51,56 @@ analysed, and the preview page (`src/preview.py`).
 ## Data
 
 Source: [StepMania Online](https://stepmaniaonline.net) pack archive (catalogue of 9,595 dance packs, 2.5 TB; we took
-62 packs, 24 GB). Pack list: `src/packs.py`.
+119 packs, about 35 GB). Pack list: `src/packs.py`.
 
-| chart family | what | songs used |
+| chart family | what | songs |
 |---|---|---|
-| `ddr_ac` | official arcade DDR, 1st mix through WORLD | 1,355 |
-| `ddr_cs` | official home-console DDR (Ultramix, Universe, Wii, Grand Prix) | 552 |
-| `itg` | official In The Groove 1, 2, 3, Rebirth | 382 |
-| `community` | Fraxtil, Tsunamix, Easy As Pie, Mute Sims, Cirque du …, Notice Me Benpai, ITL Online 2024/25 | 1,225 |
+| `ddr_ac` | official arcade DDR, 1st mix through WORLD | 1,389 |
+| `ddr_cs` | official home-console DDR (Ultramix, Universe, Wii, PS2/PS3, European "Dancing Stage"; much of it licensed pop) | 826 |
+| `itg` | official In The Groove 1, 2, 3, Rebirth | 384 |
+| `community` | fan packs: Fraxtil, Tsunamix, Easy As Pie, Mute Sims, Cirque du …, Notice Me Benpai, ITL Online, and 38 pop packs (Andrei's Pop-Packs, Billboard, Pop Hits, K-pop, …) | 2,653 |
 
-3,514 songs, 12,193 charts, 117 hours of audio, 3.9 million steps.
+5,252 songs, 18,641 charts, 175 hours of audio. The pop packs (1,646 songs) were added on 2026-11-13.
 
-- **Split by song, not by chart**: 3,173 songs train, 169 validation, 172 test. A song's charts all stay together, and
-  the same song appearing in two packs counts once.
-- **Sync check** (`chart.sync_check`): each chart is slid against its audio's onset curve. 92% line up within 10 ms as
-  downloaded. One old MP3 pack sits a consistent 50–60 ms early; every song's labels are shifted by its own measured
-  amount. 92 songs whose chart does not clearly line up with its audio at any shift were left out.
+- **Split by song, not by chart**: 90% train, 5% validation, 5% test, decided by a hash of title+artist. A song's
+  charts all stay together and the same song in two packs counts once. The first 172 test songs are frozen as "the
+  benchmark" (`data/benchmark_test_ids.json`); 71 pop test songs were added later and are reported separately.
+- **Sync check** (`chart.sync_check`): each chart is slid against its audio's onset curve; every song's labels are
+  shifted by its own measured amount, and songs that do not clearly line up at any shift are left out.
 - **A bug worth remembering**: the first duplicate check stripped non-English characters before comparing titles,
   so 140 different songs with Japanese titles looked like copies of each other and were dropped. Found while measuring
   human-vs-human agreement (the "agreement" came out absurdly low). Fixed; the split rule was kept so no song changed
-  group. Timing model v1 and arrow model a1 were trained before the fix (without those 140 songs).
+  group. Timing models v1/v2 and arrow models a1/a2 were trained before the pop packs; v1 and a1 also before this fix.
+
+### Not all charts are equally good (`src/quality.py`)
+
+Every pack was graded on three things measured from the data itself:
+
+| signal | what it catches | official modern DDR | worst packs |
+|---|---|---|---|
+| sync sharpness: how sharply the steps sit on the audio's onsets | charts timed by ear or by a bad auto-tool | 4.5–4.8 | 2.8–2.9 |
+| share of songs in sync within 10 ms as downloaded | sloppy or shifted audio | 99–100% | 0–40% |
+| share of an easier chart's steps that reappear in the next harder chart | charts that were not written as a set (machine-made or mismatched) | 91–94% | 27–29% |
+
+What follows from it:
+
+- **Training draws songs in proportion to a quality weight**: 3.0 for official modern arcade DDR and official console
+  DDR on licensed pop; 2.0–2.5 for other official charts; 1.5 for reviewed fan packs and for the 1998–2002 arcade
+  charts (iconic, but dated: almost no holds, audio 50 ms off); 1.0 for fan pop packs that pass the checks; 0.5 for fan
+  packs with weak sync. Official modern arcade DDR is 20% of the songs but 34% of what the model sees; fan-made pop
+  drops from 22% to 11%.
+- **Five "Dance Praise" packs are excluded** (148 training songs): in three of them only 27–29% of an easier chart's
+  steps reappear in the harder chart, and 12–17% of their songs do not line up with their audio.
+- **A "gold" evaluation group** — the official charts among the benchmark songs — is reported first in every table.
+- **One level scale.** Our oldest arcade packs still carry the 1998 scale (1–10); none of their level numbers equals
+  the modern one. The [3icecream](https://3icecream.com) song table (1,534 arcade songs) gives the modern official
+  level for each; 637 charts were re-levelled, and the modern number tracks chart density better (correlation 0.951
+  against 0.922 for the packs' own numbers). That table also carries a fractional community "tier" inside each level.
+  It was tested and **not used**: within a level it does not track how many steps a chart has (correlation −0.1 to
+  −0.2); it reflects speed changes and footwork, which this generator does not write.
+- **Tempo convention differs for pop**: fan pop charters keep slow songs at their real tempo; DDR's own charters
+  usually double them. The "chart at double tempo below N BPM" rule was moved from 100 to 80, which costs DDR-style
+  agreement 0.6 points and gains pop 4.8.
 
 ## Results
 
@@ -168,6 +198,22 @@ Hard; `--density 0.85` brings them down a level. None of this says whether they 
 - **Too few jumps** when the arrow model writes on generated step times (5% of steps vs 7% in human charts): it
   drifts away from jumps when fed its own output. Fixed with one number (+0.2 on two-panel choices), checked end to
   end on validation songs, plus a guard that rewrites any chart that comes out more than 20% jumps.
+- **Cleverer decisions on the same predictions** (tried on cached v2 outputs, validation first): averaging v1 and v2
+  (0.760 → 0.754–0.759, worse: v1 is simply the weaker model); choosing each chart's number of steps from the model's
+  own confidence (+0.003); letting similar-sounding bars of a song vote on each other (+0.000: the model already treats
+  alike bars alike); listening to 41 or 82 seconds at a time instead of 20 (0.807 either way on validation). The
+  same test showed where the points are: told each chart's density, v2 scores 0.78–0.80. So the lever is information,
+  not decoding — hence v3, which is told the level number and the pack.
+- **Holds that never ended** (a real bug, found by reading the chart files back strictly): when a hold's end fell on
+  the same tick as a new arrow on the same panel, the arrow overwrote the end marker. The writer now ends a hold a
+  16th before the next note on its panel, and the sampler treats a panel being released as busy.
+- **Holds through dense passages**: the sampler sometimes started an 8–11 beat hold in the middle of a stream, leaving
+  a one-footed tap stream around it. In 46,563 holds from official charts, 79% have no other step inside and 99% have
+  at most 0/2/3/4/4 (Beginner…Challenge); that is now a hard cap.
+- **A jump "nudge" that backfired**: +0.2 on jump scores matched the average jump rate, but most two-panel choices
+  include a hold, so it fed holds too, and some charts ran away to 40% jumps or 30% holds (17 of 185 charts in the
+  first batch for Skye's songs). Root cause: the arrow model infers a chart's character from its own first arrows.
+  a3 is told the intended share of jumps and holds instead; a guard rewrites any chart that still comes out extreme.
 - **Decoding every song ahead of time** in the beat-tracking script used 29 GB of memory, pushed the machine into
   swap and briefly filled the disk. Now 24 songs at a time (1.6 GB).
 

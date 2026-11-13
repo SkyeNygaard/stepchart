@@ -214,7 +214,7 @@ def train(a):
             model.train()
             log.write(json.dumps({"step": step, "train": run, "val_arrow_nats": r[0], "val_hold_nats": r[1], "val_acc": r[2]}) + "\n"); log.flush()
             print(f"== step {step} val arrow loss {r[0]:.4f} hold-length loss {r[1]:.4f} accuracy {r[2]:.3f}", flush=True)
-            ck = {"model": model.state_dict(), "step": step, "val": r.tolist(), "use_audio": not a.no_audio, "n_packs": model.n_packs}
+            ck = {"model": model.state_dict(), "step": step, "val": r.tolist(), "use_audio": not a.no_audio, "n_packs": model.n_packs, "packs": sorted(PACK_INDEX)}
             torch.save(ck, out / "last.pt")
             if r[0] < best:
                 best = r[0]
@@ -223,6 +223,9 @@ def train(a):
 
 def load_model(name, dev):
     ck = torch.load(f"runs/{name}/best.pt", map_location="cpu")
+    if ck.get("packs"):
+        from place3 import PACK_INDEX
+        assert ck["packs"] == sorted(PACK_INDEX), "src/packs.py changed since this model was trained: its pack numbers no longer match"
     model = Arrows(use_audio=ck.get("use_audio", False), n_packs=ck.get("n_packs", 0)).to(dev).eval()
     model.load_state_dict(ck["model"], strict=False)       # older checkpoints have no audio layer; it is unused for them
     return model

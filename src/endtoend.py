@@ -52,13 +52,14 @@ if __name__ == "__main__":
             human = {"nps": c["nps"], "quarter": float((hq == 4).mean()), "eighth": float((hq == 8).mean()), "sixteenth": float((hq == 16).mean()),
                      "other": float((hq == 12).mean()), "jumps": float(((a["state"] > 0).sum(1) > 1).mean()), "holds": float((a["state"] == 2).any(1).mean())}
             rows.append({"id": s["id"], "style": s["style"], "slot": c["slot"], "f20": prf(ref, est)[2], "f50": prf(ref, est, 5)[2],
+                         "n_human": len(ref), "n_gen": len(est), "first_human": float(ref[0] / FPS), "first_gen": float(est[0] / FPS),
                          "human": human, "gen": shape([n[0] for n in g["notes"]], [n[1] for n in g["notes"]], [n[3] for n in g["notes"]], [n[2] for n in g["notes"]])})
         if i % 20 == 0:
             print(i, "songs done", flush=True)
     json.dump({"charts": rows, "grids": grids}, open("runs/endtoend_test.json", "w"))
     shutil.rmtree(out, ignore_errors=True)
     print(f"\n{len(songs)} test songs, {len(rows)} charts generated from audio alone and read back from the .sm files")
-    print(f"{'difficulty':10s} {'charts':>6s} {'F1@20ms':>8s} {'F1@50ms':>8s} | steps/sec, quarter/8th/16th share, jumps, holds  (human -> generated)")
+    print(f"{'difficulty':10s} {'charts':>6s} {'F1@20ms':>8s} {'F1@50ms':>8s} | step count ratio, first step (s), quarter/8th/16th share, jumps, holds  (human -> generated)")
     for k in range(5):
         r = [x for x in rows if x["slot"] == k]
         if not r:
@@ -66,7 +67,8 @@ if __name__ == "__main__":
         m = lambda who, key: np.mean([x[who][key] for x in r])
         pair = lambda key: f"{m('human', key):.2f}->{m('gen', key):.2f}"
         print(f"{SLOT_NAMES[k]:10s} {len(r):6d} {np.mean([x['f20'] for x in r]):8.3f} {np.mean([x['f50'] for x in r]):8.3f} | "
-              f"{pair('nps')}  {pair('quarter')}/{pair('eighth')}/{pair('sixteenth')}  {pair('jumps')}  {pair('holds')}")
+              f"x{np.median([x['n_gen'] / x['n_human'] for x in r]):.2f}  {np.median([x['first_human'] for x in r]):.1f}->{np.median([x['first_gen'] for x in r]):.1f}  "
+              f"{pair('quarter')}/{pair('eighth')}/{pair('sixteenth')}  {pair('jumps')}  {pair('holds')}")
     print(f"{'ALL':10s} {len(rows):6d} {np.mean([x['f20'] for x in rows]):8.3f} {np.mean([x['f50'] for x in rows]):8.3f}")
     for st in ("ddr_ac", "ddr_cs", "itg", "community"):
         r = [x for x in rows if x["style"] == st]

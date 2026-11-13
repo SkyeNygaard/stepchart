@@ -10,8 +10,8 @@ import numpy as np, torch
 from prep import decode, logmel, SR
 from beats import track
 from place import beat_features, predict, peaks, load_model as load_placer, STYLES, FPS
-from arrows import write_arrows, load_model as load_arrows
-from chart import tempo_map, quantize, chart_rows, sm_text, onset_strength, TICKS, SLOT_NAMES
+from arrows import write_arrows, step_audio, load_model as load_arrows
+from chart import tempo_map, quantize, chart_rows, sm_text, onset_strength, rhythm_class, TICKS, SLOT_NAMES
 
 GRID_STEP = [1.0, 0.5, 0.25, 0.25, 0.25]      # coarsest note spacing per difficulty, read off official DDR charts
                                                # (Beginner 99% quarter notes, Easy 99.5% quarter+8th, 16ths from Medium up)
@@ -25,20 +25,24 @@ def make(path, title=None, artist="Unknown artist", out="songs", style="ddr_ac",
     title = title or path.stem
     mel = logmel(decode(path))
     logits, beats, downs = track(decode(path, 22050), device=str(dev))
-    grid, info = tempo_map(beats, downs, shift=meta["grid_shift"], double_below=meta["double_below"], onset=onset_strength(mel))
+    grid, info = tempo_map(beats, downs, onset=onset_strength(mel))
     bf = beat_features(logits, beats, mel.shape[0])
     charts, summary = [], []
     for slot in slots:
         nps = meta["nps"][style][slot]
         prob = predict(placer, mel, bf, slot, STYLES[style], nps, dev)
-        idx, strength = peaks(prob, meta["thresholds"][str(slot)])
+        idx, strength = peaks(prob, 0.05)
+        # separate bars for on-beat, off-beat and finer steps, so the mix of rhythms matches human charts of this difficulty
+        bar = np.array(meta["class_thresholds"][str(slot)])[rhythm_class(grid.beat_at(idx / FPS))]
+        idx, strength = idx[strength >= bar], strength[strength >= bar]
         if len(idx) < 8:
             continue
         ticks = quantize(idx / FPS, strength, grid, step=GRID_STEP[slot], allow_triplets=slot >= 3)
         b = ticks / TICKS
         t = grid.time_at(b)
         real_nps = len(b) / max(t[-1] - t[0], 1.0)
-        steps = write_arrows(arrow, t, b, slot, STYLES[style], real_nps, dev, seed=seed)
+        steps = write_arrows(arrow, t, b, slot, STYLES[style], real_nps, dev, seed=seed,
+                             audio=step_audio(mel, np.round(t * FPS).astype(int)))
         x = math.log(real_nps)
         meter = int(np.clip(round(np.polyval(meta["meter_fit"], x)), 1, 19))
         charts.append((slot, meter, chart_rows(steps)))

@@ -11,6 +11,8 @@ import math
 import numpy as np
 
 TICKS = 48                       # StepMania's finest grid: 48 positions per beat
+GRID_SHIFT = -0.0106             # seconds; the beat tracker marks beats ~11 ms later than step charts do (python src/meta.py grid)
+DOUBLE_BELOW = 100.0             # BPM; below this, chart at double tempo (human charts under 100 BPM are rare)
 SLOT_NAMES = ["Beginner", "Easy", "Medium", "Hard", "Challenge", "Edit"]
 
 
@@ -87,7 +89,7 @@ def comb_fit(beats, period):
     return abs(z), (np.angle(z) / (2 * np.pi) * period) % period
 
 
-def tempo_map(beats, downbeats, steady_share=0.6, tol=0.035, shift=0.0, double_below=0.0, onset=None):
+def tempo_map(beats, downbeats, steady_share=0.6, tol=0.035, shift=GRID_SHIFT, double_below=DOUBLE_BELOW, onset=None):
     """beats, downbeats: times in seconds from the beat tracker. Returns (Grid, info dict).
     shift: constant (seconds) added to the grid, to line the tracker's idea of 'the beat' up with step charts.
     double_below: if the tracked tempo is slower than this many BPM, chart at twice the tempo (step charts rarely go that slow).
@@ -148,6 +150,12 @@ def tempo_map(beats, downbeats, steady_share=0.6, tol=0.035, shift=0.0, double_b
         at = np.concatenate([[at[0] - ab[0] * (at[1] - at[0]) / (ab[1] - ab[0])], at]); ab = np.concatenate([[0.0], ab])
     g = Grid(ab, at)
     return g, {"steady": False, "bpm": round(60 / coarse, 3), "on_grid_share": float(on_grid.mean()), "bar_phase": phase, "tempo_changes": len(g.bpms) - 1}
+
+
+def rhythm_class(beat_pos):
+    """0 = on the beat (quarter note), 1 = half-way between beats (8th), 2 = anything finer (16ths, triplets)."""
+    q = np.round(np.asarray(beat_pos, float) * 4).astype(int) % 4
+    return np.where(q == 0, 0, np.where(q == 2, 1, 2))
 
 
 def quantize(times, strength, grid, step=0.25, allow_triplets=True):
@@ -225,16 +233,16 @@ def demo():
     rng = np.random.default_rng(0)
     # steady song at 128 BPM starting 0.31 s in; bar starts on tracked beat 1
     beats = 0.31 + np.arange(200) * 60 / 128 + rng.normal(0, 0.006, 200)
-    g, info = tempo_map(beats, beats[1::4])
+    g, info = tempo_map(beats, beats[1::4], shift=0.0, double_below=0.0)
     assert info["steady"] and abs(info["bpm"] - 128) < 1e-9 and info["bar_phase"] == 1, info
     slipped = beats.copy(); slipped[60:90] += 60 / 128 / 2; slipped = np.delete(slipped, [20, 21, 22, 150])   # off-beat stretch + lost beats
-    gs, infos = tempo_map(slipped, beats[1::4])
+    gs, infos = tempo_map(slipped, beats[1::4], shift=0.0, double_below=0.0)
     assert infos["steady"] and abs(infos["bpm"] - 128) < 1e-9 and abs(float(gs.time_at(3.0)) - 0.31) < 0.004, infos
     assert abs(float(g.time_at(3.0)) - 0.31) < 0.004, g.time_at(3.0)        # tracked beat 0 is chart beat 3
     # unsteady song: tempo drifts from 100 to 110 BPM
     ibi = 60 / np.linspace(100, 110, 160)
     beats2 = 0.5 + np.concatenate([[0], np.cumsum(ibi)])
-    g2, info2 = tempo_map(beats2, beats2[::4])
+    g2, info2 = tempo_map(beats2, beats2[::4], shift=0.0, double_below=0.0)
     assert not info2["steady"] and np.abs(g2.time_at(np.arange(len(beats2))) - beats2).max() < 0.01
     for grid in (g, g2):
         true_beats = np.array([4, 4.5, 5, 5.25, 5.5, 6, 8, 8 + 1 / 3, 8 + 2 / 3, 9, 12, 13.75])

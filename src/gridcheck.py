@@ -1,7 +1,7 @@
-"""Collect the handful of numbers the generator needs into runs/meta.json, so generating a chart needs no training data.
-  python src/meta.py <timing model name> <arrow model name>     writes runs/meta.json
-  python src/meta.py grid                                        only reports how good the tempo grid is, on test songs
-Calibration uses training/validation songs only; the test report uses test songs only."""
+"""How good is the tempo grid we derive from audio? Compared against human charts with a steady tempo.
+  python src/gridcheck.py
+Calibration (the constants GRID_SHIFT and DOUBLE_BELOW in chart.py) uses training/validation songs only;
+the report uses test songs only."""
 import json, pathlib, pickle, sys
 import numpy as np
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
@@ -9,7 +9,6 @@ from chart import tempo_map, onset_strength
 
 ALL = [s for s in pickle.load(open("data/index.pkl", "rb")) if abs(s["lag"]) <= 7 and s["lag_z"] >= 2.5]
 DEV = [s for s in ALL if s["split"] != "test"]
-MODERN = {6335, 9611, 901, 9777, 9778, 1112, 1185, 9609, 9604, 5208}     # arcade DDR releases on the modern 1-19 scale
 
 
 def grid_stats(songs, shift, double_below, use_onsets=False):
@@ -61,15 +60,7 @@ if __name__ == "__main__":
     print("calibration on train+val: shift", round(shift * 1000, 1), "ms; tempo agreement by 'double below' setting:", {k: round(v, 3) for k, v in scores.items()})
     T = [s for s in ALL if s["split"] == "test"]
     report(T, shift, double_below, "TEST songs, grid from the beat tracker alone:", use_onsets=False)
-    test = report(T, shift, double_below, "TEST songs, grid fine-positioned on the audio (what the generator uses):")
+    out = report(T, shift, double_below, "TEST songs, grid fine-positioned on the audio (what the generator uses):")
     report([s for s in T if s["lag"] == 0], shift, double_below, "  same, only songs whose chart needed no sync correction (no circularity):")
-    if sys.argv[1] != "grid":
-        placer, arrows = sys.argv[1], sys.argv[2]
-        nps = {st: [float(np.median([c["nps"] for s in DEV if s["style"] == st for c in s["charts"] if c["slot"] == k] or [1.0])) for k in range(6)]
-               for st in ("ddr_ac", "ddr_cs", "itg", "community")}
-        xy = np.array([(np.log(c["nps"]), c["meter"]) for s in DEV if s["pack"] in MODERN for c in s["charts"] if 0 < c["meter"] <= 19])
-        meta = {"placer": placer, "arrows": arrows, "nps": nps, "meter_fit": np.polyfit(xy[:, 0], xy[:, 1], 2).tolist(),
-                "thresholds": json.load(open(f"runs/{placer}/eval_val_typical.json"))["thresholds_density"],
-                "grid_shift": shift, "double_below": double_below, "grid_test_report": test}
-        json.dump(meta, open("runs/meta.json", "w"), indent=1)
-        print("wrote runs/meta.json")
+    pathlib.Path("runs").mkdir(exist_ok=True)
+    json.dump(out, open("runs/grid_test.json", "w"), indent=1)

@@ -70,10 +70,13 @@ def soft_target(frames, a, n):
 
 
 class Windows3(torch.utils.data.Dataset):
-    def __init__(self, n, quality=False):
+    def __init__(self, n, quality=False, fanmix=True):
         """quality: draw songs in proportion to their quality weight (src/quality.py) and tell the model the unified
-        level number; otherwise every usable song is equally likely and the pack's own number is used."""
-        self.songs = [i for i, s in enumerate(index()) if s["split"] == "train" and usable(s) and (s.get("q", 1.0) > 0 or not quality)]
+        level number; otherwise every usable song is equally likely and the pack's own number is used.
+        fanmix=False leaves out the fan-made DDR mixes added last (to measure quality weighting on its own)."""
+        from packs import FANMIX
+        self.songs = [i for i, s in enumerate(index()) if s["split"] == "train" and usable(s) and (s.get("q", 1.0) > 0 or not quality)
+                      and (fanmix or s["pack"] not in FANMIX)]
         w = np.array([index()[i].get("q", 1.0) if quality else 1.0 for i in self.songs])
         self.p, self.level_key, self.n = w / w.sum(), "level" if quality else "meter", n
 
@@ -165,11 +168,15 @@ def train(a):
     out = pathlib.Path("runs") / a.name; out.mkdir(parents=True, exist_ok=True)
     model = Placer3(use_beats=not a.no_beats).to(dev)
     if a.init:                                                   # continue from an earlier model instead of from scratch
-        model.load_state_dict(torch.load(f"runs/{a.init}/best.pt", map_location="cpu")["model"])
+        sd = torch.load(f"runs/{a.init}/best.pt", map_location="cpu")["model"]
+        old, new = sd["e_pack.weight"], model.e_pack.weight.data.clone()
+        if len(old) < len(new):                                  # packs added since: they start out as "pack not specified"
+            new[:] = old[0]; new[:len(old)] = old; sd["e_pack.weight"] = new
+        model.load_state_dict(sd)
     ema = copy.deepcopy(model).eval()
     level_key = "level" if a.quality else "meter"
     print(f"{sum(p.numel() for p in model.parameters()) / 1e6:.1f}M parameters; {len(PACK_INDEX)} packs", flush=True)
-    dl = torch.utils.data.DataLoader(Windows3(a.steps * a.batch, a.quality), batch_size=a.batch, num_workers=6, persistent_workers=True, drop_last=True)
+    dl = torch.utils.data.DataLoader(Windows3(a.steps * a.batch, a.quality, not a.no_fanmix), batch_size=a.batch, num_workers=6, persistent_workers=True, drop_last=True)
     opt = torch.optim.AdamW(model.parameters(), lr=a.lr, weight_decay=0.01)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, a.lr, total_steps=a.steps, pct_start=0.05)
     val = [s for s in index() if s["split"] == "val" and usable(s)][:: 4][:60]
@@ -214,4 +221,5 @@ if __name__ == "__main__":
     ap.add_argument("--eval-every", type=int, default=1000)
     ap.add_argument("--quality", action="store_true", help="draw better-made charts more often; use unified level numbers (src/quality.py)")
     ap.add_argument("--init", help="start from this model's weights (fine-tuning)")
+    ap.add_argument("--no-fanmix", action="store_true", help="leave out the fan-made DDR mixes")
     train(ap.parse_args())

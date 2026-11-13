@@ -94,7 +94,7 @@ def tempo_map(beats, downbeats, steady_share=0.6, tol=0.035, shift=0.0, double_b
             phase = 0
         t0 = t_line + (k0 - (4 - phase) % 4) * period           # time of chart beat 0 (a bar start at or before the first beat)
         last = float(k.max() - k0) + 12
-        return Grid([0.0, last], [t0, t0 + last * period]), {"steady": True, "bpm": 60 / period, "on_grid_share": float(on_grid.mean()), "bar_phase": phase}
+        return Grid([0.0, last], [t0, t0 + last * period]), {"steady": True, "bpm": round(60 / period, 3), "on_grid_share": float(on_grid.mean()), "bar_phase": phase}
     # unsteady tempo: number the beats as tracked and pin the grid to the tracked beat at every bar start
     k = np.concatenate([[0], np.cumsum(np.maximum(np.round(d / coarse), 1))])
     if 60 / coarse < double_below:
@@ -112,7 +112,7 @@ def tempo_map(beats, downbeats, steady_share=0.6, tol=0.035, shift=0.0, double_b
     if ab[0] > 0:                                              # extend back to beat 0 at the first bar's tempo
         at = np.concatenate([[at[0] - ab[0] * (at[1] - at[0]) / (ab[1] - ab[0])], at]); ab = np.concatenate([[0.0], ab])
     g = Grid(ab, at)
-    return g, {"steady": False, "bpm": 60 / coarse, "on_grid_share": float(on_grid.mean()), "bar_phase": phase, "tempo_changes": len(g.bpms) - 1}
+    return g, {"steady": False, "bpm": round(60 / coarse, 3), "on_grid_share": float(on_grid.mean()), "bar_phase": phase, "tempo_changes": len(g.bpms) - 1}
 
 
 def quantize(times, strength, grid, step=0.25, allow_triplets=True):

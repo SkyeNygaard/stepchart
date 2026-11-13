@@ -120,12 +120,13 @@ class Charts(torch.utils.data.Dataset):
         s0 = int(rng.integers(0, max(n - CTX, 0) + 1))
         sl = slice(s0, s0 + CTX)
         perm = PERMS[rng.integers(4)] if self.augment else PERMS[0]
-        state, dur, held = a["state"][sl][:, perm], a["dur"][sl][:, perm], a["held"][sl][:, perm]
-        f, sub, bar = timing_features(a["t"][sl], a["beat"][sl], held)
-        tok = state @ POW3
+        f, sub, bar = timing_features(a["t"], a["beat"], a["held"][:, perm])      # whole chart first, then crop:
+        f, sub, bar = f[sl], sub[sl], bar[sl]                                      # gaps and look-ahead stay the real ones
+        tok_all = a["state"][:, perm] @ POW3
+        tok, dur = tok_all[sl], a["dur"][sl][:, perm]
         m = len(tok)
         pad = lambda x, v=0: np.concatenate([x, np.full((CTX - m,) + x.shape[1:], v, dtype=x.dtype)])
-        prev = np.concatenate([[NTOK], tok[:-1]])
+        prev = np.concatenate([[NTOK if s0 == 0 else tok_all[s0 - 1]], tok[:-1]])
         w = np.zeros(CTX, dtype=np.float32); w[:m] = 1
         return (pad(f), pad(sub), pad(bar), pad(prev), np.int64(slot), np.int64(style), np.float32(lognps), pad(tok), pad(dur, -1), w)
 
@@ -190,21 +191,18 @@ def write_arrows(model, t, beat, slot, style, nps, dev, temperature=0.9, seed=0,
     for i in range(n):
         held[i] = ends > beat[i] + 1e-6
         a = max(0, i + 1 - CTX)
-        hi = min(n, i + 1 + LOOK)                              # timing features may look ahead; arrows may not
-        f, sub, bar = timing_features(t[a:hi], beat[a:hi], held[a:hi])
-        f, sub, bar = f[: i + 1 - a], sub[: i + 1 - a], bar[: i + 1 - a]
-        if a > 0:                                              # first row of a later window: restore its true gap
-            f[0, 0] = math.log(np.clip(t[a] - t[a - 1], 0.02, 8)); f[0, LOOK + 1] = np.log2(np.clip(beat[a] - beat[a - 1], 1 / 48, 16))
-        tok = state[a:i] @ POW3
-        prev = np.concatenate([[NTOK if a == 0 else state[a - 1] @ POW3], tok]).astype(np.int64)
+        lo, hi = max(a - 1, 0), min(n, i + 1 + LOOK)            # one row of history for the gap, a few rows ahead for look-ahead
+        f, sub, bar = timing_features(t[lo:hi], beat[lo:hi], held[lo:hi])   # (arrows themselves never look ahead)
+        f, sub, bar = f[a - lo: i + 1 - lo], sub[a - lo: i + 1 - lo], bar[a - lo: i + 1 - lo]
+        prev = np.concatenate([[NTOK if a == 0 else state[a - 1] @ POW3], state[a:i] @ POW3]).astype(np.int64)
         h = model(torch.from_numpy(f)[None].to(dev), torch.from_numpy(sub)[None].to(dev), torch.from_numpy(bar)[None].to(dev),
                   torch.from_numpy(prev)[None].to(dev), *cond)[0, -1]
         logits = model.tok(h).cpu() / temperature
         nheld = int(held[i].sum())
         ok = np.array([(TOK_PANELS[k] > 0).sum() >= 1 and not (TOK_PANELS[k][held[i] > 0] > 0).any()
                        and (TOK_PANELS[k] > 0).sum() + nheld <= max_feet for k in range(NTOK)])
-        if not ok.any():                                       # both feet busy holding: allow a single tap anywhere free
-            ok = np.array([(TOK_PANELS[k] > 0).sum() == 1 and not (TOK_PANELS[k][held[i] > 0] > 0).any() for k in range(NTOK)])
+        if not ok.any():                                       # both feet are busy holding: leave this step out
+            continue
         logits[torch.from_numpy(~ok)] = float("-inf")
         k = int(torch.multinomial(torch.softmax(logits, -1), 1, generator=g))
         state[i] = TOK_PANELS[k]
@@ -213,7 +211,7 @@ def write_arrows(model, t, beat, slot, style, nps, dev, temperature=0.9, seed=0,
             for p in np.flatnonzero(state[i] == 2):
                 hold_len[i, p] = dur_beats(int(torch.multinomial(torch.softmax(dl[p], -1), 1, generator=g)))
                 ends[p] = beat[i] + hold_len[i, p]
-    return [(float(beat[i]), state[i].tolist(), hold_len[i].tolist()) for i in range(n)]
+    return [(float(beat[i]), state[i].tolist(), hold_len[i].tolist()) for i in range(n) if state[i].any()]
 
 
 def evaluate(a):

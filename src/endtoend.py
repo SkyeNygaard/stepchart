@@ -51,7 +51,13 @@ if __name__ == "__main__":
             hq = np.where(sub == 0, 4, np.where(sub == 24, 8, np.where(np.isin(sub, [12, 36]), 16, 12)))
             human = {"nps": c["nps"], "quarter": float((hq == 4).mean()), "eighth": float((hq == 8).mean()), "sixteenth": float((hq == 16).mean()),
                      "other": float((hq == 12).mean()), "jumps": float(((a["state"] > 0).sum(1) > 1).mean()), "holds": float((a["state"] == 2).any(1).mean())}
-            rows.append({"id": s["id"], "style": s["style"], "slot": c["slot"], "f20": prf(ref, est)[2], "f50": prf(ref, est, 5)[2],
+            # gaps between consecutive steps, in human beats: 16th / 8th / quarter / longer (steady-tempo human charts only)
+            gaps = None
+            if c["n_bpm_changes"] == 0 and c["n_stops"] == 0:
+                beat_len = 60 / c["bpm_max"] * FPS
+                mix = lambda x: np.histogram(np.diff(x) / beat_len, [0, 0.4, 0.75, 1.5, 1e9])[0] / max(len(x) - 1, 1)
+                gaps = {"human": mix(ref).tolist(), "gen": mix(est).tolist()}
+            rows.append({"id": s["id"], "style": s["style"], "slot": c["slot"], "f20": prf(ref, est)[2], "f50": prf(ref, est, 5)[2], "gaps": gaps,
                          "n_human": len(ref), "n_gen": len(est), "first_human": float(ref[0] / FPS), "first_gen": float(est[0] / FPS),
                          "human": human, "gen": shape([n[0] for n in g["notes"]], [n[1] for n in g["notes"]], [n[3] for n in g["notes"]], [n[2] for n in g["notes"]])})
         if i % 20 == 0:
@@ -69,6 +75,12 @@ if __name__ == "__main__":
         print(f"{SLOT_NAMES[k]:10s} {len(r):6d} {np.mean([x['f20'] for x in r]):8.3f} {np.mean([x['f50'] for x in r]):8.3f} | "
               f"x{np.median([x['n_gen'] / x['n_human'] for x in r]):.2f}  {np.median([x['first_human'] for x in r]):.1f}->{np.median([x['first_gen'] for x in r]):.1f}  "
               f"{pair('quarter')}/{pair('eighth')}/{pair('sixteenth')}  {pair('jumps')}  {pair('holds')}")
+    print("\ngaps between consecutive steps (share of gaps that are about a 16th / 8th / quarter / longer), human -> generated")
+    for k in range(5):
+        r = [x["gaps"] for x in rows if x["slot"] == k and x["gaps"]]
+        if r:
+            h, g = np.mean([x["human"] for x in r], 0), np.mean([x["gen"] for x in r], 0)
+            print(f"{SLOT_NAMES[k]:10s} " + "   ".join(f"{a:.2f}->{b:.2f}" for a, b in zip(h, g)))
     print(f"{'ALL':10s} {len(rows):6d} {np.mean([x['f20'] for x in rows]):8.3f} {np.mean([x['f50'] for x in rows]):8.3f}")
     for st in ("ddr_ac", "ddr_cs", "itg", "community"):
         r = [x for x in rows if x["style"] == st]

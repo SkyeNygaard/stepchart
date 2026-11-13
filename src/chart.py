@@ -58,6 +58,22 @@ def onset_strength(mel):
     return np.concatenate([[0], np.maximum(m[1:] - m[:-1], 0).sum(1)])
 
 
+def sync_check(mel, times, maxlag=15, fps=100):
+    """Slide a chart's step times against the audio's onset curve. Returns (the shift, in 10 ms frames, at which steps sit
+    on onsets best; how sharply that shift stands out, as a z-score; the mean onset strength there). A well-synced chart
+    gives shift 0 and a z-score well above 2.5."""
+    f = onset_strength(mel); f = (f - f.mean()) / (f.std() + 1e-6)
+    idx = np.round(np.asarray(times) * fps).astype(int)
+    scores = []
+    for lag in range(-maxlag, maxlag + 1):
+        j = idx + lag
+        j = j[(j >= 0) & (j < len(f))]
+        scores.append(f[j].mean() if len(j) else 0.0)
+    scores = np.array(scores)
+    best = int(scores.argmax())
+    return best - maxlag, float((scores[best] - np.median(scores)) / (scores.std() + 1e-6)), float(scores[best])
+
+
 def comb_score(onset, t0, period, fps=100):
     """Mean onset strength on the quarter- and 8th-note lines of a grid that has a beat at t0 (8ths count 0.6)."""
     k = np.arange(0, int((len(onset) / fps - t0 - 1) / (period / 2)))

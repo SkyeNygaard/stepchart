@@ -9,24 +9,9 @@ import hashlib, json, pathlib, pickle, re
 from multiprocessing import Pool
 import numpy as np
 import sys; sys.path.insert(0, str(pathlib.Path(__file__).parent))
-from chart import onset_strength as flux
+from chart import sync_check
 
 ROOT = pathlib.Path("data")
-FPS = 100
-MAXLAG = 15
-
-
-def sync(mel, times):
-    f = flux(mel); f = (f - f.mean()) / (f.std() + 1e-6)
-    idx = np.round(np.asarray(times) * FPS).astype(int)
-    scores = []
-    for lag in range(-MAXLAG, MAXLAG + 1):
-        j = idx + lag
-        j = j[(j >= 0) & (j < len(f))]
-        scores.append(f[j].mean() if len(j) else 0.0)
-    scores = np.array(scores)
-    best = int(scores.argmax())
-    return best - MAXLAG, float((scores[best] - np.median(scores)) / (scores.std() + 1e-6)), float(scores[best])
 
 
 def load(path):
@@ -48,7 +33,7 @@ def load(path):
     if not charts:
         return None
     hardest = max(charts, key=lambda c: c["is_step"].sum())
-    lag, z, peak = sync(mel, hardest["t"][hardest["is_step"]])
+    lag, z, peak = sync_check(mel, hardest["t"][hardest["is_step"]])
     h = int(hashlib.md5(d["key"].encode()).hexdigest(), 16) % 100     # split: by the coarse key (letters and digits only)
     un = lambda x: re.sub(r"[\W_]+", "", (x or "").lower())            # duplicates: by the full title and artist, any script
     return {"id": d["id"], "pack": d["pack"], "style": d["style"], "key": d["key"] + "|" + un(d["title"]) + "|" + un(d["artist"]), "title": d["title"], "artist": d["artist"],

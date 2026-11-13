@@ -11,7 +11,7 @@ from prep import decode, logmel, SR
 from beats import track
 from place import beat_features, predict, peaks, load_model as load_placer, STYLES, FPS
 from arrows import write_arrows, step_audio, load_model as load_arrows
-from chart import tempo_map, quantize, chart_rows, sm_text, onset_strength, rhythm_class, TICKS, SLOT_NAMES
+from chart import tempo_map, quantize, chart_rows, sm_text, onset_strength, rhythm_class, sync_check, TICKS, SLOT_NAMES
 
 GRID_STEP = [1.0, 0.5, 0.25, 0.25, 0.25]      # coarsest note spacing per difficulty, read off official DDR charts
                                                # (Beginner 99% quarter notes, Easy 99.5% quarter+8th, 16ths from Medium up)
@@ -46,7 +46,9 @@ def make(path, title=None, artist="Unknown artist", out="songs", style="ddr_ac",
         x = math.log(real_nps)
         meter = int(np.clip(round(np.polyval(meta["meter_fit"], x)), 1, 19))
         charts.append((slot, meter, chart_rows(steps)))
+        shift, sharp, _ = sync_check(mel, t)                      # independent check: do the written steps sit on the audio's onsets?
         summary.append({"difficulty": SLOT_NAMES[slot], "level": meter, "steps": len(b), "steps_per_second": round(real_nps, 2),
+                        "sync_shift_ms": 10 * shift, "sync_sharpness": round(sharp, 1),
                         "jumps": sum(1 for _, s, _ in steps if sum(v > 0 for v in s) > 1), "holds": sum(1 for _, s, _ in steps if 2 in s)})
     safe = re.sub(r"[^\w .,'()&!+-]", "_", title).strip() or "song"
     folder = pathlib.Path(out) / safe
@@ -65,7 +67,9 @@ def make(path, title=None, artist="Unknown artist", out="songs", style="ddr_ac",
                 f.write(pcm[a:a + 44100])
     preview = float(grid.time_at(np.floor(grid.beat_at(mel.shape[0] / FPS * 0.35) / 4) * 4))
     (folder / (safe + ".sm")).write_text(sm_text(title, artist, music, grid, charts, preview_start=max(preview, 0)))
-    info.update({"folder": str(folder), "charts": summary, "seconds": round(mel.shape[0] / FPS, 1)})
+    import preview
+    preview.write(folder)
+    info.update({"folder": str(folder), "preview": str(folder / "preview.html"), "charts": summary, "seconds": round(mel.shape[0] / FPS, 1)})
     return info
 
 

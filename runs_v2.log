@@ -1,3 +1,10 @@
 6.4M parameters
 step 100 loss 0.2468 0.51s/step
 step 200 loss 0.1394 0.50s/step
+step 300 loss 0.1128 0.49s/step
+step 400 loss 0.1097 0.49s/step
+step 500 loss 0.1056 0.49s/step
+step 600 loss 0.1029 0.49s/step
+step 700 loss 0.1066 0.49s/step
+step 800 loss 0.1048 0.49s/step
+step 900 loss 0.1033 0.49s/step

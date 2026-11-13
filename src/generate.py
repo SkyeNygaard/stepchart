@@ -47,7 +47,7 @@ def make(path, title=None, artist="Unknown artist", out="songs", style="ddr_ac",
         meter = int(np.clip(round(np.polyval(meta["meter_fit"], x)), 1, 19))
         charts.append((slot, meter, chart_rows(steps)))
         shift, sharp, _ = sync_check(mel, t)                      # independent check: do the written steps sit on the audio's onsets?
-        summary.append({"difficulty": SLOT_NAMES[slot], "level": meter, "steps": len(b), "steps_per_second": round(real_nps, 2),
+        summary.append({"difficulty": SLOT_NAMES[slot], "level": meter, "steps": len(b), "steps_per_second": round(float(real_nps), 2),
                         "sync_shift_ms": 10 * shift, "sync_sharpness": round(sharp, 1),
                         "jumps": sum(1 for _, s, _ in steps if sum(v > 0 for v in s) > 1), "holds": sum(1 for _, s, _ in steps if 2 in s)})
     safe = re.sub(r"[^\w .,'()&!+-]", "_", title).strip() or "song"

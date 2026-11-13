@@ -17,13 +17,14 @@ MODERN = {6335, 9611, 901, 9777, 9778, 1112, 1185, 9609, 9604, 5208}     # arcad
 
 if __name__ == "__main__":
     placer, arrows = sys.argv[1], sys.argv[2]
-    dev = torch.device("mps")
+    dev = torch.device(sys.argv[3] if len(sys.argv) > 3 else "mps")
+    limit = int(sys.argv[4]) if len(sys.argv) > 4 else 10 ** 9          # for a quick dry run on a few songs
     model, _ = load_model(placer, dev)
     typ = typical_nps()
     cand = {k: [] for k in range(5)}       # per difficulty: (strength, class) of every candidate step
     human = np.zeros((5, 3))               # per difficulty: human step counts per class
     used = 0
-    for s in (s for s in index() if s["split"] == "val" and usable(s)):
+    for s in [s for s in index() if s["split"] == "val" and usable(s)][:limit]:
         c0 = max(s["charts"], key=lambda c: c["is_step"].sum())
         if c0["n_bpm_changes"] or c0["n_stops"]:
             continue
@@ -42,7 +43,7 @@ if __name__ == "__main__":
             idx, st = peaks(prob, 0.05)
             cand[c["slot"]].append(np.stack([st, rhythm_class(grid.beat_at(idx / FPS))], 1))
             human[c["slot"]] += np.bincount(rhythm_class(c["beat"][c["is_step"]]), minlength=3)
-    grid_t = np.arange(0.05, 0.95, 0.0125)
+    grid_t = np.arange(0.1, 0.95, 0.0125)            # never go below 0.1: do not write steps the model finds very unlikely
     thr = {}
     for k in range(5):
         cs = np.concatenate(cand[k])

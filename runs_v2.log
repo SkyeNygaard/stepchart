@@ -8,3 +8,7 @@ step 600 loss 0.1029 0.49s/step
 step 700 loss 0.1066 0.49s/step
 step 800 loss 0.1048 0.49s/step
 step 900 loss 0.1033 0.49s/step
+step 1000 loss 0.1015 0.49s/step
+== step 1000 val F1 0.7831 (best 0.7831)
+step 1100 loss 0.0972 0.51s/step
+step 1200 loss 0.1011 0.50s/step

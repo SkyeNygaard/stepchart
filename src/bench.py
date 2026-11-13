@@ -42,6 +42,33 @@ def table(title, keys, prob, ref, thr):
     return rows
 
 
+def confidence_rule(prob, ref, val_keys):
+    """A better way to decide than one cut-off: learn on validation charts how often a peak of a given height is a real
+    step, then for each chart keep the k strongest peaks with k chosen to maximise the expected score
+    2 x (sum of the kept peaks' chances) / (k + expected number of steps). Charts the model is sure about get more steps,
+    charts it is unsure about get fewer. Returns a function chart key -> chosen frames."""
+    pk = {k: peaks(prob[k], 0.02) for k in prob}
+    cal = {}
+    for sl in range(6):
+        ks = [k for k in val_keys if k[2] == sl]
+        if not ks:
+            continue
+        x = np.concatenate([pk[k][1] for k in ks])
+        y = np.concatenate([[np.abs(ref[k] - i).min() <= 2 if len(ref[k]) else False for i in pk[k][0]] for k in ks]).astype(float)
+        edges = np.quantile(x, np.linspace(0, 1, 41))
+        pts = [(x[m].mean(), y[m].mean()) for a, b in zip(edges[:-1], edges[1:]) for m in [(x >= a) & (x <= b)] if m.any()]
+        cal[sl] = (np.array([p[0] for p in pts]), np.maximum.accumulate(np.array([p[1] for p in pts])))
+    def choose(k, scale):
+        idx, st = pk[k]
+        if not len(idx):
+            return idx
+        p = np.interp(st, *cal.get(k[2], cal[max(cal)])); order = np.argsort(-p); ps = p[order]
+        gain = 2 * np.cumsum(ps) / (np.arange(1, len(ps) + 1) + scale * ps.sum())
+        return np.sort(idx[order[: int(gain.argmax()) + 1]])
+    scale = max((np.mean([prf(ref[k], choose(k, x))[2] for k in val_keys]), x) for x in (0.8, 0.9, 1.0, 1.1))[1]
+    return lambda k: choose(k, scale)
+
+
 if __name__ == "__main__":
     name, mode = sys.argv[1], sys.argv[2]
     dev = torch.device("mps")
@@ -69,4 +96,11 @@ if __name__ == "__main__":
            "gold": table("GOLD: official charts among the benchmark songs (arcade + console DDR, In The Groove)", [k for k in test if k[1] in bench_ids and info[k].get("gold")], prob, ref, thr),
            "benchmark": table("BENCHMARK (172 frozen test songs)", [k for k in test if k[1] in bench_ids], prob, ref, thr),
            "pop": table("POP test songs", [k for k in test if info[k]["pack"] in POP_PACKS and info[k].get("q", 1) > 0], prob, ref, thr)}
+    rule = confidence_rule(prob, ref, [k for k in prob if k[0] == "val"])
+    print("\nWith the per-chart confidence rule instead of one cut-off per difficulty (F1@20ms):")
+    for label, keys in (("GOLD", [k for k in test if k[1] in bench_ids and info[k].get("gold")]), ("BENCHMARK", [k for k in test if k[1] in bench_ids]),
+                        ("POP", [k for k in test if info[k]["pack"] in POP_PACKS and info[k].get("q", 1) > 0])):
+        f = [prf(ref[k], rule(k))[2] for k in keys]
+        out[label.lower() + "_confidence_rule"] = float(np.mean(f))
+        print(f"  {label:10s} {np.mean(f):.3f}   by difficulty: " + "  ".join(f"{NAMES[sl][:4]} {np.mean([x for x, k in zip(f, keys) if k[2] == sl]):.3f}" for sl in range(5)))
     json.dump(out, open(f"runs/{name}/bench_{mode}.json", "w"))

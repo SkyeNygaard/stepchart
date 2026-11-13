@@ -20,7 +20,7 @@ def models():
     """Loaded on first use, so the page itself comes up instantly."""
     if "models" not in STATE:
         import torch
-        from place import load_model as load_placer
+        from generate import load_placer
         from arrows import load_model as load_arrows
         meta = json.load(open("runs/meta.json"))
         dev = torch.device(STATE["device"])

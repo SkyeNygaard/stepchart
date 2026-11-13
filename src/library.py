@@ -14,7 +14,7 @@ a:hover{text-decoration:underline}td,th{padding:6px 14px 6px 0;text-align:left;b
 #drop{border:2px dashed #3a4052;border-radius:12px;padding:28px;text-align:center;color:#9aa0b0;cursor:pointer;margin:18px 0}
 #drop.over{border-color:#3b6cf6;color:#e8e8ee;background:#161a26}#status{min-height:1.5em;color:#ffd23f}</style>
 <h1>Song → dance chart</h1>
-<div id='drop'>Drop songs here (mp3, m4a, flac, wav, ogg) or click to choose.<br><small>Each takes about 20 seconds; then it opens ready to play.</small></div>
+<div id='drop'>Drop songs here (mp3, m4a, flac, wav, ogg) or click to choose.<br><small>Each takes a minute or two (a chart is written for every level, 1 to 19); then it opens ready to play.</small></div>
 <input id='pick' type='file' accept='audio/*' multiple hidden><div id='status'></div>
 <p>Click a song to play it with the arrow keys. On the play page, “click on every beat” lets you hear whether the tempo grid is on the music.</p>
 <table><tr><th>song</th><th>artist</th><th>tempo found</th><th>length</th><th>levels</th></tr>__ROWS__</table>
@@ -55,9 +55,8 @@ def write_index(songs="songs"):
 if __name__ == "__main__":
     if len(sys.argv) > 1:
         import torch
-        from place import load_model as load_placer
         from arrows import load_model as load_arrows
-        from generate import make
+        from generate import make, load_placer
         src = pathlib.Path(sys.argv[1])
         jobs = ([(p, None, None) for p in sorted(src.rglob("*")) if p.suffix.lower() in AUDIO] if src.is_dir() else
                 [((l.split("\t") + ["", ""])[:3]) for l in src.read_text().splitlines() if l.strip()])

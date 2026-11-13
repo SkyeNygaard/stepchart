@@ -1,5 +1,5 @@
 """Whole-pipeline test on held-out songs: audio file in, .sm out, nothing from the human chart used except which
-difficulties exist. The written file is read back with the standard `simfile` library and compared with the human chart
+difficulties exist (older models) or which level numbers exist (level-based models, tested on official arcade DDR). The written file is read back with the standard `simfile` library and compared with the human chart
 of the same difficulty.
 
   python src/endtoend.py [max songs] [test|val]
@@ -10,9 +10,9 @@ charts compare with the human ones in density, rhythm (quarter / 8th / 16th shar
 import json, pathlib, pickle, shutil, sys
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import numpy as np, torch
-from place import usable, prf, load_model as load_placer, FPS
+from place import usable, prf, FPS
 from arrows import load_model as load_arrows, chart_arrays
-from generate import make
+from generate import make, load_placer
 from preview import chart_json
 from chart import SLOT_NAMES
 
@@ -33,16 +33,24 @@ if __name__ == "__main__":
     models = (load_placer(meta["placer"], dev)[0], load_arrows(meta["arrows"], dev))
     split = sys.argv[2] if len(sys.argv) > 2 else "test"
     songs = [s for s in pickle.load(open("data/index.pkl", "rb")) if s["split"] == split and usable(s)]
+    by_level = "level_slots" in meta
+    if by_level:     # level-based generator: test it where level numbers mean the same thing as in its default style,
+        songs = [s for s in songs if s["style"] == "ddr_ac"]          # i.e. on official arcade DDR (modern scale)
+    lv = lambda c: c.get("level", c["meter"])
     if len(sys.argv) > 1:
         songs = songs[:: max(len(songs) // int(sys.argv[1]), 1)][: int(sys.argv[1])]
     out = pathlib.Path("songs_eval"); shutil.rmtree(out, ignore_errors=True)
     rows, grids = [], []
     for i, s in enumerate(songs):
-        info = make(s["audio"], title=s["id"], out=out, style=s["style"], meta=meta, models=models, dev=dev)
+        want = sorted({lv(c) for c in s["charts"] if c["slot"] < 5 and 1 <= lv(c) <= 19}) if by_level else None
+        if by_level and not want:
+            continue
+        info = make(s["audio"], title=s["id"], out=out, style=s["style"], meta=meta, models=models, dev=dev, levels=want)
         grids.append({"id": s["id"], "steady": info["steady"], "bpm": info["bpm"]})
-        gen = {c["name"]: c for c in chart_json(next(pathlib.Path(info["folder"]).glob("*.sm")))["charts"]}
+        made = chart_json(next(pathlib.Path(info["folder"]).glob("*.sm")))["charts"]
+        gen = {c["meter"]: c for c in made} if by_level else {c["name"]: c for c in made}      # asked for by level, or by name
         for c in s["charts"]:
-            g = gen.get(SLOT_NAMES[c["slot"]])
+            g = gen.get(lv(c) if by_level else SLOT_NAMES[c["slot"]])
             if c["slot"] > 4 or g is None:
                 continue
             ref = np.round((c["t"][c["is_step"]] + s["lag"] / 100) * FPS)

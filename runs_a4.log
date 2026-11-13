@@ -65,3 +65,9 @@ step 10600 arrow loss 1.0093 0.18s/step
 step 10800 arrow loss 1.0096 0.18s/step
 step 11000 arrow loss 1.0129 0.18s/step
 == step 11000 val arrow loss 1.0591 hold-length loss 1.5116 accuracy 0.593
+step 11200 arrow loss 1.0112 0.18s/step
+step 11400 arrow loss 1.0124 0.18s/step
+step 11600 arrow loss 1.0106 0.18s/step
+step 11800 arrow loss 1.0094 0.18s/step
+step 12000 arrow loss 1.0082 0.18s/step
+== step 12000 val arrow loss 1.0584 hold-length loss 1.5086 accuracy 0.593

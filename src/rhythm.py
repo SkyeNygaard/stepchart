@@ -5,18 +5,20 @@ written depends a lot on what the chart did half a beat, a beat, a bar, four bar
 is a small second stage: it walks through the timing model's candidate steps in order and decides each one from
   - fixed things: the timing model's confidence here and a few beats/bars back, position in the beat and bar,
     difficulty / level / chart family, how loud and how far into the song we are;
-  - its own history: did I step 1/2, 1, 2, 4, 8, 16 beats ago; beats since my last step; my steps in the last 2 and 8 s.
+  - its own history: did I step 1/2, 1, 2, 4, 8, 16 beats ago, and at this spot in the earlier bar that sounds most
+    like this one; beats since my last step; my steps in the last 2 and 8 s.
 A single number added to every decision ("bias") makes the whole chart busier or sparser.
 
-  python src/rhythm.py            fit on validation songs (three rounds, see below), test free-running on the benchmark,
-                                  save runs/rhythm.pkl
+  python src/rhythm.py [file]     fit on validation songs (three rounds, see below), test free-running on the benchmark,
+                                  save to the file (default runs/rhythm.pkl)
 """
 import json, pathlib, pickle, sys
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import numpy as np
 
 OFFS = (0.5, 1, 2, 4, 8, 16)          # beats back
-NDYN = len(OFFS) + 4
+NOFF = len(OFFS) + 1                  # ... plus one more place to look back at: the same spot in the earlier bar that sounds most like this one
+NDYN = NOFF + 4
 
 
 def beat_axis(beats, T):
@@ -30,14 +32,34 @@ def beat_axis(beats, T):
     return (lambda f: np.interp(f, b, n)), (lambda k: np.interp(k, n, b))
 
 
+def sound_alike(beats, downs, mel, T):
+    """For every bar (4 tracked beats, counted from a tracked bar start): the earlier bar, at least two back, that sounds
+    most like it. A bar's sound = what its 16 sixteenth-note moments sound like (arrows.step_audio).
+    Returns (beat number where bar 0 starts, best earlier bar per bar or -1, how alike the two sound, -1..1)."""
+    from arrows import step_audio
+    to_beat, to_frame = beat_axis(beats, T)
+    d0 = float(to_beat(downs[0] * 100)) if len(downs) else 0.0
+    d0 -= 4 * np.ceil((d0 - float(to_beat(0))) / 4)              # count bars from before the first frame
+    nb = max(int(np.ceil((float(to_beat(T)) - d0) / 4)), 1)
+    a = step_audio(mel, np.clip(np.round(to_frame(d0 + np.arange(nb * 16) / 4)).astype(int), 0, T - 1))
+    a = (a - a.mean(0)) / (a.std(0) + 1e-6)
+    v = a.reshape(nb, -1); v = v / (np.linalg.norm(v, axis=1, keepdims=True) + 1e-9); sim = v @ v.T
+    best = np.full(nb, -1); alike = np.zeros(nb, np.float32)
+    for i in range(2, nb):
+        j = int(sim[i, :i - 1].argmax()); best[i], alike[i] = j, sim[i, j]
+    return d0, best, alike
+
+
 def fixed(prob, idx, st, beats, downs, mel, slot, level, style):
     """Everything about each candidate that does not depend on which steps get chosen.
-    Returns (features [n, k], frame that lies OFFS beats before each candidate [n, 6] (negative = before the song),
-    position of each candidate in tracked beats [n])."""
+    Returns (features [n, k], the frames each candidate looks back at [n, NOFF]: OFFS beats earlier, and the same spot in
+    the most alike-sounding earlier bar (negative = no such place), position of each candidate in tracked beats [n])."""
     from chart import onset_strength
     T = len(prob); to_beat, to_frame = beat_axis(beats, T)
     bpos = to_beat(idx)
-    off = np.stack([np.round(to_frame(bpos - o)) for o in OFFS], 1).astype(np.int64)
+    d0, best, alike = sound_alike(beats, downs, mel, T)
+    bar_i = np.clip(np.floor((bpos - d0) / 4).astype(int), 0, len(best) - 1); twin = best[bar_i]
+    off = np.stack([np.round(to_frame(bpos - o)) for o in OFFS] + [np.where(twin >= 0, np.round(to_frame(bpos - 4 * (bar_i - twin))), -1)], 1).astype(np.int64)
     near = np.maximum.reduce([np.roll(prob, d) for d in (-2, -1, 0, 1, 2)])
     past = np.where(off >= 0, near[np.clip(off, 0, T - 1)], 0.0)
     mass = np.zeros(T + 1); mass[idx + 1] = st; mass = np.cumsum(mass)                 # mass[k] = candidate strength before frame k
@@ -53,7 +75,8 @@ def fixed(prob, idx, st, beats, downs, mel, slot, level, style):
     wave = lambda x, k: [np.sin(2 * np.pi * k * x), np.cos(2 * np.pi * k * x)]
     X = np.stack([np.log(s / (1 - s)), np.full(len(idx), slot), np.full(len(idx), level), *(np.full(len(idx), float(style == k)) for k in range(4)),
                   *wave(bpos % 1, 1), *wave(bpos % 1, 2), *wave(bar / 4, 1), *past.T, span(2), span(8), np.log(gap[:-1]), np.log(gap[1:]),
-                  np.maximum.reduce([np.roll(on, k) for k in (-2, -1, 0, 1, 2)])[np.clip(idx, 0, len(on) - 1)], energy, idx / T], 1)
+                  np.maximum.reduce([np.roll(on, k) for k in (-2, -1, 0, 1, 2)])[np.clip(idx, 0, len(on) - 1)], energy, idx / T,
+                  alike[bar_i] * (twin >= 0), np.log1p(np.maximum(bar_i - twin, 0) * (twin >= 0))], 1)
     return X.astype(np.float32), off, bpos
 
 
@@ -75,10 +98,11 @@ def fit(X, y, seed=0):
     return HistGradientBoostingClassifier(max_iter=200, learning_rate=0.1, max_leaf_nodes=31, l2_regularization=1.0, random_state=seed).fit(X, y).decision_function
 
 
-def decode(net, X, off, bpos, idx, T, bias, strict=None, bar=0.0):
+def decode(net, X, off, bpos, idx, T, bias, strict=None, bar=0.0, shift=None):
     """Walk through the candidates in time order. bias [B]: B charts are decided side by side, one per bias value.
     strict [n]: candidates that may only be chosen if they clear the ordinary bar (score + bar >= 0) whatever the bias -
-    used for moments where nothing audibly starts. Returns (chosen [B, n], the decision scores [B, n])."""
+    used for moments where nothing audibly starts. shift [n]: added to each candidate's score (a taste dial, e.g. "follow
+    the vocals"). Returns (chosen [B, n], the decision scores [B, n])."""
     from threadpoolctl import threadpool_limits
     bias = np.atleast_1d(np.asarray(bias, np.float32)); B, n = len(bias), len(idx)
     near = np.zeros((B, T + 6), bool); exact = np.zeros((B, T + 6), np.int16); last = np.full(B, -1e9)
@@ -88,11 +112,11 @@ def decode(net, X, off, bpos, idx, T, bias, strict=None, bar=0.0):
     for i in range(n):
         f = int(idx[i]); o = off[i]
         x[:, :X.shape[1]] = X[i]
-        x[:, X.shape[1]:X.shape[1] + len(OFFS)] = np.where(o >= 0, near[:, np.clip(o, 0, T)], False)
+        x[:, X.shape[1]:X.shape[1] + NOFF] = np.where(o >= 0, near[:, np.clip(o, 0, T)], False)
         gap = np.minimum(bpos[i] - last, 16.0)
         x[:, -4] = gap; x[:, -3] = np.log(np.maximum(gap, 1 / 48))
         x[:, -2] = exact[:, max(f - 202, 0):max(f - 2, 0)].sum(1); x[:, -1] = exact[:, max(f - 802, 0):max(f - 2, 0)].sum(1)
-        z = net(x); score[:, i] = z
+        z = net(x) + (shift[i] if shift is not None else 0.0); score[:, i] = z
         pick = z + bias >= 0
         if strict is not None and strict[i]:
             pick &= z + bar >= 0
@@ -152,6 +176,7 @@ if __name__ == "__main__":
     demo()
     from place import prf
     from packs import POP_PACKS
+    dest = sys.argv[1] if len(sys.argv) > 1 else "runs/rhythm.pkl"
     charts, S = load_charts()
     bench_ids = set(json.load(open("data/benchmark_test_ids.json")))
     val = [k for k in charts if k[0] == "val"]; test = [k for k in charts if k[0] == "test"]
@@ -189,6 +214,6 @@ if __name__ == "__main__":
     for g, ks in groups.items():
         print(f"test, {g:9s} ({len(ks)} charts): with memory {np.mean([f1(k, out[k]) for k in ks]):.4f}   timing model alone {np.mean([f1(k, charts[k]['base']) for k in ks]):.4f}   "
               + "  ".join(f"{n} {np.mean([f1(k, out[k]) for k in ks if k[2] == sl]):.3f}/{np.mean([f1(k, charts[k]['base']) for k in ks if k[2] == sl]):.3f}" for sl, n in enumerate(["Beg", "Easy", "Med", "Hard", "Chal"])), flush=True)
-    pickle.dump({"model": net.__self__, "bias": {sl: float(BIAS[best[sl]]) for sl in range(5)}, "trained_on": "validation songs, v3 level mode, own-history rounds"}, open("runs/rhythm.pkl", "wb"))
-    pickle.dump(out, open("runs/rhythm_test_steps.pkl", "wb"))
-    print("saved runs/rhythm.pkl")
+    pickle.dump({"model": net.__self__, "bias": {sl: float(BIAS[best[sl]]) for sl in range(5)}, "trained_on": "validation songs, v3 level mode, own-history rounds"}, open(dest, "wb"))
+    pickle.dump(out, open(dest.replace(".pkl", "_test_steps.pkl"), "wb"))
+    print("saved", dest)

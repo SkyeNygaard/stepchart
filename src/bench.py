@@ -14,7 +14,7 @@ import json, pathlib, pickle, sys
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import numpy as np, torch
 from place import index, usable, song_inputs, onset_frames, peaks, prf, predict, typical_nps, load_model as load2, STYLES
-from packs import POP_PACKS
+from packs import POP_PACKS, FANMIX
 
 NAMES = ["Beginner", "Easy", "Medium", "Hard", "Challenge", "Edit"]
 
@@ -72,7 +72,7 @@ def confidence_rule(prob, ref, val_keys):
 if __name__ == "__main__":
     name, mode = sys.argv[1], sys.argv[2]
     dev = torch.device("mps")
-    S = [s for s in index() if s["split"] in ("val", "test") and usable(s)]
+    S = [s for s in index() if s["split"] in ("val", "test") and usable(s) and s["pack"] not in FANMIX]   # fan-made DDR mixes were added after this benchmark was set
     if (pathlib.Path("runs") / name / "best.pt").exists() and "n_packs" in torch.load(f"runs/{name}/best.pt", map_location="cpu"):
         from place3 import load_model, predict3, condition
         model, ck = load_model(name, dev)

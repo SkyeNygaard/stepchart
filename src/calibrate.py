@@ -31,7 +31,7 @@ if __name__ == "__main__":
     cand = {k: [] for k in range(5)}       # per difficulty: (strength, class) of every candidate step
     human = np.zeros((5, 3))               # per difficulty: human step counts per class
     used = 0
-    for s in [s for s in index() if s["split"] == "val" and usable(s)][:limit]:
+    for s in [s for s in index() if s["split"] == "val" and usable(s) and pathlib.Path(f"data/beats/{s['id']}.npz").exists()][:limit]:
         c0 = max(s["charts"], key=lambda c: c["is_step"].sum())
         if c0["n_bpm_changes"] or c0["n_stops"]:
             continue

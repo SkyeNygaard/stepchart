@@ -93,7 +93,7 @@ if __name__ == "__main__":
     S = {s["id"]: s for s in pickle.load(open("data/index.pkl", "rb"))}
     bench = set(json.load(open("data/benchmark_test_ids.json")))
     P = pickle.load(open("runs/v3/probs_level.pkl", "rb"))
-    used = [k for k in DIMS if k in variants or "all" in variants]          # every variant is scored on the same charts:
+    used = [k for k in DIMS if k in variants]              # "all" = the descriptions named in this run; every variant is scored on the same charts:
     have = lambda sid: all((pathlib.Path("data/hear") / k / f"{sid}.npy").exists() for k in used)   # those with every description in play
     charts = {}
     for k, p in P.items():

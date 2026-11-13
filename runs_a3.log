@@ -51,3 +51,23 @@ step 8200 arrow loss 1.0332 0.19s/step
 step 8400 arrow loss 1.0319 0.19s/step
 step 8600 arrow loss 1.0291 0.19s/step
 step 8800 arrow loss 1.0254 0.19s/step
+step 9000 arrow loss 1.0271 0.19s/step
+== step 9000 val arrow loss 1.0566 hold-length loss 1.4298 accuracy 0.596
+step 9200 arrow loss 1.0252 0.19s/step
+step 9400 arrow loss 1.0209 0.18s/step
+step 9600 arrow loss 1.0223 0.18s/step
+step 9800 arrow loss 1.0215 0.18s/step
+step 10000 arrow loss 1.0199 0.18s/step
+== step 10000 val arrow loss 1.0539 hold-length loss 1.4003 accuracy 0.598
+step 10200 arrow loss 1.0204 0.18s/step
+step 10400 arrow loss 1.0218 0.18s/step
+step 10600 arrow loss 1.0159 0.18s/step
+step 10800 arrow loss 1.0153 0.18s/step
+step 11000 arrow loss 1.0178 0.18s/step
+== step 11000 val arrow loss 1.0544 hold-length loss 1.4074 accuracy 0.599
+step 11200 arrow loss 1.0133 0.18s/step
+step 11400 arrow loss 1.0168 0.18s/step
+step 11600 arrow loss 1.0200 0.18s/step
+step 11800 arrow loss 1.0184 0.18s/step
+step 12000 arrow loss 1.0134 0.18s/step
+== step 12000 val arrow loss 1.0535 hold-length loss 1.4091 accuracy 0.598

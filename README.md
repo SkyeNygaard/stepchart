@@ -107,6 +107,11 @@ What follows from it:
   charts (iconic, but dated: almost no holds, audio 50 ms off); 1.0 for fan pop packs that pass the checks; 0.5 for fan
   packs with weak sync. Official modern arcade DDR is 20% of the songs but 34% of what the model sees; fan-made pop
   drops from 22% to 11%.
+- **For the timing model the weighting turned out not to matter** (2026-11-13). v3 was trained without it; `v3q`
+  continued v3 for 4,000 rounds with the weighting, the unified level numbers and the bad packs removed. Official
+  charts 0.775 → 0.778, benchmark 0.781 → 0.784, pop 0.776 → 0.776; with the per-chart cut-off rule 0.780 → 0.781,
+  0.786 → 0.786, 0.781 → 0.780. That is inside the noise and below the half-point bar set before the run, so the
+  generator stays on v3. The arrow model a3 was trained with the weighting from the start.
 - **Five "Dance Praise" packs are excluded** (148 training songs): in three of them only 27–29% of an easier chart's
   steps reappear in the harder chart, and 12–17% of their songs do not line up with their audio.
 - **A "gold" evaluation group** — the official charts among the benchmark songs — is reported first in every table.
@@ -129,29 +134,54 @@ perfect copy of the human chart.
 
 ### 1. Timing: does it step where a human chart steps?
 
-What each method saw: the audio, and which difficulty slot was wanted. Thresholds were tuned on validation songs.
-602 charts from 170 songs that every method could score.
+**Current scoreboard** (`src/bench.py`, run 2026-11-13; one cut-off per difficulty, tuned on validation songs).
+Three groups of test songs: *official* = the official charts among the benchmark songs (506 charts, the best-made
+data); *benchmark* = the 172 frozen test songs (610 charts); *pop* = 65 test songs from the pop packs (241 charts).
+
+| method, and what it is told besides the audio | official | benchmark | pop |
+|---|---|---|---|
+| step wherever the music gets louder (no learning); difficulty | – | 0.52 | 0.48 |
+| Dance Dance Convolution, 2017, published weights; difficulty | – | 0.59 | 0.54 |
+| ours, v2; difficulty (it assumes a typical density) | 0.757 | 0.759 | 0.758 |
+| ours, v3; difficulty only | 0.768 | 0.771 | 0.766 |
+| **ours, v3; level number and game style (what the generator does)** | **0.775** | **0.781** | **0.776** |
+| same, with a per-chart cut-off chosen from the model's own confidence | 0.780 | 0.786 | 0.781 |
+| ours, v3; also the human chart's own steps per second | 0.775 | 0.781 | 0.777 |
+| *a second human chart of the same song and difficulty* | | *0.70* | |
+
+v3 by difficulty on the benchmark (level mode): Beginner 0.729, Easy 0.786, Medium 0.786, Hard 0.784, Challenge
+0.825. Loosening the tolerance from 20 to 50 ms adds 0.003-0.007, so the misses are choices, not sloppy timing.
+
+- Knowing the level number is worth a point (0.771 → 0.781). Knowing the exact density on top of that is worth
+  nothing: the level already says how busy the chart is.
+- v2 was trained before the pop packs existed, so its pop column is on music it never saw the like of. The two
+  baselines were scored on 602 of the 610 benchmark charts.
+- The per-chart cut-off rule (keep the k strongest candidates, k chosen to maximise the expected score given how
+  often candidates of each strength turn out to be real steps) is a scoring device; the generator uses the
+  per-level density rule described under "How it works".
+
+**First-generation comparison, by difficulty** (run 2026-11-12, before the pop packs; 602 charts from 170 songs that
+every method could score; each method told the difficulty):
 
 | method | all | Beginner | Easy | Medium | Hard | Challenge |
 |---|---|---|---|---|---|---|
 | step wherever the music gets louder (no learning) | 0.52 | 0.26 | 0.44 | 0.58 | 0.65 | 0.69 |
 | Dance Dance Convolution, 2017, published weights | 0.59 | 0.35 | 0.54 | 0.63 | 0.69 | 0.75 |
 | ours, v1 | 0.75 | 0.70 | 0.76 | 0.74 | 0.75 | 0.79 |
-| **ours, v2** | **0.76** | 0.72 | 0.77 | 0.75 | 0.77 | 0.80 |
-| ours, v2, also told the human chart's steps-per-second | 0.79 | 0.74 | 0.80 | 0.79 | 0.79 | 0.83 |
+| ours, v2 | 0.76 | 0.72 | 0.77 | 0.75 | 0.77 | 0.80 |
 | *a second human chart of the same song and difficulty* | *0.70* | *0.58* | *0.69* | *0.71* | *0.74* | *0.78* |
 
 - v2 beats the published model on 95% of test songs; averaged per song the gap is +0.15, and it stays between +0.13
   and +0.16 if the test songs are redrawn at random (bootstrap over songs).
 - The last row is the yardstick: 97 pairs of *different* human charts for the same audio and difficulty, found in two
   packs (best alignment allowed, so if anything generous to the humans; all splits, since no model is involved).
-  Humans agree with each other at about 0.70. **The timing model is at that level, so this score has stopped being
+  Humans agree with each other at about 0.70. **The timing model is past that level, so this score has stopped being
   informative** — further gains would mean copying one author's taste.
 - The published model was trained on Fraxtil and In The Groove packs, which are in our test set too; that can only
-  flatter it. Loosening the tolerance to 50 ms changes every row by less than 0.01, so the misses are choices, not
-  sloppy timing.
+  flatter it.
 - v1 vs v2: v2 knows how far it is from the song's start and end, saw 140 more songs, and its best checkpoint was
-  chosen with a steadier rule. The three changes were not separated.
+  chosen with a steadier rule. The three changes were not separated. v2 vs v3: v3 is told the level number and the
+  pack, saw the pop packs, and keeps a running average of its weights; again not separated.
 
 ### 2. Tempo grid: can a chart be laid on it?
 
@@ -173,30 +203,56 @@ restricted to the 97 songs that needed no correction the "within 10 ms" figure i
 
 ### 3. Arrows: which panels?
 
-610 test charts, 196,496 steps. The model is asked, step by step, how likely the human's actual arrow choice was
-(human step times given). "Choices" is the number of equally likely options that uncertainty amounts to.
+The model is asked, step by step, how likely the human's actual arrow choice was (human step times given).
+"Choices" is the number of equally likely options that uncertainty amounts to.
+
+Current model, a3, on today's test set (1,088 charts, 319,718 steps; it grew with the pop packs and fan-made mixes):
 
 | | choices per step | exact match |
 |---|---|---|
 | guess by overall frequency | 6.8 | — |
-| guess from the previous step only | 5.8 | — |
-| a1 (rhythm only) | 3.0 | 57.7% |
-| **a2 (also hears each step)** | 3.0 | 57.6% |
+| guess from the previous step only | 5.9 | — |
+| **a3** (hears each step; told the pack, the level and the intended share of jumps and holds) | 3.0 | 58.1% |
 
-Habits when a2 writes its own arrows on the human step times of 150 test charts (human / a2): jumps 7.4% / 6.4% of
-steps, holds 6.2% / 6.1%, same panel twice running 14% / 17%, each of the four panels 25% / 25%. Hold lengths:
-2.9 choices for a2 against 3.7 for a1.
+Habits when a3 writes its own arrows on human step times (human / a3): jumps 7.7% / 7.0% of steps, holds 6.3% /
+6.0%, same panel twice running 15% / 18%, each of the four panels 24-26% / 24-26%.
 
-**What a2's audio input did and did not do.** It was added so jumps would land on musical accents. Checked on 80
-test charts: in human charts the attack at jump steps is only slightly louder than at other steps (+0.07 in
+The previous model, a2, on the same 1,088 charts: 3.3 choices, 55.4% exact (it never saw pop charts in training).
+On the original 610 test charts (196,496 steps): a1 (rhythm only) 3.0 choices, 57.7% exact; a2 (also hears each
+step) 3.0 choices, 57.6%. Predicting arrows got no easier across three models; what changed is control —
+a1 and a2 inferred a chart's character from their own first arrows and sometimes ran away into wall-to-wall jumps
+or holds (see "What did not work").
+
+**What the audio input did and did not do.** It was added in a2 so jumps would land on musical accents. Checked on
+80 test charts: in human charts the attack at jump steps is only slightly louder than at other steps (+0.07 in
 log-loudness, and in just 56% of charts); a1, which hears nothing, already gets +0.06 through rhythm alone; a2 gets
-+0.055. So the premise was weak and the input changes nothing visible there. a2 is kept for its better hold lengths.
++0.055. So the premise was weak. Results 6c repeats the check with separated instruments and finds the same.
 
 ### 4. The whole pipeline: audio file in, chart file out
 
-`src/endtoend.py` generates charts for held-out official arcade DDR songs from the audio alone, reads the written
-file back with the standard `simfile` library and compares it with the human chart of the same level. The run for
-the current models (v3 + a3, with today's snapping) is in `runs/endtoend_v3a3.log`.
+`src/endtoend.py` generates charts for held-out official arcade DDR songs from the audio alone — tempo grid, step
+selection, snapping, arrows, file writing — reads the written file back with the standard `simfile` library and
+compares it with the human chart of the same level number. Nothing from the human chart is used except which levels
+exist. The "only where something sounds" rules are switched off here so that exactly the levels asked for come out.
+v3 + a3, 62 songs, 233 charts, run 2026-11-13 (human → generated):
+
+| | charts | score (20 ms) | steps written vs human | first step at | quarter / 8th / 16th positions | jumps | holds |
+|---|---|---|---|---|---|---|---|
+| Beginner | 53 | 0.690 | ×0.95 | 8.0 s → 9.4 s | 99/1/0% → 98/2/0% | 6% → 4% | 4% → 4% |
+| Easy | 54 | 0.717 | ×0.97 | 8.1 s → 9.3 s | 94/5/0% → 84/13/2% | 7% → 6% | 6% → 7% |
+| Medium | 54 | 0.747 | ×0.98 | 8.0 s → 8.8 s | 68/27/4% → 63/30/5% | 8% → 6% | 7% → 6% |
+| Hard | 54 | 0.781 | ×1.01 | 8.0 s → 8.3 s | 52/34/13% → 46/37/13% | 8% → 7% | 5% → 4% |
+| Challenge | 18 | 0.774 | ×0.99 | 8.2 s → 7.8 s | 47/32/15% → 42/33/21% | 10% → 7% | 4% → 5% |
+| all | 233 | 0.737 | | | | | |
+
+0.745 on the 174 charts whose human version has one steady tempo, 0.714 on the 59 with tempo changes or stops (which
+the generator never writes). Compared with the timing-only score, Hard loses almost nothing in the full pipeline,
+while Beginner and Easy lose 4-7 points: easy charts start about 1.3 s later than human ones and Easy has too many
+8th-note steps (13% against 5%). Jumps come out a little rare at every level.
+
+The same test with the snapping rule as it was before 2026-11-13 (every step moved to the nearest 16th) scores 0.735
+overall, Beginner 0.693, Easy 0.718: the new rule is neutral on agreement with human charts, so the easy-level
+weakness is older than it.
 
 ### 5. New songs: how many levels does a song honestly carry?
 
@@ -285,6 +341,59 @@ What it supports is building a timing model that decides each position knowing t
 way the arrow model already works). Not built yet.
 
 
+### 8. What chart writers say makes a chart good, and how ours measure up (2026-11-13)
+
+Read: "The Beginners Guide to stepping in Stepmania" (Galamoth), "The Cromulent Guide to Crossovers" (sorae), a
+fundamentals guide on motifs and pacing from the same circle (all public Google Docs linked from StepMania charting
+communities), and the "Advanced Simfile Creation Bible" (overthefraildream.net). What they agree on, and where the
+generator stands:
+
+| what the guides say | status here |
+|---|---|
+| steps sit on sounds; in sync | enforced (Results 5) and measured (Results 2) |
+| easier charts use only simple note values and leave space | enforced by difficulty; but Easy still gets too many 8th notes (Results 4) |
+| feet alternate; no forced same-foot-twice; crossed legs only on purpose, never left twisted backwards | **learned from data, matches official charts** (below) |
+| few steps during a hold; jumps not in the middle of fast runs | hold rule enforced; jumps match official charts (below) |
+| repeated sounds get repeated movements; repeated sections get the same steps, sometimes escalated or mirrored | **partly learned; missing at Hard and above** (below) |
+| stronger sounds get stronger movements (jumps on loud hits, big moves on accents) | weak even in official charts (Results 6c); not modelled |
+| follow one instrument per section; add layers for harder charts | not modelled; `--follow` is a whole-song switch |
+| build with the song: opening not the hardest part, climax hardest, ease off at the end | not modelled or measured yet |
+| low sounds to the left, high sounds to the right | **not a convention in pad charts**: 50.0-50.4% (below) |
+
+**The chart critic** (`src/flow.py`). Feet are not written in a chart, so the critic finds the least awkward way to
+assign a foot to every step and counts the awkwardness that remains. 120 held-out official charts; "ours" is the
+arrow model a3 writing arrows for the *same* step positions, so only arrow choice differs.
+
+| | Easy-Medium: human / ours | Hard-Challenge: human / ours |
+|---|---|---|
+| forced same-foot-twice in fast passages, per 100 steps | 0.0 / 0.0 | 0.5 / 0.4 |
+| crossed-leg steps per 100 | 0.8 / 0.8 | 4.0 / 3.3 |
+| twisted-backwards steps per 100 | 0.0 / 0.0 | 0.0 / 0.0 |
+| same panel twice in quick succession, per 100 | 0.7 / **2.0** | 3.0 / **4.3** |
+| jumps squeezed between fast neighbours, % of jumps | 0.5 / 1.5 | 12.9 / 12.8 |
+| left foot's share of steps | 51% / 52% | 51% / 51% |
+
+**Do the arrows come back when the music does?** For each bar with at least 3 steps, find the earlier bar (at least
+two bars back, same rhythm) that sounds most like it, and ask whether the arrows are identical or the left-right
+mirror image.
+
+| the bar… | Easy-Medium: human / ours | Hard-Challenge: human / ours |
+|---|---|---|
+| sounds like an earlier bar: arrows identical | 9.3% / 12.3% | 6.3% / **2.1%** |
+| sounds like an earlier bar: arrows mirrored | 11.5% / 6.7% | 10.4% / **3.7%** |
+| sounds unlike any earlier bar: identical | 2.1% / 3.7% | 0.3% / 0.7% |
+| sounds unlike any earlier bar: mirrored | 5.6% / 4.8% | 2.0% / 4.1% |
+
+Human charters do bring arrows back for repeated music — three to seven times more often than for unrelated bars —
+but only in about a fifth of such bars, and as often mirrored as copied. Our easier charts do it about as often
+(with too little mirroring); **our Hard and Challenge charts barely do it at all** (6% against 17%). The arrow model
+only sees its last 96 steps, which at Hard is about 20 seconds: the earlier chorus is out of sight.
+
+**Low left, high right?** On 844 test charts, when the pitch band of the new sound at a step moves clearly up or
+down from the previous step, the arrow moves the matching way 50.3% of the time in official charts and 50.0% in
+fan-made ones (average wobble ±0.7%). Not a thing in pad charts, at least by this crude measure of pitch.
+
+
 ## What did not work, and what was changed because of it
 
 - **Tempo grid, first version**: a straight-line fit through numbered beats gave a fully usable grid for only 57% of
@@ -315,6 +424,8 @@ way the arrow model already works). Not built yet.
   include a hold, so it fed holds too, and some charts ran away to 40% jumps or 30% holds (17 of 185 charts in the
   first batch for Skye's songs). Root cause: the arrow model infers a chart's character from its own first arrows.
   a3 is told the intended share of jumps and holds instead; a guard rewrites any chart that still comes out extreme.
+- **Training the timing model more on better-made charts** (v3q, 2026-11-13): +0.003, inside the noise (see Data).
+  The timing model is not limited by which charts it sees most.
 - **Richer hearing** (2026-11-13): five richer descriptions of the sound, as add-ons to v3, moved the score by
   nothing (Results 6). The idea "it is deaf to vocals" was wrong: v3's steps sit on the same instruments as human
   steps, to the percentage point.
@@ -340,6 +451,9 @@ way the arrow model already works). Not built yet.
 - Steps are chosen one position at a time from independent probabilities. A model that decides each step knowing its
   own earlier choices (the way the arrow model already does for arrows) is the most promising next step; Results 7
   measures how much there is to gain.
+- Arrows: too many quick repeats on the same panel, and at Hard and above patterns do not come back when the music
+  repeats (Results 8). Easy charts get too many 8th notes and easy levels start about 1.3 s late (Results 4).
+- Nothing models the shape of a chart over the whole song (build-up, climax, ending).
 - A sparse song gets few levels. That is honest, but it means slow hip-hop tops out around level 7-11.
 - No mines, rolls, stops or tempo gimmicks are generated. Holds are generated.
 - Nothing here has been play-tested on a pad.
@@ -364,6 +478,7 @@ python3 src/fetch.py              # download the packs, keep charts + audio
 .venv/bin/python src/bench.py v3 level && .venv/bin/python src/arrows.py eval --name a3
 .venv/bin/python src/endtoend.py                   # whole pipeline on held-out arcade DDR songs
 .venv/bin/python src/hear.py stems mps val && .venv/bin/python src/stems_study.py   # instrument study (Results 6b)
+.venv/bin/python src/flow.py 120 cpu                # chart critic: foot flow and repetition, human vs ours (Results 8)
 .venv/bin/python src/chart.py && .venv/bin/python src/generate.py   # self-checks: grid fit, .sm writer, step selection
 ```
 

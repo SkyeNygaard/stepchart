@@ -66,7 +66,7 @@ if __name__ == "__main__":
                 beat_len = 60 / c["bpm_max"] * FPS
                 mix = lambda x: np.histogram(np.diff(x) / beat_len, [0, 0.4, 0.75, 1.5, 1e9])[0] / max(len(x) - 1, 1)
                 gaps = {"human": mix(ref).tolist(), "gen": mix(est).tolist()}
-            rows.append({"id": s["id"], "style": s["style"], "slot": c["slot"], "f20": prf(ref, est)[2], "f50": prf(ref, est, 5)[2], "gaps": gaps,
+            rows.append({"id": s["id"], "style": s["style"], "slot": c["slot"], "p": prf(ref, est)[0], "r": prf(ref, est)[1], "f20": prf(ref, est)[2], "f50": prf(ref, est, 5)[2], "gaps": gaps,
                          "n_human": len(ref), "n_gen": len(est), "first_human": float(ref[0] / FPS), "first_gen": float(est[0] / FPS),
                          "human": human, "gen": shape([n[0] for n in g["notes"]], [n[1] for n in g["notes"]], [n[3] for n in g["notes"]], [n[2] for n in g["notes"]])})
         if i % 20 == 0:
@@ -74,14 +74,14 @@ if __name__ == "__main__":
     json.dump({"charts": rows, "grids": grids}, open(f"runs/endtoend_{split}.json", "w"))
     shutil.rmtree(out, ignore_errors=True)
     print(f"\n{len(songs)} {split} songs, {len(rows)} charts generated from audio alone and read back from the .sm files")
-    print(f"{'difficulty':10s} {'charts':>6s} {'F1@20ms':>8s} {'F1@50ms':>8s} | step count ratio, first step (s), quarter/8th/16th share, jumps, holds  (human -> generated)")
+    print(f"{'difficulty':10s} {'charts':>6s} {'F1@20ms':>8s} {'F1@50ms':>8s} | precision, recall | step count ratio, first step (s), quarter/8th/16th share, jumps, holds  (human -> generated)")
     for k in range(5):
         r = [x for x in rows if x["slot"] == k]
         if not r:
             continue
         m = lambda who, key: np.mean([x[who][key] for x in r])
         pair = lambda key: f"{m('human', key):.2f}->{m('gen', key):.2f}"
-        print(f"{SLOT_NAMES[k]:10s} {len(r):6d} {np.mean([x['f20'] for x in r]):8.3f} {np.mean([x['f50'] for x in r]):8.3f} | "
+        print(f"{SLOT_NAMES[k]:10s} {len(r):6d} {np.mean([x['f20'] for x in r]):8.3f} {np.mean([x['f50'] for x in r]):8.3f} | {np.mean([x['p'] for x in r]):.3f} {np.mean([x['r'] for x in r]):.3f} | "
               f"x{np.median([x['n_gen'] / x['n_human'] for x in r]):.2f}  {np.median([x['first_human'] for x in r]):.1f}->{np.median([x['first_gen'] for x in r]):.1f}  "
               f"{pair('quarter')}/{pair('eighth')}/{pair('sixteenth')}  {pair('jumps')}  {pair('holds')}")
     print("\ngaps between consecutive steps (share of gaps that are about a 16th / 8th / quarter / longer), human -> generated")

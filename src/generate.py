@@ -17,12 +17,27 @@ GRID_STEP = [1.0, 0.5, 0.25, 0.25, 0.25]      # coarsest note spacing per diffic
                                                # (Beginner 99% quarter notes, Easy 99.5% quarter+8th, 16ths from Medium up)
 
 
-def make(path, title=None, artist="Unknown artist", out="songs", style="ddr_ac", seed=0, slots=range(5), meta=None, models=None, dev=None, density=1.0):
+def tags(path):
+    """(title, artist) from the file's own tags, falling back to a cleaned-up file name."""
+    try:
+        t = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format_tags=title,artist", "-of", "json", str(path)],
+                                      capture_output=True, text=True).stdout).get("format", {}).get("tags", {})
+        t = {k.lower(): v for k, v in t.items()}
+    except Exception:
+        t = {}
+    stem = re.sub(r"^\s*(\d{1,3}\s*[-._ ]\s*)+", "", pathlib.Path(path).stem.replace("_", " ")).strip() or pathlib.Path(path).stem
+    title = re.sub(r"\(ID[:\s]*\d+\)", "", t.get("title") or stem).split(" // ")[0].strip(" *|-_~") or stem   # tidy web-download tags
+    return title, (t.get("artist") or "Unknown artist").strip()
+
+
+def make(path, title=None, artist=None, out="songs", style="ddr_ac", seed=0, slots=range(5), meta=None, models=None, dev=None, density=1.0):
     path = pathlib.Path(path)
     meta = meta or json.load(open("runs/meta.json"))
     dev = dev or torch.device("mps" if torch.backends.mps.is_available() else "cpu")
     placer, arrow = models or (load_placer(meta["placer"], dev)[0], load_arrows(meta["arrows"], dev))
-    title = title or path.stem
+    tag_title, tag_artist = tags(path)
+    clean = lambda x: re.sub(r"[;:#\\]", " ", x).strip()            # characters that have a meaning inside a .sm file
+    title, artist = clean(title or tag_title), clean(artist or tag_artist)
     mel = logmel(decode(path))
     logits, beats, downs = track(decode(path, 22050), device=str(dev))
     grid, info = tempo_map(beats, downs, onset=onset_strength(mel))
@@ -71,18 +86,20 @@ def make(path, title=None, artist="Unknown artist", out="songs", style="ddr_ac",
         with sf.SoundFile(str(folder / music), "w", 44100, 2, format="OGG", subtype="VORBIS") as f:
             for a in range(0, len(pcm), 44100):                 # one second at a time (libsndfile dislikes huge Ogg writes)
                 f.write(pcm[a:a + 44100])
-    preview = float(grid.time_at(np.floor(grid.beat_at(mel.shape[0] / FPS * 0.35) / 4) * 4))
-    (folder / (safe + ".sm")).write_text(sm_text(title, artist, music, grid, charts, preview_start=max(preview, 0)))
+    sample = float(grid.time_at(np.floor(grid.beat_at(mel.shape[0] / FPS * 0.35) / 4) * 4))
+    (folder / (safe + ".sm")).write_text(sm_text(title, artist, music, grid, charts, preview_start=max(sample, 0)))
     import preview
     preview.write(folder)
-    info.update({"folder": str(folder), "preview": str(folder / "preview.html"), "charts": summary, "seconds": round(mel.shape[0] / FPS, 1)})
+    info.update({"title": title, "artist": artist, "folder": str(folder), "play": str(folder / "play.html"), "charts": summary,
+                 "seconds": round(mel.shape[0] / FPS, 1), "models": [meta["placer"], meta["arrows"]]})
+    (folder / "info.json").write_text(json.dumps(info, indent=1))
     return info
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("audio")
-    ap.add_argument("--title"); ap.add_argument("--artist", default="Unknown artist")
+    ap.add_argument("--title"); ap.add_argument("--artist")
     ap.add_argument("--out", default="songs"); ap.add_argument("--style", default="ddr_ac", choices=list(STYLES))
     ap.add_argument("--seed", type=int, default=0, help="different seeds give different arrow patterns on the same steps")
     ap.add_argument("--density", type=float, default=1.0, help="1.0 = typical for each difficulty; 1.2 asks for about 20%% more steps")

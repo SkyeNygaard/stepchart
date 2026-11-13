@@ -44,9 +44,13 @@ def load(path):
 if __name__ == "__main__":
     with Pool(8) as pool:
         songs = [s for s in pool.imap(load, sorted((ROOT / "charts").glob("*.json")), chunksize=16) if s]
+    # collapse duplicates: a copy that was already in the previous index stays (so the frozen benchmark never changes
+    # when packs are added); otherwise keep the copy with the most charts
+    prev = {s["id"] for s in pickle.load(open(ROOT / "index.pkl", "rb"))} if (ROOT / "index.pkl").exists() else set()
+    rank = lambda s: (s["id"] in prev, len(s["charts"]))
     best = {}
-    for s in songs:          # collapse duplicates: keep the copy with the most charts
-        if s["key"] not in best or len(s["charts"]) > len(best[s["key"]]["charts"]):
+    for s in songs:
+        if s["key"] not in best or rank(s) > rank(best[s["key"]]):
             best[s["key"]] = s
     kept = sorted(best.values(), key=lambda s: s["id"])
     pickle.dump(kept, open(ROOT / "index.pkl", "wb"))

@@ -19,8 +19,15 @@ if __name__ == "__main__":
     placer, arrows = sys.argv[1], sys.argv[2]
     dev = torch.device(sys.argv[3] if len(sys.argv) > 3 else "mps")
     limit = int(sys.argv[4]) if len(sys.argv) > 4 else 10 ** 9          # for a quick dry run on a few songs
-    model, _ = load_model(placer, dev)
-    typ = typical_nps()
+    is3 = "n_packs" in torch.load(f"runs/{placer}/best.pt", map_location="cpu")
+    if is3:        # v3: told the chart's level number and pack, as the generator will be
+        from place3 import load_model as load3, predict3, condition
+        model, _ = load3(placer, dev)
+        run = lambda s, c, mel, beat: predict3(model, mel, beat, c["slot"], STYLES[s["style"]], dev, *condition(s, c, "level"))
+    else:
+        model, _ = load_model(placer, dev)
+        typ = typical_nps()
+        run = lambda s, c, mel, beat: predict(model, mel, beat, c["slot"], STYLES[s["style"]], typ[(s["style"], c["slot"])], dev)
     cand = {k: [] for k in range(5)}       # per difficulty: (strength, class) of every candidate step
     human = np.zeros((5, 3))               # per difficulty: human step counts per class
     used = 0
@@ -39,7 +46,9 @@ if __name__ == "__main__":
         for c in s["charts"]:
             if c["slot"] > 4:
                 continue
-            prob = predict(model, mel, beat, c["slot"], STYLES[s["style"]], typ[(s["style"], c["slot"])], dev)
+            if is3 and not 1 <= c["meter"] <= 25:
+                continue
+            prob = run(s, c, mel, beat)
             idx, st = peaks(prob, 0.05)
             cand[c["slot"]].append(np.stack([st, rhythm_class(grid.beat_at(idx / FPS))], 1))
             human[c["slot"]] += np.bincount(rhythm_class(c["beat"][c["is_step"]]), minlength=3)
@@ -62,7 +71,11 @@ if __name__ == "__main__":
     S = [s for s in index() if s["split"] != "test" and usable(s)]
     nps = {st: [float(np.median([c["nps"] for s in S if s["style"] == st for c in s["charts"] if c["slot"] == k] or [1.0])) for k in range(6)] for st in STYLES}
     xy = np.array([(np.log(c["nps"]), c["meter"]) for s in S if s["pack"] in MODERN for c in s["charts"] if 0 < c["meter"] <= 19])
+    # what the generator asks a v3 model for by default: the style of DDR A3 (the largest arcade release on the modern
+    # 1-19 scale) and that release's typical level for each difficulty
+    a3 = [[c["meter"] for s in S if s["pack"] == 9604 for c in s["charts"] if c["slot"] == k and c["meter"] > 0] for k in range(5)]
     meta = {"placer": placer, "arrows": arrows, "nps": nps, "meter_fit": np.polyfit(xy[:, 0], xy[:, 1], 2).tolist(),
+            "pack": 9604, "levels": [int(np.median(x)) for x in a3],
             "class_thresholds": {str(k): v for k, v in thr.items()}, "calibration_songs": used,
             # Jump rate: writing from its own output the arrow model uses fewer jumps than humans (5% vs 7% of steps on
             # generated step times). +0.2 on two-panel choices was checked on validation songs with endtoend.py 40 val.

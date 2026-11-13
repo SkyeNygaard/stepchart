@@ -56,11 +56,17 @@ def report(songs, shift, double_below, label, use_onsets=True):
 
 
 if __name__ == "__main__":
-    shift, double_below, scores = calibrate()
-    print("calibration on train+val: shift", round(shift * 1000, 1), "ms; tempo agreement by 'double below' setting:", {k: round(v, 3) for k, v in scores.items()})
-    T = [s for s in ALL if s["split"] == "test"]
-    report(T, shift, double_below, "TEST songs, grid from the beat tracker alone:", use_onsets=False)
-    out = report(T, shift, double_below, "TEST songs, grid fine-positioned on the audio (what the generator uses):")
+    from chart import GRID_SHIFT, DOUBLE_BELOW
+    from packs import POP_PACKS
+    shift, double_below = GRID_SHIFT, DOUBLE_BELOW
+    if len(sys.argv) > 1 and sys.argv[1] == "calibrate":      # re-measure the two constants on train+val (slow)
+        shift, double_below, scores = calibrate()
+        print("calibration on train+val: shift", round(shift * 1000, 1), "ms; tempo agreement by 'double below' setting:", {k: round(v, 3) for k, v in scores.items()})
+    bench = set(json.load(open("data/benchmark_test_ids.json")))
+    T = [s for s in ALL if s["split"] == "test" and s["id"] in bench]
+    report(T, shift, double_below, "BENCHMARK test songs, grid from the beat tracker alone:", use_onsets=False)
+    out = {"benchmark": report(T, shift, double_below, "BENCHMARK test songs, grid fine-positioned on the audio (what the generator uses):")}
     report([s for s in T if s["lag"] == 0], shift, double_below, "  same, only songs whose chart needed no sync correction (no circularity):")
+    out["pop"] = report([s for s in ALL if s["split"] == "test" and s["pack"] in POP_PACKS], shift, double_below, "POP test songs, grid fine-positioned on the audio:")
     pathlib.Path("runs").mkdir(exist_ok=True)
     json.dump(out, open("runs/grid_test.json", "w"), indent=1)

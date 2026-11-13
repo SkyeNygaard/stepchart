@@ -1,18 +1,31 @@
 # ddr-chart-gen — from a song to a playable DDR chart
 
 Give it an audio file; it writes a StepMania song folder with five difficulties (Beginner to Challenge) of 4-panel
-dance steps, plus a `preview.html` you can open in a browser to watch and hear the chart against the song.
+dance steps, plus a `play.html` you can play in a browser with the arrow keys.
+
+**The app (drag and drop, play, check sync):**
 
 ```bash
-.venv/bin/python src/generate.py "path/to/song.mp3" --title "Song name" --artist "Artist"
-open "songs/Song name/preview.html"
+.venv/bin/python src/app.py
 ```
 
-The folder `songs/Song name/` can be dropped into StepMania / ITGmania / Project OutFox under `Songs/<any pack>/`.
-Generating needs only `runs/` (the trained models) — not the training data.
+Then open http://localhost:8811. Drop a song on the page; about 20 seconds later it opens as a game. Arrow keys or
+D F J K to play, Space to start/pause, R to restart. "Click on every beat" plays a tick on each beat line so you can
+hear whether the tempo grid is on the music; "click on every step" does the same for the arrows. Add `--device mps`
+to make chart writing faster when no training job is using the GPU.
 
-Status and numbers below are from the night of 2026-11-12/13. Current models: timing `v2`, arrows `a2`.
-Ten example songs with charts are in `songs/` — open `songs/index.html`.
+**Without the app:**
+
+```bash
+.venv/bin/python src/generate.py "path/to/song.mp3"                 # one song -> songs/<title>/
+.venv/bin/python src/library.py some/folder                          # every audio file under a folder
+open songs/index.html                                                # list of everything generated; click to play
+```
+
+Each `songs/<title>/` folder (chart `.sm`, Ogg audio, `play.html`) can also be dropped into StepMania / ITGmania /
+Project OutFox under `Songs/<any pack>/`. Generating needs only `runs/` (the trained models), not the training data.
+
+Status and numbers below are from 2026-11-12/13. STATUS_LINE
 
 ## How it works
 

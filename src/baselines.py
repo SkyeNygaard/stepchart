@@ -8,7 +8,7 @@ from multiprocessing import Pool
 import numpy as np
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 from place import index, usable, onset_frames, peaks, prf, STYLES, ROOT
-from index import flux
+from chart import onset_strength as flux
 
 
 def curve_flux(s):
@@ -31,7 +31,7 @@ def curve_ddc(s):
 
 def run(kind, split):
     songs = [s for s in index() if s["split"] == split and usable(s)]
-    with Pool(5) as pool:
+    with Pool(3) as pool:
         curves = pool.map(curve_flux if kind == "flux" else curve_ddc, songs, chunksize=2)
     return [(s, c, cv[c["slot"]]) for s, cv in zip(songs, curves) for c in s["charts"]]
 
@@ -57,9 +57,14 @@ if __name__ == "__main__":
                     "f50": prf(ref, est, 5)[2], "f20_topn": prf(ref, peaks(p, count=len(ref))[0] + sh)[2]})
     pathlib.Path("runs/baselines").mkdir(parents=True, exist_ok=True)
     json.dump({"thresholds": thr, "shift_frames": sh, "charts": res}, open(f"runs/baselines/{kind}_test.json", "w"))
-    names = ["Beginner", "Easy", "Medium", "Hard", "Challenge", "Edit"]
+    from packs import POP_PACKS
+    bench = set(json.load(open("data/benchmark_test_ids.json")))
+    pop = {s["id"] for s in index() if s["pack"] in POP_PACKS}
+    names = ["Beginner", "Easy", "Medium", "Hard", "Challenge"]
     mean = lambda rs, k: np.mean([r[k] for r in rs]) if rs else float("nan")
-    print(f"{kind} on test: {len(res)} charts; shift {sh} frames; thresholds {({names[k]: round(v, 2) for k, v in thr.items()})}")
-    print(f"{'group':12s} {'charts':>6s} {'prec':>6s} {'recall':>6s} {'F1@20ms':>8s} {'F1@50ms':>8s} {'F1 topN':>8s}")
-    for g, rs in [("ALL", res)] + [(names[k], [r for r in res if r["slot"] == k]) for k in range(6)] + [(st, [r for r in res if r["style"] == st]) for st in STYLES]:
-        print(f"{g:12s} {len(rs):6d} {mean(rs, 'p'):6.3f} {mean(rs, 'r'):6.3f} {mean(rs, 'f20'):8.3f} {mean(rs, 'f50'):8.3f} {mean(rs, 'f20_topn'):8.3f}")
+    for title, ids in (("BENCHMARK (172 frozen test songs)", bench), ("POP test songs", pop)):
+        rs = [r for r in res if r["id"] in ids]
+        print(f"\n{kind} on {title}: {len(rs)} charts from {len({r['id'] for r in rs})} songs")
+        print(f"{'':10s} {'charts':>6s} {'prec':>6s} {'recall':>6s} {'F1@20ms':>8s} {'F1@50ms':>8s}")
+        for g, sub in [("ALL", rs)] + [(names[k], [r for r in rs if r["slot"] == k]) for k in range(5)]:
+            print(f"{g:10s} {len(sub):6d} {mean(sub, 'p'):6.3f} {mean(sub, 'r'):6.3f} {mean(sub, 'f20'):8.3f} {mean(sub, 'f50'):8.3f}")

@@ -98,9 +98,11 @@ PERMS = [[0, 1, 2, 3], [3, 1, 2, 0], [0, 2, 1, 3], [3, 2, 1, 0]]      # identity
 
 
 class Arrows(nn.Module):
-    def __init__(self, d=256, layers=6, heads=4, use_audio=True):
+    def __init__(self, d=256, layers=6, heads=4, use_audio=True, n_packs=0):
         super().__init__()
-        self.use_audio = use_audio
+        self.use_audio, self.n_packs = use_audio, n_packs
+        if n_packs:                                          # a3: can be told whose style and which level number (0 = not told)
+            self.pack, self.meter = nn.Embedding(n_packs + 1, d), nn.Embedding(26, d)
         self.aud = nn.Linear(NAUD, d)
         self.feat = nn.Linear(NF, d)
         self.sub, self.bar = nn.Embedding(48, d), nn.Embedding(4, d)
@@ -111,19 +113,22 @@ class Arrows(nn.Module):
         self.norm = nn.LayerNorm(d)
         self.tok = nn.Linear(d, NTOK)
         self.cur = nn.Embedding(NTOK, d)
-        self.dur = nn.Sequential(nn.Linear(d, d), nn.GELU(), nn.Linear(d, 4 * NDUR))
+        self.dur = nn.Sequential(nn.Dropout(0.3 if n_packs else 0.0), nn.Linear(d, d), nn.GELU(), nn.Linear(d, 4 * NDUR))
 
-    def forward(self, f, sub, bar, prev, slot, style, lognps, aud=None):
+    def forward(self, f, sub, bar, prev, slot, style, lognps, aud=None, pack=None, meter=None):
         L = f.shape[1]
         x = self.feat(f) + self.sub(sub) + self.bar(bar) + self.prev(prev) + self.posn(torch.arange(L, device=f.device))
         if self.use_audio:
             x = x + self.aud(aud)
         x = x + (self.slot(slot) + self.style(style) + self.nps(lognps.unsqueeze(-1))).unsqueeze(1)
+        if self.n_packs:
+            x = x + (self.pack(pack) + self.meter(meter)).unsqueeze(1)
         mask = torch.triu(torch.full((L, L), float("-inf"), device=f.device), 1)
         return self.norm(self.tf(x, mask=mask))
 
     def dur_logits(self, h, tok):
-        return self.dur(h + self.cur(tok)).unflatten(-1, (4, NDUR))
+        # a3: read the shared layers without training them (holds are rare; letting this head pull on them over-fitted)
+        return self.dur((h.detach() if self.n_packs else h) + self.cur(tok)).unflatten(-1, (4, NDUR))
 
 
 # ---------------------------------------------------------------- data
@@ -131,7 +136,9 @@ class Charts(torch.utils.data.Dataset):
     def __init__(self, split, n=None, augment=True):
         from place import usable
         idx = pickle.load(open("data/index.pkl", "rb"))
-        self.items = [(dict(chart_arrays(c), song=s["id"], lag=s["lag"]), c["slot"], STYLES[s["style"]], math.log(c["nps"]))
+        from place3 import PACK_INDEX, meter_index
+        self.items = [(dict(chart_arrays(c), song=s["id"], lag=s["lag"], pack=PACK_INDEX.get(s["pack"], 0), meter=meter_index(c["meter"])),
+                       c["slot"], STYLES[s["style"]], math.log(c["nps"]))
                       for s in idx if s["split"] == split and usable(s) for c in s["charts"]]
         self.n, self.augment = n or len(self.items), augment
 
@@ -155,12 +162,14 @@ class Charts(torch.utils.data.Dataset):
         w = np.zeros(CTX, dtype=np.float32); w[:m] = 1
         mel = np.load(f"data/feat/{a['song']}.npy", mmap_mode="r")
         aud = step_audio(mel, np.round(a["t"][sl] * 100).astype(int) + a["lag"])
-        return (pad(f), pad(sub), pad(bar), pad(prev), np.int64(slot), np.int64(style), np.float32(lognps), pad(tok), pad(dur, -1), w, pad(aud))
+        told = 0 if (self.augment and rng.random() < 0.25) else 1          # a quarter of the time: pack and level not given
+        return (pad(f), pad(sub), pad(bar), pad(prev), np.int64(slot), np.int64(style), np.float32(lognps), pad(tok), pad(dur, -1), w, pad(aud),
+                np.int64(a["pack"] * told), np.int64(a["meter"] * told))
 
 
 def losses(model, batch):
-    f, sub, bar, prev, slot, style, lognps, tok, dur, w, aud = batch
-    h = model(f, sub, bar, prev, slot, style, lognps, aud)
+    f, sub, bar, prev, slot, style, lognps, tok, dur, w, aud, pack, meter = batch
+    h = model(f, sub, bar, prev, slot, style, lognps, aud, pack, meter)
     ce = F.cross_entropy(model.tok(h).transpose(1, 2), tok, reduction="none")
     tok_loss = (ce * w).sum() / w.sum()
     # label smoothing on hold lengths only while training: holds are rare (6% of steps) and this head over-fitted without it
@@ -172,7 +181,8 @@ def losses(model, batch):
 def train(a):
     dev = torch.device("mps")
     out = pathlib.Path("runs") / a.name; out.mkdir(parents=True, exist_ok=True)
-    model = Arrows(use_audio=not a.no_audio).to(dev)
+    from place3 import PACK_INDEX
+    model = Arrows(use_audio=not a.no_audio, n_packs=len(PACK_INDEX)).to(dev)
     print(f"{sum(p.numel() for p in model.parameters()) / 1e6:.1f}M parameters", flush=True)
     dl = torch.utils.data.DataLoader(Charts("train", a.steps * a.batch), batch_size=a.batch, num_workers=4, drop_last=True)
     vl = torch.utils.data.DataLoader(Charts("val", augment=False), batch_size=128)
@@ -195,20 +205,22 @@ def train(a):
             model.train()
             log.write(json.dumps({"step": step, "train": run, "val_arrow_nats": r[0], "val_hold_nats": r[1], "val_acc": r[2]}) + "\n"); log.flush()
             print(f"== step {step} val arrow loss {r[0]:.4f} hold-length loss {r[1]:.4f} accuracy {r[2]:.3f}", flush=True)
-            if r[0] + 0.3 * r[1] < best:
-                best = r[0] + 0.3 * r[1]
-                torch.save({"model": model.state_dict(), "step": step, "val": r.tolist(), "use_audio": not a.no_audio}, out / "best.pt")
+            ck = {"model": model.state_dict(), "step": step, "val": r.tolist(), "use_audio": not a.no_audio, "n_packs": model.n_packs}
+            torch.save(ck, out / "last.pt")
+            if r[0] < best:
+                best = r[0]
+                torch.save(ck, out / "best.pt")
 
 
 def load_model(name, dev):
     ck = torch.load(f"runs/{name}/best.pt", map_location="cpu")
-    model = Arrows(use_audio=ck.get("use_audio", False)).to(dev).eval()
+    model = Arrows(use_audio=ck.get("use_audio", False), n_packs=ck.get("n_packs", 0)).to(dev).eval()
     model.load_state_dict(ck["model"], strict=False)       # older checkpoints have no audio layer; it is unused for them
     return model
 
 
 @torch.no_grad()
-def write_arrows(model, t, beat, slot, style, nps, dev, temperature=1.0, seed=0, max_feet=2, audio=None, jump_bias=0.0):
+def write_arrows(model, t, beat, slot, style, nps, dev, temperature=1.0, seed=0, max_feet=2, audio=None, jump_bias=0.0, pack=0, meter=0):
     """Sample arrows for steps at the given times/beats. Returns a list of (beat, panel states[4], hold lengths in beats[4]).
     audio: step_audio(mel, frames of the steps), needed by models trained with it.
     jump_bias: added to the score of every two-panel choice. Writing from its own earlier output the model drifts to
@@ -219,6 +231,7 @@ def write_arrows(model, t, beat, slot, style, nps, dev, temperature=1.0, seed=0,
     state = np.zeros((n, 4), dtype=np.int64); hold_len = np.zeros((n, 4)); held = np.zeros((n, 4), dtype=np.float32)
     ends = np.full(4, -1e9)
     cond = (torch.tensor([slot], device=dev), torch.tensor([style], device=dev), torch.tensor([math.log(nps)], device=dev, dtype=torch.float32))
+    who = (torch.tensor([pack], device=dev), torch.tensor([meter], device=dev)) if model.n_packs else ()
     for i in range(n):
         held[i] = ends > beat[i] + 1e-6
         a = max(0, i + 1 - CTX)
@@ -228,7 +241,7 @@ def write_arrows(model, t, beat, slot, style, nps, dev, temperature=1.0, seed=0,
         prev = np.concatenate([[NTOK if a == 0 else state[a - 1] @ POW3], state[a:i] @ POW3]).astype(np.int64)
         aud = torch.from_numpy(audio[a:i + 1])[None].to(dev) if model.use_audio else None
         h = model(torch.from_numpy(f)[None].to(dev), torch.from_numpy(sub)[None].to(dev), torch.from_numpy(bar)[None].to(dev),
-                  torch.from_numpy(prev)[None].to(dev), *cond, aud)[0, -1]
+                  torch.from_numpy(prev)[None].to(dev), *cond, aud, *who)[0, -1]
         logits = model.tok(h).cpu() / temperature + jump_bias * JUMP
         busy = ends > beat[i] - 1e-6            # held now, or being released at this very step (that foot is not free yet,
         nheld = int(busy.sum())                 # and the hold's end marker occupies this cell of the chart)
@@ -274,7 +287,7 @@ def evaluate(a):
     ours = []
     for j, (arr, slot, style, lognps) in enumerate(pick):
         aud = step_audio(np.load(f"data/feat/{arr['song']}.npy", mmap_mode="r"), np.round(arr["t"] * 100).astype(int) + arr["lag"])
-        out = write_arrows(model, arr["t"], arr["beat"], slot, style, math.exp(lognps), dev, seed=j, audio=aud)
+        out = write_arrows(model, arr["t"], arr["beat"], slot, style, math.exp(lognps), dev, seed=j, audio=aud, pack=arr["pack"], meter=arr["meter"])
         ours.append(habits(np.array([st for _, st, _ in out])))
     res["habits_human_vs_model"] = {k: [float(np.mean([h[k] for h in human])), float(np.mean([h[k] for h in ours]))] for k in human[0]}
     json.dump(res, open(f"runs/{a.name}/eval_{a.split}.json", "w"), indent=1)

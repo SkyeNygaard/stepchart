@@ -36,8 +36,9 @@ else {
 
 def index_html(songs="songs"):
     rows = []
-    for f in sorted(pathlib.Path(songs).glob("*/info.json"), key=lambda f: -f.stat().st_mtime):
-        r = json.loads(f.read_text())
+    infos = sorted(((json.loads(f.read_text()), f) for f in pathlib.Path(songs).glob("*/info.json")),
+                   key=lambda x: (x[0].get("artist", "").lower(), x[0].get("title", "").lower()))
+    for r, f in infos:
         name = f.parent.name
         tempo = f"{r['bpm']:g} BPM" + ("" if r["steady"] else " (wanders)")
         rows.append(f"<tr><td><a href='{html.escape(name, quote=True)}/play.html'>{html.escape(r.get('title', name))}</a></td><td>{html.escape(r.get('artist', ''))}</td>"

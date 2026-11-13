@@ -176,26 +176,30 @@ def rhythm_class(beat_pos):
     return np.where(q == 0, 0, np.where(q == 2, 1, 2))
 
 
-def quantize(times, strength, grid, step=0.25, allow_triplets=True):
-    """Snap step times to the grid. step: coarsest allowed spacing in beats (1 = quarter notes, 0.5 = 8ths, 0.25 = 16ths).
-    Returns sorted unique positions in 48ths of a beat. When two steps land on the same position the stronger one stays
-    (they are the same position, so nothing else to keep)."""
-    b = grid.beat_at(np.asarray(times, float))
-    q = np.round(b / step) * step
-    if allow_triplets and step <= 0.25:
-        tri = np.round(b * 3) / 3
-        bar = np.floor(b / 4)
-        for m in np.unique(bar):
-            i = np.flatnonzero(bar == m)
-            better = np.abs(b[i] - tri[i]) + 0.02 < np.abs(b[i] - q[i])
-            if better.sum() >= 2 and np.abs(b[i] - tri[i]).sum() < np.abs(b[i] - q[i]).sum():
-                q[i] = tri[i]
-    ticks = np.round(q * TICKS).astype(int)
-    keep = {}
-    for tk, s in zip(ticks, strength):
-        if tk >= 0 and (tk not in keep or s > keep[tk]):
-            keep[int(tk)] = float(s)
-    return np.array(sorted(keep))
+# note values a step may be written as, in 48ths of a beat, coarsest first: 16th, triplet 12th, 24th, 32nd, 48th, 64th, 192nd
+FINE_UNITS = (12, 16, 8, 6, 4, 3, 1)
+
+
+def snap(times, grid, step=0.25, tol=0.018):
+    """Where each step time would be written on the grid, in 48ths of a beat, or -1 if nowhere. Each step takes the
+    coarsest note value that lies within `tol` seconds of it: plain 16ths if possible, otherwise triplets, 24ths,
+    32nds ... down to 192nds (so every step ends up within tol of where it sounds). At difficulties that only use quarter or 8th notes (step = 1 or 0.5
+    beats) a step not within tol of such a position gets -1: it is dropped, never moved. Swung or laid-back playing
+    sits between straight 16ths; forcing it onto them moved steps by up to 40 ms and off the sounds they belonged to."""
+    t = np.asarray(times, float)
+    pos = grid.beat_at(t) * TICKS
+    ticks = np.full(len(t), -1)
+    for u in (FINE_UNITS if step <= 0.25 else (int(round(step * TICKS)),)):
+        q = np.round(pos / u) * u
+        fits = (ticks < 0) & (np.abs(grid.time_at(q / TICKS) - t) <= tol)
+        ticks[fits] = q[fits].astype(int)
+    return ticks
+
+
+def quantize(times, strength, grid, step=0.25, allow_triplets=True, tol=0.018):
+    """Sorted unique grid positions for a set of step times (see snap). strength and allow_triplets are unused, kept for old callers."""
+    ticks = snap(times, grid, step, tol)
+    return np.unique(ticks[ticks >= 0])
 
 
 def chart_rows(steps):
@@ -267,6 +271,9 @@ def demo():
         times = grid.time_at(true_beats) + rng.normal(0, 0.004, len(true_beats))
         ticks = quantize(times, np.ones(len(times)), grid)
         assert (ticks == np.round(true_beats * TICKS)).all(), ticks / TICKS
+        swung = grid.time_at(np.array([20.0, 20.5])) + np.array([0.0, 0.030])   # a laid-back 8th note, 30 ms late
+        assert snap(swung, grid, step=0.5).tolist()[1] == -1                    # quarter/8th-only charts drop it rather than move it
+        assert abs(float(grid.time_at(snap(swung, grid)[1] / TICKS)) - swung[1]) <= 0.018  # finer charts write it where it sounds
         steps = [(tk / TICKS, [1, 0, 0, 0], [0] * 4) for tk in ticks]
         steps[0] = (4.0, [0, 2, 0, 1], [0, 1.5, 0, 0])                       # a hold with a tap beside it
         rows = chart_rows(steps)

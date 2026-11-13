@@ -9,6 +9,7 @@ kinds (each saved as data/hear/<kind>/<song id>.npy, float16, one row per frame)
   whisper   50 frames/s, 64 numbers: what a speech-recognition network's listening half makes of the audio (voices, syllables)
   stems    100 frames/s, 88 numbers: the song separated into drums / bass / other / vocals by Demucs, each as 20 bands
            plus its loudness and how fast it is rising
+  tonal    100 frames/s, 30 numbers: pitch-aware curves from a one-band-per-semitone spectrogram (no learning)
 
 rhythm and whisper are 512 numbers per frame originally; they are reduced to the 64 directions that vary most,
 found on the first 40 songs (PCA), so the files stay small.
@@ -39,6 +40,28 @@ def hpss(s):
     harm, perc = librosa.decompose.hpss(mag, kernel_size=(17, 9), margin=1.0)
     lh, lp = np.log(harm.T + 1e-4), np.log(perc.T + 1e-4)
     return np.concatenate([(bands20(lp) - 2.1) / 2, (bands20(lh) - 2.1) / 2, rise(lp) / 20, rise(lh) / 20], 1)
+
+
+def tonal(s):
+    """Pitch-aware description (no learning): a constant-Q spectrogram has one band per semitone, so a melody note that
+    changes pitch without getting louder still shows up as energy moving between bands. 100 frames/s, 30 numbers:
+    rising energy in low / middle / high pitch ranges, a vibrato-tolerant onset curve, how fast the harmony changes,
+    how fast the pitch-class mix changes, the 12 pitch classes, and how fast each of them is rising."""
+    import librosa
+    y = decode(s["audio"], 22050)
+    C = np.abs(librosa.cqt(y, sr=22050, hop_length=256, n_bins=84, bins_per_octave=12))
+    L = np.log(C + 1e-3)
+    flux = np.maximum(np.diff(L, axis=1, prepend=L[:, :1]), 0)
+    chroma = librosa.feature.chroma_cqt(C=C, sr=22050, hop_length=256)
+    tonnetz = librosa.feature.tonnetz(chroma=chroma)
+    cols = [flux[:28].sum(0) / 10, flux[28:56].sum(0) / 10, flux[56:].sum(0) / 10,
+            librosa.onset.onset_strength(S=L, sr=22050, hop_length=256, lag=2, max_size=3) / 5,
+            np.linalg.norm(np.diff(tonnetz, axis=1, prepend=tonnetz[:, :1]), axis=0) * 5,
+            np.abs(np.diff(chroma, axis=1, prepend=chroma[:, :1])).sum(0)]
+    x = np.concatenate([np.stack(cols, 1), chroma.T, np.maximum(np.diff(chroma, axis=1, prepend=chroma[:, :1]), 0).T * 5], 1)
+    t_src = np.arange(len(x)) * 256 / 22050                              # resample from 86 to 100 frames per second
+    t_dst = np.arange(int(len(y) / 22050 * 100) + 1) / 100
+    return np.stack([np.interp(t_dst, t_src, x[:, j]) for j in range(x.shape[1])], 1)
 
 
 _m = {}
@@ -107,7 +130,7 @@ if __name__ == "__main__":
     torch.set_num_threads(6)
     S = [s for s in pickle.load(open("data/index.pkl", "rb")) if s["split"] in splits and s["lag_z"] >= 2.5 and abs(s["lag"]) <= 7 and s.get("q", 1) > 0]
     out = OUT / kind; out.mkdir(parents=True, exist_ok=True)
-    fn = {"hpss": hpss, "rhythm": lambda s: rhythm(s, dev), "whisper": lambda s: whisper(s, dev), "stems": lambda s: stems(s, dev)}[kind]
+    fn = {"hpss": hpss, "tonal": tonal, "rhythm": lambda s: rhythm(s, dev), "whisper": lambda s: whisper(s, dev), "stems": lambda s: stems(s, dev)}[kind]
     basis = out / "_pca.npz"
     raw = {}
     todo = [s for s in S if not (out / f"{s['id']}.npy").exists()]

@@ -12,8 +12,11 @@ from beats import track
 from place import beat_features, predict, peaks, load_model as load_placer2, STYLES, FPS
 from place3 import Placer3, predict3, PACK_INDEX, load_model as load_placer3
 from arrows import write_arrows_many, step_audio, load_model as load_arrows
-from chart import tempo_map, quantize, chart_rows, sm_text, onset_strength, rhythm_class, sync_check, TICKS, SLOT_NAMES
+from chart import tempo_map, snap, chart_rows, sm_text, onset_strength, rhythm_class, sync_check, TICKS, SLOT_NAMES
 
+# Largest share of a chart's steps that may land where nothing audibly starts, per difficulty. Measured on 900 well-made
+# songs: human charters keep 91-93% of steps on an audible event however sparse the song is (88% Hard, 81% Challenge).
+OFF_EVENT = [0.07, 0.07, 0.08, 0.12, 0.19]
 GRID_STEP = [1.0, 0.5, 0.25, 0.25, 0.25]      # coarsest note spacing per difficulty, read off official DDR charts
                                                # (Beginner 99% quarter notes, Easy 99.5% quarter+8th, 16ths from Medium up)
 
@@ -36,6 +39,27 @@ def density_factor(t, score, target, lo=0.3, hi=2.0):
     return f, inside
 
 
+def level_of(steps_per_second, meta):
+    """The level (1-19) whose typical density is closest to this one."""
+    table = np.array([meta["level_nps"][str(lv)] for lv in range(1, 20)])
+    return int(np.argmin(np.abs(np.log(table) - np.log(max(steps_per_second, 1e-3))))) + 1
+
+
+def pick(conf, heard, n, cap):
+    """The n most confident candidates, of which at most cap x n may sit where nothing audibly starts."""
+    order = np.argsort(-conf)
+    ok = heard[order] | (np.cumsum(~heard[order]) <= int(cap * n))
+    return order[ok][:n]
+
+
+def audible(mel):
+    """True for every 10 ms frame where something audibly starts within 20 ms: the onset curve of the mixed sound is half
+    a standard deviation above its average. Human charts put 91-99% of their steps on such moments up to level 12."""
+    f = onset_strength(mel)
+    z = (f - f.mean()) / (f.std() + 1e-6) - 0.5
+    return np.maximum.reduce([np.roll(z, d) for d in (-2, -1, 0, 1, 2)]) > 0
+
+
 def load_placer(name, dev):
     """Either generation of timing model, by name. Returns (model, checkpoint info) like the loaders it wraps."""
     is3 = "n_packs" in torch.load(f"runs/{name}/best.pt", map_location="cpu")
@@ -55,8 +79,15 @@ def tags(path):
     return title, (t.get("artist") or "Unknown artist").strip()
 
 
-def make(path, title=None, artist=None, out="songs", style="ddr_ac", seed=0, slots=range(5), meta=None, models=None, dev=None, density=1.0, levels=None):
+def make(path, title=None, artist=None, out="songs", style="ddr_ac", seed=0, slots=range(5), meta=None, models=None, dev=None, density=1.0, levels=None,
+         honest=True, follow=None):
     """levels: which level numbers to write a chart for (v3 timing models; default in runs/meta.json is every level 1-19).
+    honest: a step below the model's confidence bar is only added where something audibly starts, and each chart is
+            labelled with the level its density actually reaches (a sparse song tops out lower; duplicates are dropped).
+            Turn off to get exactly the levels asked for (used by the whole-pipeline test).
+    follow: "vocals", "drums", "bass" or "other" = separate the song into those four parts first (Demucs; seconds on the
+            GPU, a minute or two without) and prefer steps where that part starts a sound. A matter of taste, not accuracy:
+            human charts follow the drums (src/stems_study.py). The title gets the part's name appended.
     slots, density: for older timing models - which of the five named difficulties, and a multiplier on typical density."""
     path = pathlib.Path(path)
     meta = meta or json.load(open("runs/meta.json"))
@@ -71,6 +102,13 @@ def make(path, title=None, artist=None, out="songs", style="ddr_ac", seed=0, slo
     bf = beat_features(logits, beats, mel.shape[0])
     by_level = isinstance(placer, Placer3)
     pack = PACK_INDEX.get(meta.get("pack"), 0) if by_level else 0
+    events = audible(mel)
+    lead = None                                                   # per frame: does the part being followed start a sound here?
+    if follow:
+        import hear, stems_study
+        lead = stems_study.onset_flags(hear.stems({"audio": str(path)}, str(dev)))[:, stems_study.STEMS.index(follow)]
+        lead = np.concatenate([lead, np.zeros(max(len(events) - len(lead), 0), bool)])[: len(events)]
+        events, title = events | lead, f"{title} ({follow})"
     # what to write: (named difficulty 0-4, level number or None)
     wanted = [(int(meta["level_slots"][str(lv)]), int(lv)) for lv in (levels or meta["levels"])] if by_level else [(sl, None) for sl in slots]
     # 1. timing: where the steps go, for every chart wanted
@@ -82,16 +120,30 @@ def make(path, title=None, artist=None, out="songs", style="ddr_ac", seed=0, slo
         else:                                                   # older models: ask for a typical number of steps per second
             prob = predict(placer, mel, bf, slot, STYLES[style], meta["nps"][style][slot] * density, dev)
         idx, strength = peaks(prob, 0.02)
+        tick = snap(idx / FPS, grid, GRID_STEP[slot])           # where each candidate would be written (-1: fits nowhere)
         # separate bars for on-beat, off-beat and finer steps, so the mix of rhythms matches human charts of this difficulty
         score = strength / np.array(meta["class_thresholds"][str(slot)])[rhythm_class(grid.beat_at(idx / FPS))]
-        keep = score >= 1.0
-        if by_level:      # ... moved together, chart by chart, until the chart has the density typical of the level asked for
-            f, inside = density_factor(idx / FPS, score, meta["level_nps"][str(level)] * density)
-            keep = (score >= f) & (inside | keep)
-        idx, strength = idx[keep], strength[keep]
-        if len(idx) < 8:
+        at = np.clip(np.round(grid.time_at(tick / TICKS) * FPS).astype(int), 0, len(events) - 1)   # frame where each would be written
+        if lead is not None:                                    # following one part: its sounds count double, everything else half
+            score = score * np.where(lead[at], 2.0, 0.5)
+        keep = (score >= 1.0) & (tick >= 0)
+        if by_level:      # ... moved together, chart by chart, until the chart has the density typical of the level asked for.
+            # "Heard" is judged where the step will be written, not where the model pointed: snapping can move a step off its sound.
+            heard = events[at] & (tick >= 0)
+            # A step the model is not confident about is only eligible if something audibly starts there.
+            ok = (keep | heard) if honest else (tick >= 0)
+            f, inside = density_factor(idx[ok] / FPS, score[ok], meta["level_nps"][str(level)] * density)
+            sel = np.zeros(len(idx), bool); sel[np.flatnonzero(ok)] = (score[ok] >= f) & (inside | keep[ok])
+            keep = sel
+            if honest:    # even confident steps: no more of them on silence than human charts have (weakest ones go first)
+                chosen = np.flatnonzero(keep)                       # (the share allowed is that of the level this chart really reaches)
+                real = min(level, level_of(len(chosen) / max((idx[chosen[-1]] - idx[chosen[0]]) / FPS, 1.0), meta)) if len(chosen) else level
+                keep[:] = False
+                keep[chosen[pick(score[chosen], heard[chosen], len(chosen), OFF_EVENT[int(meta["level_slots"][str(real)])])]] = True
+        ticks = np.unique(tick[keep])
+        if len(ticks) < 8:
             continue
-        picked.append((slot, level, quantize(idx / FPS, strength, grid, step=GRID_STEP[slot], allow_triplets=slot >= 3), np.convolve(prob, hamming, "same")))
+        picked.append((slot, level, ticks, np.convolve(prob, hamming, "same")))
     # 1b. one song, one ladder: every level's steps are taken from the steps of the level above it (in human chart sets
     #     91-94% of an easier chart's steps reappear in the harder one). Going down from the hardest chart, a level keeps
     #     as many steps as it chose on its own, picked from the harder chart's steps by its own model's confidence there.
@@ -101,12 +153,25 @@ def make(path, title=None, artist=None, out="songs", style="ddr_ac", seed=0, slo
             slot, level, own, sm = picked[i]
             above = picked[i - 1][2]
             unit = int(GRID_STEP[slot] * TICKS)
-            fits = (above % unit == 0) | ((above % (TICKS // 3) == 0) if slot >= 3 else False)       # on this difficulty's grid
+            fits = (above % unit == 0) | (slot >= 2)             # Beginner / Easy only take quarter / 8th-note positions
             fr = np.clip(np.round(grid.time_at(above / TICKS) * FPS).astype(int), 1, len(sm) - 2)
             conf = np.maximum(np.maximum(sm[fr - 1], sm[fr]), sm[fr + 1]) / np.array(meta["class_thresholds"][str(slot)])[rhythm_class(above / TICKS)]
-            order = np.argsort(-np.where(fits, conf, -1.0))[: min(len(own), int(fits.sum()))]
+            cand = np.flatnonzero(fits)
+            order = cand[pick(conf[cand], events[fr[cand]] | (not honest), min(len(own), len(cand)), OFF_EVENT[slot])]
             picked[i] = (slot, level, np.sort(above[order]), sm)
         picked.sort(key=lambda x: x[1])
+    if by_level and honest and picked:
+        # label each chart by the level whose typical density it actually reaches (never above the level asked for);
+        # a chart that only repeats a lower level's label is dropped
+        kept, last = [], 0
+        for slot, level, ticks, sm in picked:
+            if len(ticks) < 8:
+                continue
+            t = grid.time_at(ticks / TICKS)
+            real = min(level, level_of(len(ticks) / max(t[-1] - t[0], 1.0), meta))
+            if real > last:
+                kept.append((int(meta["level_slots"][str(real)]), real, ticks, sm)); last = real
+        picked = kept
     todo = []
     for slot, level, ticks, _ in picked:
         if len(ticks) < 8:
@@ -173,6 +238,10 @@ def make(path, title=None, artist=None, out="songs", style="ddr_ac", seed=0, slo
 
 
 if __name__ == "__main__":
+    if len(sys.argv) == 1:                                        # no arguments: self-check of the selection helper
+        conf = np.array([.9, .8, .7, .6, .5, .4]); heard = np.array([1, 0, 0, 1, 1, 1], bool)
+        assert sorted(pick(conf, heard, 4, 0.25)) == [0, 1, 3, 4] and sorted(pick(conf, heard, 4, 0.0)) == [0, 3, 4, 5] and len(pick(conf, heard, 9, 1.0)) == 6
+        sys.exit("generate.py self-check passed; usage: python src/generate.py path/to/song.mp3")
     ap = argparse.ArgumentParser()
     ap.add_argument("audio")
     ap.add_argument("--title"); ap.add_argument("--artist")
@@ -180,6 +249,7 @@ if __name__ == "__main__":
     ap.add_argument("--seed", type=int, default=0, help="different seeds give different arrow patterns on the same steps")
     ap.add_argument("--density", type=float, default=1.0, help="older timing models: 1.2 asks for about 20%% more steps")
     ap.add_argument("--levels", help="which levels to write, e.g. 3,6,9,12 (default: every level 1-19)")
+    ap.add_argument("--follow", choices=["vocals", "drums", "bass", "other"], help="prefer steps where this part of the song starts a sound")
     a = ap.parse_args()
     lv = [int(x) for x in a.levels.split(",")] if a.levels else None
-    print(json.dumps(make(a.audio, a.title, a.artist, a.out, a.style, a.seed, density=a.density, levels=lv), indent=1))
+    print(json.dumps(make(a.audio, a.title, a.artist, a.out, a.style, a.seed, density=a.density, levels=lv, follow=a.follow), indent=1))

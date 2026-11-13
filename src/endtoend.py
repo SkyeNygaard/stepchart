@@ -45,7 +45,7 @@ if __name__ == "__main__":
         want = sorted({lv(c) for c in s["charts"] if c["slot"] < 5 and 1 <= lv(c) <= 19}) if by_level else None
         if by_level and not want:
             continue
-        info = make(s["audio"], title=s["id"], out=out, style=s["style"], meta=meta, models=models, dev=dev, levels=want)
+        info = make(s["audio"], title=s["id"], out=out, style=s["style"], meta=meta, models=models, dev=dev, levels=want, honest=False)
         grids.append({"id": s["id"], "steady": info["steady"], "bpm": info["bpm"]})
         made = chart_json(next(pathlib.Path(info["folder"]).glob("*.sm")))["charts"]
         gen = {c["meter"]: c for c in made} if by_level else {c["name"]: c for c in made}      # asked for by level, or by name

@@ -95,13 +95,14 @@ document.addEventListener('click', e => { const b = e.target.closest && e.target
 // steps_per_second}]), sm and chart (the charts written so far), complete (all of them written), info, created}. The
 // original file is kept in its own store under the same id, so writing another level does not rewrite megabytes of it.
 const mem = new Map(), blobs = new Map(), saved = new Set();   // saved: ids whose file is in IndexedDB
-let dbp = null;
+let dbp = null, noStore = false;   // noStore: storage refused once (Safari private windows): this visit keeps songs in memory only
 const idb = () => dbp || (dbp = new Promise((ok, no) => { const r = indexedDB.open('ddr-chart-gen', 1);
   r.onupgradeneeded = () => { r.result.createObjectStore('songs', {keyPath: 'id'}); r.result.createObjectStore('audio'); };
   r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }));
-async function tx(mode, f){ const d = await idb(); return new Promise((ok, no) => { const t = d.transaction(['songs', 'audio'], mode), r = f(t);
+async function tx(mode, f){ if (noStore) throw new Error('storage off'); const d = await idb(); return new Promise((ok, no) => {
+  if (mode == 'readonly') setTimeout(() => no(new Error('storage not answering')), 4000);   // after a refused write Safari's next read never answered (writes of a big video may take longer) const t = d.transaction(['songs', 'audio'], mode), r = f(t);
   t.oncomplete = () => ok(r && r.result); t.onerror = t.onabort = () => no(t.error || new Error('storage transaction failed')); }); }
-function storageNote(e){ Object.assign($('snote'), {hidden: false, textContent: 'Storage blocked: songs not saved', title: e && e.message || e}); }
+function storageNote(e){ noStore = true; Object.assign($('snote'), {hidden: false, textContent: 'Storage blocked: songs not saved', title: e && e.message || e}); }
 async function put(song, audio){ if (!audio && !mem.has(song.id)) return;   // deleted while a write for it ran: stays deleted
   mem.set(song.id, song); if (audio) blobs.set(song.id, audio);
   if (!audio && !saved.has(song.id)) return;   // its file did not fit: a record without it could not be played or made again
@@ -240,6 +241,9 @@ function bar(el, f){ if (f == null) el.removeAttribute('value'); else el.value =
 
 const VIDEO = /\.(mp4|m4v|mov|webm|mkv|ogv)$/i;
 const isVideoFile = (type, name) => /^video\//.test(type || '') || VIDEO.test(name);
+function lengthOf(f){   // the file's own length in seconds, from its metadata (0 if the browser cannot tell)
+  return new Promise(ok => { const v = document.createElement('video'), u = URL.createObjectURL(f), end = r => { clearTimeout(t); URL.revokeObjectURL(u); v.removeAttribute('src'); v.load(); ok(r); };
+    const t = setTimeout(() => end(0), 15000); v.muted = true; v.preload = 'metadata'; v.onloadedmetadata = () => end(isFinite(v.duration) ? v.duration : 0); v.onerror = () => end(0); v.src = u; }); }
 function hasPicture(f){   // a video file this browser can show (an audio-only .webm or .mp4 has no picture: videoWidth 0)
   if (!isVideoFile(f.type, f.name)) return Promise.resolve(false);
   return new Promise(ok => { const v = document.createElement('video'), u = URL.createObjectURL(f), end = r => { clearTimeout(t); URL.revokeObjectURL(u); v.removeAttribute('src'); v.load(); ok(r); };
@@ -254,6 +258,8 @@ async function analyse(s, f, show){   // decode in the page, then the worker fin
   // 44.1 kHz files, MP3s, AAC's last few ms) gets equally good but different arrows. A video's sound decodes the same way.
   let w; try { w = mono(await decodeAt(await f.arrayBuffer(), 48000)); }
   catch (e) { throw new Error(isVideoFile(f.type, s.file) ? "Can't read this video: try MP4" : "Can't read this file"); }
+  const len = await lengthOf(f);   // (a video's picture may run a little longer than its sound: only a big shortfall counts)
+  if (len && w.length / 48000 < 0.9 * len) throw new Error(`Read ${Math.round(w.length / 48000)} of ${Math.round(len)} s: try Chrome`);
   const a = s.asked || s;   // listening again uses the title it first had, so the stored .sm stays the same
   return ask({type: 'analyse', id: s.id, wav: w, rate: 48000, title: a.title, artist: a.artist, music: s.music}, show, [w.buffer]); }
 const again = new Map();   // id -> the analysis being redone, shared by every write that found it missing
@@ -532,6 +538,7 @@ function frame(){
   if (!src && !ended){ g.fillStyle = 'rgba(6,6,12,.8)'; g.fillRect(-200, 204, 400, 84);
     if (!buf || raw > 0.5) text(!buf ? loadMsg.toUpperCase() : 'PAUSED', 246, 26, '#ffffff'); else keycap('SPACE', 0, 246, 16);
     text(auto ? 'AUTO' : $('keyhint').textContent, 276, 13, '#8a8fb4'); }
+  if (ended && !engaged){ keycap('R', -64, 260); text('RETRY', 260, 12, '#8a8fb4', 1, -46, 'left'); keycap('ESC', 30, 260); text('BACK', 260, 12, '#8a8fb4', 1, 52, 'left'); }
   if (ended && engaged){ g.fillStyle = 'rgba(6,6,12,.94)'; g.fillRect(-160, 36, 320, 408); g.fillStyle = '#ff8a1f'; g.fillRect(-160, 36, 320, 4);
     const total = N.filter((n, i) => st[i] !== 3).length, pct = 100 * pts / (3 * Math.max(total, 1));
     const grade = pct >= 99 ? 'AAA' : pct >= 95 ? 'AA' : pct >= 89 ? 'A' : pct >= 80 ? 'B' : pct >= 65 ? 'C' : 'D';

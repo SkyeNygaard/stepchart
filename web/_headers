@@ -1,4 +1,4 @@
-# HTTP headers for Cloudflare Pages; `wrangler pages dev web` applies them locally too. Why they exist: web/README.md.
+# HTTP headers for Cloudflare Pages; `wrangler pages dev web` applies them locally too. Why they exist: WEBSITE.md.
 # A request gets the headers of EVERY rule its path matches, in file order, and a header set twice is joined with a comma,
 # so a narrower rule first detaches the header ("! Name") and then sets its own. Limits: 100 rules, 2,000 characters a line.
 

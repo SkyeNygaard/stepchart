@@ -12,7 +12,7 @@ PACKS = {
                   2811, 2810, 9983,                                        # Notice Me Benpai
                   5631, 5209],                                             # ITL Online 2024, 2025
 }
-# Added 2026-11-13: packs built on pop music (Skye's preferred songs to play).
+# Added 2026-11-13: packs built on pop music (the songs this project's author likes to play).
 POP = {
     # official console / European arcade releases with licensed pop
     "ddr_cs": [1199, 1200, 1201, 1203, 1202, 9739, 1210, 1131, 1132, 1144, 9772, 9776, 9766, 819, 9752, 1146, 1130, 1120, 9775],

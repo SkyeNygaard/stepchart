@@ -29,11 +29,11 @@ npx wrangler@4.156.0 pages dev web --port 8824 --ip 127.0.0.1      # then open h
 sh src/deploy_web.sh        # rebuilds web/models, web/vendor, web/py and LICENSES.txt, then uploads web/
 ```
 
-Live at https://stepchart.<account>.workers.dev. Cloudflare now hosts new static sites as Workers static assets (its
-successor to Pages; `wrangler pages project create` refuses new projects without `--force`). `wrangler.jsonc` at the
-repo root names the site and points at `web/`; there is no Worker code, so every request is a free static-file request,
-and `web/_headers` works as it did on Pages. Cloudflare cannot build the site itself: the models come from checkpoints
-that exist only on this Mac, so deploys run from here. Wrangler must be signed in once (`npx wrangler@4.156.0 login`).
+Live at https://stepchart.pages.dev (Cloudflare Pages project "stepchart"). Cloudflare is moving new sites to Workers;
+creating a new Pages project now needs `wrangler pages project create ... --force` once, after which deploys work as
+always. Pages was kept because its address carries only the project name; a Workers address also carries the
+account's subdomain. Cloudflare cannot build the site itself: the models come from checkpoints that exist only on this
+Mac, so deploys run from here. Wrangler must be signed in once (`npx wrangler@4.156.0 login`).
 Limits that matter (free plan): 25 MiB per file (the build keeps every file under it), 20,000 files per version (the
 site has about 50). `LICENSES.txt` carries the licences of the beat tracker's weights and every runtime file served.
 

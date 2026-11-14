@@ -136,7 +136,11 @@ async def analyse(id, wav, rate, title, artist, music, run, progress):
         seen[name] = seen.get(name, 0) + 1
         if name == "beats":
             progress("beats", seen[name] - 1, nbeat, "finding the beat")
-        elif seen[name] % per_level == 1 or per_level == 1:
+        elif name == "bars":                                                        # one level's rhythm starts with a
+            if len(x["pos"][0]) == 1:                                               # one-bar request
+                seen["levels"] = seen.get("levels", 0) + 1
+                progress("rhythm", seen["levels"] - 1, nlev, f"rhythm, level {seen['levels']} of {nlev}")
+        elif name == "placer" and (seen[name] % per_level == 1 or per_level == 1):
             done = (seen[name] - 1) // per_level
             progress("placer", done, nlev, f"timing level {meta['levels'][done]} of {nlev}")
 

@@ -54,3 +54,12 @@ generator's worker also need Safari 16.4+. The alternative `credentialless` does
 The rest: a Content-Security-Policy that lets the page run only the site's own scripts and WebAssembly and play the
 visitor's own file (`blob:` media), `nosniff`, and caching: the page, scripts, Python files and `models/meta.json` are
 re-checked on every visit; `models/` and `vendor/` are kept for a year.
+
+## Which generator the site runs
+
+The site runs the same generator code as `src/generate.py`, with one deliberate difference: it is exported with
+`--without-bars`, so it chooses steps with the step-by-step rhythm chooser (`runs/rhythm.pkl`) even when `runs/meta.json`
+names the bar-rhythm network (`"bars"`), which the native generator then uses. Measured 2026-11-14 (Node, the site's own
+worker, 8 threads, a 2-minute song, back to back): levels shown after 14 s with the chooser, 70 s with the bar network.
+Both paths are exact in the browser (the .sm matches the native generator's byte for byte given the same settings), so
+switching is only the flag in `src/deploy_web.sh` once the bar network is fast enough here.

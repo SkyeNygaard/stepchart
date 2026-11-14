@@ -24,7 +24,7 @@ PYODIDE_PACKAGES = ["numpy", "six"]
 ORT_FILES = ["ort.wasm.min.js", "ort-wasm-simd-threaded.mjs", "ort-wasm-simd-threaded.wasm"]
 PYPI = {"simfile": "2.1.1", "msdparser": "2.0.0", "fs": "2.4.16", "appdirs": "1.4.4"}   # fs's own setuptools is not needed (webgen)
 PY_FILES = ["prep.py", "beats.py", "chart.py", "rhythm.py", "place.py", "place3.py", "packs.py", "arrows.py", "generate.py", "nets.py",
-            "preview.py", "webgen.py", "torch_stub.py", "cuts.py"]
+            "preview.py", "webgen.py", "torch_stub.py", "cuts.py", "bars.py"]
 # licence texts of what the site redistributes that come neither in a wheel nor in this Python environment
 NOTICES = {f"Pyodide {PYODIDE} (Mozilla Public License 2.0; source: https://github.com/pyodide/pyodide)": f"https://raw.githubusercontent.com/pyodide/pyodide/{PYODIDE}/LICENSE",
            f"ONNX Runtime Web {ORT}": f"https://raw.githubusercontent.com/microsoft/onnxruntime/v{ORT}/LICENSE",
@@ -95,12 +95,12 @@ def main():
         shutil.copyfile(SRC / f, py / f)
     # the copies must import on their own (a module added to the generator but not to PY_FILES would fail here, not in a
     # browser); -B: no __pycache__ left in web/py, which would be published
-    subprocess.run([sys.executable, "-I", "-B", "-W", "ignore", "-c", f"import sys; sys.path[:0] = [{str(py)!r}]; import torch_stub, webgen"], check=True)
+    subprocess.run([sys.executable, "-I", "-B", "-W", "ignore", "-c", f"import sys; sys.path[:0] = [{str(py)!r}]; import torch_stub, webgen, bars"], check=True)
     rel = lambda p: p.relative_to(WEB).as_posix()
     models = json.loads((WEB / "models" / "meta.json").read_text())
     # bytes the worker fetches (what its loading bar counts): the models, Pyodide's files and wheels, ONNX Runtime's wasm,
     # the Python files. Scripts it loads with importScripts / import() are not fetches and are left out.
-    fetched = ([WEB / "models" / "meta.json", WEB / models["rhythm"]] + [WEB / "models" / p for f in models["files"].values() for p in f["parts"]]
+    fetched = ([WEB / "models" / "meta.json", WEB / models["rhythm"]] + [WEB / u for u in models.get("data", {}).values()] + [WEB / "models" / p for f in models["files"].values() for p in f["parts"]]
                + [pyo / f for f in ("pyodide.asm.wasm", "python_stdlib.zip", "pyodide-lock.json")] + wheels + [ort / "ort-wasm-simd-threaded.wasm"]
                + [py / f for f in PY_FILES])
     manifest = dict(python=PY_FILES, pyodide=rel(pyo) + "/", ort=rel(ort) + "/", packages=PYODIDE_PACKAGES,

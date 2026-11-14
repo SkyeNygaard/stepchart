@@ -68,6 +68,9 @@ async function loadPython(files, meta) {
   await Promise.all([
     ...files.python.map(async (f) => py.FS.writeFile(`/home/pyodide/${f}`, await (await fresh(`py/${f}`)).text())),
     (async () => py.FS.writeFile(`/home/pyodide/${meta.rhythm}`, new Uint8Array(await (await get(meta.rhythm)).arrayBuffer())))(),
+    ...Object.entries(meta.data || {}).map(async ([at, url]) => {   // other files generate.py opens, at the path it opens them
+      py.FS.mkdirTree(`/home/pyodide/${at.replace(/\/[^/]*$/, '')}`);
+      py.FS.writeFile(`/home/pyodide/${at}`, new Uint8Array(await (await get(url)).arrayBuffer())); }),
   ]);
   py.FS.writeFile("/home/pyodide/models/meta.json", JSON.stringify(meta));
   py.runPython("import os, sys; os.chdir('/home/pyodide'); sys.path.insert(0, '/home/pyodide'); import torch_stub");

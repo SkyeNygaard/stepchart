@@ -3,14 +3,20 @@ networks give the same answers as PyTorch. Exits with an error if any check fail
 
   python src/export_onnx.py [--out web/models] [--half]      then  python src/vendor_web.py  (runtime + Python files)
 
-  <out>/beats placer_front placer_back arrows dur   the networks (the timing network in two halves); inputs and outputs
+  <out>/beats placer_front placer_back arrows dur [bars]   the networks (bars: the bar-rhythm network, when runs/meta.json names one) (the timing network in two halves); inputs and outputs
                       as listed in src/nets.py. Each is stored as <name>.<first 12 hex of its sha256>.onnx, so a browser
                       may cache it forever, and split into parts .onnx.0, .onnx.1, ... when larger than 24 MiB
                       (Cloudflare Pages refuses files over 25 MiB)
   <out>/rhythm.<hash>.npz   the rhythm chooser's trees as plain arrays (rhythm.load reads it without scikit-learn)
+  <out>/stock.<hash>.npz    the bar-rhythm network's rhythm stock (runs/<bars>/stock.npz), listed under meta "data": the
+                      worker puts it where generate.bar_rhythms looks for it
   <out>/meta.json     runs/meta.json with "rhythm" pointing at the .npz, "files": network -> {bytes, sha256, parts}, the
                       arrow model's switches, and which checkpoint files the networks came from
 Earlier exports' network and tree files in <out> are deleted.
+--without-bars: leave the bar-rhythm network out even when runs/meta.json names one: the site then chooses steps with the
+        step-by-step rhythm chooser. In a browser the bar network made the analysis about 5 times slower (2-minute song,
+        8 threads: 14 s -> 70 s before the levels show), so the public site uses this (src/deploy_web.sh); its charts
+        then differ from the native generator's.
 --half: store the beat tracker's weights (83 MB) as 16-bit numbers: half the download, arithmetic still 32-bit. Not exact:
         on 12 songs, 11 kept every beat and bar start, one (270 s) gained one beat and moved one bar start.
 Runs on the CPU only.
@@ -18,7 +24,7 @@ Runs on the CPU only.
 import argparse, datetime, hashlib, json, pathlib, pickle, sys, warnings
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import numpy as np, torch, torch.nn.functional as F
-import beats, rhythm, place3, arrows
+import beats, rhythm, place3, arrows, generate
 from nets import drive, torch_runner, ort_runner, PLACER_IN, ARROWS_IN
 from prep import decode, logmel, read_charts
 from place import beat_features, peaks, STYLES, FPS, NBEAT, MEL_MEAN, MEL_STD
@@ -70,6 +76,16 @@ def publish(out, path):
     for part, c in zip(parts, chunks):
         (out / part).write_bytes(c)
     return {"bytes": len(data), "sha256": sha, "parts": parts}
+
+
+def bars_out(m, feat, prev, ref, refsim, pos, phase, slot, meter, pack, fam, code):
+    """bars.build's forward with the encoder written out (Encoder) and the scores of the newest bar only - the only ones the
+    generator reads, and the 4096-wide output layer is the costliest part to run for every bar. Copied from src/bars.py;
+    the parity check compares it with the real model."""
+    x = m.feat(feat) + m.prev(prev) + m.ref(ref) + m.refsim(refsim) + m.pos(pos) + m.phase(phase)
+    x = x + (m.slot(slot) + m.meter(meter) + m.pack(pack) + m.fam(fam) + m.code(code)).unsqueeze(1)
+    L = x.shape[1]; mask = torch.triu(torch.full((L, L), float("-inf")), 1)
+    return m.out(m.norm(Encoder(m.tf)(x, mask)[:, -1]))
 
 
 def arrows_out(m, *x):
@@ -130,9 +146,9 @@ def source(path):
             "sha256": hashlib.sha256(p.read_bytes()).hexdigest()}
 
 
-def sm_chart(slot, meta, mel):
-    """The chart of SONG_SM named for this difficulty, as generate.make hands it to the arrow writer (its arrows are not used)."""
-    c = next(c for c in read_charts(SONG_SM)[1] if c["slot"] == slot); level = c["meter"]
+def sm_chart(c, meta, mel):
+    """A chart of SONG_SM as generate.make hands it to the arrow writer (its arrows are not used)."""
+    slot, level = min(c["slot"], 4), c["meter"]
     rows = [r for r in c["rows"] if "1" in r[2] or "2" in r[2]]
     t, b = np.array([r[0] for r in rows]), np.array([r[1] for r in rows])
     js, hs = meta["arrow_style"][str(slot)]
@@ -151,6 +167,9 @@ def main(a):
     from beat_this.inference import load_model as load_beats
     bt = load_beats("final0", "cpu")
     placer, arrow = place3.load_model(meta["placer"], cpu)[0], arrows.load_model(meta["arrows"], cpu)
+    if a.without_bars:
+        meta = {k: v for k, v in meta.items() if k != "bars"}
+    bar_net = generate.bars_model(meta, cpu)                     # None unless the settings name a bar-rhythm network
     pack = place3.PACK_INDEX.get(meta["pack"], 0)
 
     def timing(wav22, mel, run):                                 # beat tracker, then the timing model for Medium level 9
@@ -159,14 +178,17 @@ def main(a):
 
     # 1. reference answers from PyTorch on a real song, every network request recorded. The first 10 seconds on their own
     #    give the networks other sizes than the whole song does (one short beat-tracker chunk, one timing window).
-    log = []; run = recorded(torch_runner(cpu, placer=placer, arrow=arrow), log)
+    log = []; run = recorded(torch_runner(cpu, placer=placer, arrow=arrow, bars=bar_net), log)
     wav22, mel = decode(SONG, 22050), logmel(decode(SONG))
     songs = {"whole song": (wav22, mel), "first 10 s": (wav22[:220500], mel[:1000])}
     ref = {k: timing(*v, run) for k, v in songs.items()}
     ref_track, ref_prob = ref["whole song"]
-    charts = [sm_chart(3, meta, mel), sm_chart(2, meta, mel)]       # Hard and Medium side by side: the batch shrinks when one ends
+    charts = [sm_chart(c, meta, mel) for c in sorted(read_charts(SONG_SM)[1], key=lambda c: -c["n_steps"])[:2]]   # the two busiest side
+                                                                     # by side: the batch shrinks when one ends
     kw = dict(jump_bias=meta.get("jump_bias", 0.0), jack_bias=meta.get("jack_bias", 0.0))
     ref_arrows = drive(arrows.arrow_steps(charts, **kw), run)
+    if bar_net is not None:                                      # the whole analysis, which is where the bar network runs
+        ref_song = drive(generate.timing_steps(mel, wav22, "T", "A", "t.ogg", meta), run)
 
     # 2. export, traced on the largest request each network actually received
     ex = lambda name: max((x for n, x, _ in log if n == name), key=lambda x: sum(v.size for v in x.values()))
@@ -184,6 +206,10 @@ def main(a):
            out / "arrows.onnx")
     arrow.tf = tf
     export(Wrap(arrow, lambda m, h, tok: m.dur_logits(h, tok)), ex("dur"), ["h", "tok"], ["logits"], {"h": b, "tok": b, "logits": b}, out / "dur.onnx")
+    if bar_net is not None:
+        import bars
+        export(Wrap(bar_net, bars_out), ex("bars"), bars.BARS_IN, ["scores"], {**{k: bl if k in bars.BARS_IN[:6] else b for k in bars.BARS_IN}, "scores": b},
+               out / "bars.onnx")
     if a.half:
         half(out / "beats.onnx")
 
@@ -191,16 +217,22 @@ def main(a):
     d = pickle.load(open(meta["rhythm"], "rb"))
     np.savez_compressed(out / "rhythm.npz", **rhythm.tree_arrays(d["model"]), bias=np.array([d["bias"][k] for k in range(len(d["bias"]))]))
     trees = publish(out, out / "rhythm.npz")["parts"][0]
-    files = {n: publish(out, out / f"{n}.onnx") for n in ("beats", "placer_front", "placer_back", "arrows", "dur")}
+    nets = ("beats", "placer_front", "placer_back", "arrows", "dur") + (("bars",) if bar_net is not None else ())
+    files = {n: publish(out, out / f"{n}.onnx") for n in nets}
+    data = {}                                                    # other files, by the path generate.py opens them at
+    if bar_net is not None:
+        stock = f"runs/{meta['bars']}/stock.npz"; (out / "stock.npz").write_bytes(pathlib.Path(stock).read_bytes())
+        data[stock] = "models/" + publish(out, out / "stock.npz")["parts"][0]
     hub = pathlib.Path(torch.hub.get_dir()) / "checkpoints" / "beat_this-final0.ckpt"
-    json.dump(dict(meta, rhythm=f"models/{trees}", files=files, arrows_flags={"use_audio": arrow.use_audio, "n_packs": arrow.n_packs, "use_ref": arrow.use_ref},
+    json.dump(dict(meta, rhythm=f"models/{trees}", files=files, data=data, arrows_flags={"use_audio": arrow.use_audio, "n_packs": arrow.n_packs, "use_ref": arrow.use_ref},
                    sources={"beats": source(hub), "placer": source(f"runs/{meta['placer']}/best.pt"), "arrows": source(f"runs/{meta['arrows']}/best.pt"),
-                            "rhythm": source(meta["rhythm"])}, beats_half=a.half), open(out / "meta.json", "w"), indent=1)
+                            "rhythm": source(meta["rhythm"]), **({"bars": source(f"runs/{meta['bars']}/best.pt")} if bar_net is not None else {})},
+                   beats_half=a.half), open(out / "meta.json", "w"), indent=1)
 
     # 4. parity: the recorded requests answered again by ONNX Runtime, then every stage run again with ONNX Runtime alone
     ort = ort_runner(out)
     rows = []
-    for name in ("beats", "placer", "arrows", "dur"):
+    for name in ("beats", "placer", "arrows", "dur") + (("bars",) if bar_net is not None else ()):
         diff = max(float(np.abs(np.asarray(o) - r).max()) for n, x, got in log if n == name for o, r in zip(ort(name, x), got))
         tol = 0.05 if a.half and name == "beats" else 1e-5 if name == "placer" else 1e-3   # logits; with 16-bit weights only the beat times must agree
         rows.append((f"{name}: largest output difference, {sum(n == name for n, *_ in log)} real requests", f"{diff:.2e}", diff < tol))
@@ -211,6 +243,11 @@ def main(a):
         rows.append((f"placer, {k}: step probability, Medium level 9", f"{diff:.2e}; peaks identical: {np.array_equal(peaks(p1, 0.02)[0], peaks(p0, 0.02)[0])}",
                      diff < (1e-3 if a.half else 1e-4)))                 # it also reads the beat tracker's activations
     got = drive(arrows.arrow_steps(charts, **kw), ort)
+    if bar_net is not None:                                      # the analysis with every network from ONNX Runtime: same levels, same steps
+        song = drive(generate.timing_steps(mel, wav22, "T", "A", "t.ogg", meta), ort)
+        same = [c["level"] for c in song["todo"]] == [c["level"] for c in ref_song["todo"]] and all(
+            np.array_equal(c["beat"], r["beat"]) for c, r in zip(song["todo"], ref_song["todo"]))
+        rows.append((f"bars: whole analysis, levels and step positions identical", f"levels {[c['level'] for c in song['todo']]}", same))
     for c, r, g in zip(charts, ref_arrows, got):
         bad = sum(x != y for x, y in zip(r, g)) + abs(len(r) - len(g))
         rows.append((f"arrows+dur: chart written, level {c['level']}, seed 0", f"{bad} of {len(r)} steps differ", bad == 0))
@@ -242,5 +279,6 @@ def main(a):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default="web/models")
+    ap.add_argument("--without-bars", action="store_true", help="leave out the bar-rhythm network: the site uses the rhythm chooser (5x faster in a browser)")
     ap.add_argument("--half", action="store_true", help="beat tracker weights in 16 bits: half the download, not exactly the same beats (see above)")
     main(ap.parse_args())

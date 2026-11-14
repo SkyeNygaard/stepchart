@@ -729,6 +729,12 @@ python3 src/fetch.py              # download the packs, keep charts + audio
 
 One GPU job at a time on this machine. `data/`, `runs/`, `songs/`, `Music/` and `.venv/` are not in git.
 
+Backup of what git leaves out: every trained model (`runs/`) and the small or costly parts of `data/` (index, splits,
+quality weights, pack list, picks, beat-tracker output, parsed charts) are in the private Hugging Face dataset
+`skyenyg/stepchart-backup`; `sh src/backup.sh` refreshes it (only changes upload), and
+`.venv/bin/hf download skyenyg/stepchart-backup --repo-type dataset --local-dir .` restores them into a clone. The packs
+themselves (`data/raw`) are fetched again with `src/fetch.py`; the spectrograms are rebuilt from them.
+
 ## Credits
 
 - Charts and audio: the step authors and artists of the packs listed in `src/packs.py`, via StepMania Online. Used

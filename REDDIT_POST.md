@@ -37,7 +37,7 @@ That last row is the catch. I found 97 cases where two people charted the same s
 - **"Only step where something audibly starts."** Asking for a level 13 on a slow hip-hop track used to fill it with steps on silence: 88% of steps sat on a sound at level 1, only 49% at level 13+. Human charts keep 91–99% however sparse the song. Now a sparse song simply tops out at level 7–11.
 - **Stop forcing everything onto straight 16ths.** On swung songs that dragged steps up to 40 ms off the sound. Steps are now written at whatever note value is closest to where they're played.
 - **Memory for rhythm.** Handed the human charter's real history, a simple predictor made over a quarter fewer mistakes guessing their next step. First attempt at using that was a failure: running on its *own* history it scored worse than no memory at all (0.763 vs 0.780), because its small mistakes fed back into its memory. Retraining it on charts it had written itself fixed that. In the full pipeline (audio in, chart file out) the score went from 0.74 to 0.77, and Basic charts went from 13% 8th notes to 6% (human: 5%).
-- **Memory for arrows.** On Expert/Challenge charts the old arrow model brought a pattern back for a repeated bar only 6% of the time; human charts do it 17% of the time (more often mirrored than copied). The model could only look back about 20 seconds. Showing it "what you did last time it sounded like this" got it to 16%.
+- **Memory for arrows.** On Expert/Challenge charts the old arrow model brought a pattern back for a repeated bar only 6% of the time; human charts do it 17% of the time (more often mirrored than copied). The model could only look back about 20 seconds. Showing it "what you did last time it sounded like this" got it to 16%. In full generated charts that still fell short, until I added a rule that decides per bar instead of per step: a bar that repeats a recent rhythm is sometimes written as its mirror image. Mirrored repeats went from 9% to 16% of such bars (human: 21%).
 
 ## Dead ends
 
@@ -47,7 +47,11 @@ That last row is the catch. I found 97 cases where two people charted the same s
 - **Training more on "better" charts** (official charts shown three times as often): +0.003. Noise.
 - **Song shape.** I expected to need something for build-ups and climaxes. But two human charts of the same song only agree on where the busy sections are at 0.38–0.48 (1 = same shape), and the model agrees with a human at 0.35–0.45. Nothing to fix.
 - **Smaller ones:** a longer listening window, averaging two models, letting similar bars vote on each other: all nothing. A "more jumps" nudge produced charts that were 40% jumps.
-- **Bugs worth confessing:** freezes that never ended, and a duplicate check that thought every song with a Japanese title was the same song.
+- **Bugs worth confessing:** freezes that never ended; a duplicate check that thought every song with a Japanese title was the same song; and my own chart critic miscounted bar lines in generated charts, which for a day made it look like the model repeated rhythms half as often as humans. I built three fixes for a problem that wasn't there. (Measured properly: 29 repeated-rhythm bars per chart for both.)
+
+## Bonus: how DDR cuts of pop songs are made
+
+I found 67 songs that exist both as a DDR-length cut and as the full track, and matched the audio to recover each edit. Human editors almost always do the same thing: 78% start within the first 15 seconds of the song, 70% run to the last 10 seconds, and the middle gets skipped. Typical cut: the first minute, then jump to the ending ("TiK ToK": 0:00–1:38 + 3:02–3:19). A model trained on those edits could not beat that simple recipe (67% vs 66% overlap with the human cut), so the tool just uses the recipe, splicing on a bar line where the music matches.
 
 ## Critic results (official charts, model writing arrows for the same step positions)
 
@@ -63,8 +67,9 @@ Nobody told it about foot alternation. It picked that up from the charts.
 
 ## Where it's still worse than a human
 
-- **Rhythm doesn't repeat enough.** Human charts reuse an earlier bar's exact rhythm in 24–29 bars per chart; mine in about 12. Humans copy-paste; the model re-decides every bar. Because of that, arrow patterns also return less in full generated charts (7–10% vs 19%).
-- Expert charts have too few 16th runs (7% of steps vs 13%), jumps are a bit rare, and too many of the jumps it does write are jammed into fast runs (25% of jumps vs 15%).
+- **Expert charts don't breathe.** The longest unbroken run of 8ths-or-faster averages 116 steps in mine against 62 in human charts, with fewer rests (2.0 per 100 beats vs 3.2). Humans use 16ths as short bursts; mine come in long runs. A third of its jumps are jammed into fast runs (humans: 15%). Two attempts to fix this failed.
+- **Neighbouring bars are too alike.** I trained a "judge" to tell my charts from human ones using every measure above. It gets it right 88% of the time (50% would be a coin flip), and it leans mostly on one thing: how much the number of steps changes from one bar to the next (1.12 in human charts, 0.88 in mine). Humans switch often between a few clearly different bar rhythms; mine writes stretches of near-identical bars. I tried five ways of adding variety by rule or by chance. All five made the judge's job easier.
+- **Every chart is "average".** Human charts vary twice as much in how jump-heavy or freeze-heavy they are, and the song itself explains under 10% of that. It's the charter's style, which the model averages away.
 - About 1 song in 8 gets half/double BPM or a flawed grid. No mines, stops, BPM gimmicks or doubles.
 - Matching a human chart is not the same as being fun. These are barely play-tested, and not on a pad.
 

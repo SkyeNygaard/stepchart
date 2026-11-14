@@ -12,7 +12,7 @@ SR, HOP, NMEL = 32000, 320, 80
 ROOT = pathlib.Path("data")
 AUDIO_EXT = {".ogg", ".mp3", ".wav", ".oga", ".m4a", ".flac", ".opus"}
 SLOTS = {"beginner": 0, "easy": 1, "medium": 2, "hard": 3, "challenge": 4, "edit": 5}
-_mel = None
+
 
 
 def decode(path, sr=SR):
@@ -22,14 +22,33 @@ def decode(path, sr=SR):
     return np.frombuffer(raw, dtype=np.float32)
 
 
+def mel_bank(sr, n_fft, n_mels, f_min, f_max, slaney=False):
+    """Triangular mel filters [n_fft//2+1, n_mels], as torchaudio.functional.melscale_fbanks (norm=None, htk or slaney scale)."""
+    if slaney:
+        to_mel = lambda f: np.where(f >= 1000, 15 + np.log(np.maximum(f, 1e-9) / 1000) / (np.log(6.4) / 27), 3 * f / 200)
+        to_hz = lambda m: np.where(m >= 15, 1000 * np.exp(np.log(6.4) / 27 * (m - 15)), 200 * m / 3)
+    else:
+        to_mel, to_hz = lambda f: 2595 * np.log10(1 + f / 700), lambda m: 700 * (10 ** (m / 2595) - 1)
+    f = to_hz(np.linspace(to_mel(np.float64(f_min)), to_mel(np.float64(f_max)), n_mels + 2))
+    slope = f[None, :] - np.linspace(0, sr // 2, n_fft // 2 + 1)[:, None]
+    return np.maximum(0, np.minimum(-slope[:, :-2] / np.diff(f)[:-1], slope[:, 2:] / np.diff(f)[1:]))
+
+
+def mel_magnitude(wav, sr, n_fft, hop, n_mels, f_min, f_max, slaney=False, scale=1.0):
+    """Mel-filtered STFT magnitude [frames, n_mels], as torchaudio.transforms.MelSpectrogram(power=1): periodic Hann
+    window, centred frames with reflect padding. Plain numpy, so it also runs in the browser (Pyodide)."""
+    bank = mel_bank(sr, n_fft, n_mels, f_min, f_max, slaney).astype(np.float32)
+    x = np.pad(np.asarray(wav, np.float32), n_fft // 2, mode="reflect")
+    win = (0.5 - 0.5 * np.cos(2 * np.pi * np.arange(n_fft) / n_fft)).astype(np.float32) * scale
+    frames = np.lib.stride_tricks.as_strided(x, (1 + (len(x) - n_fft) // hop, n_fft), (hop * 4, 4), writeable=False)   # every hop-th
+    # window, made directly: a view of every window first is too big to describe in the browser's 32-bit memory
+    return np.concatenate([np.abs(np.fft.rfft(frames[a:a + 2048] * win)).astype(np.float32) @ bank    # a block at a time:
+                           for a in range(0, len(frames), 2048)])                                        # bounded memory
+
+
 def logmel(wav):
-    global _mel
-    import torch, torchaudio
-    if _mel is None:
-        torch.set_num_threads(1)
-        _mel = torchaudio.transforms.MelSpectrogram(SR, n_fft=1024, hop_length=HOP, n_mels=NMEL, f_min=30, f_max=16000, power=1)
-    with torch.no_grad():
-        return torch.log(_mel(torch.from_numpy(wav.copy())) + 1e-4).T.numpy().astype(np.float16)   # [frames, 80]
+    """mono float32 at 32 kHz -> log-mel spectrogram [frames, 80] float16, 100 frames per second."""
+    return np.log(mel_magnitude(wav, SR, 1024, HOP, NMEL, 30, 16000) + 1e-4).astype(np.float16)
 
 
 def read_charts(path):

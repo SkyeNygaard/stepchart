@@ -52,7 +52,7 @@ if __name__ == "__main__":
         want = sorted({lv(c) for c in s["charts"] if c["slot"] < 5 and 1 <= lv(c) <= 19}) if by_level else None
         if by_level and not want:
             continue
-        info = make(s["audio"], title=s["id"], out=out, style=s["style"], meta=meta, models=models, dev=dev, levels=want, honest=False)
+        info = make(s["audio"], title=s["id"], out=out, style=s["style"], meta=meta, models=models, dev=dev, levels=want, honest=False, crop=0)
         grids.append({"id": s["id"], "steady": info["steady"], "bpm": info["bpm"]})
         written = chart_json(next(pathlib.Path(info["folder"]).glob("*.sm"))); made = written["charts"]
         mel = np.load(f"data/feat/{s['id']}.npy", mmap_mode="r")
@@ -82,7 +82,8 @@ if __name__ == "__main__":
         if i % 20 == 0:
             print(i, "songs done", flush=True)
     json.dump({"charts": rows, "grids": grids}, open(f"runs/endtoend_{split}.json", "w"))
-    shutil.rmtree(out, ignore_errors=True)
+    if not meta.get("keep"):
+        shutil.rmtree(out, ignore_errors=True)
     print(f"\n{len(songs)} {split} songs, {len(rows)} charts generated from audio alone and read back from the .sm files")
     print(f"{'difficulty':10s} {'charts':>6s} {'F1@20ms':>8s} {'F1@50ms':>8s} | precision, recall | step count ratio, first step (s), quarter/8th/16th share, jumps, holds  (human -> generated)")
     for k in range(5):
@@ -106,7 +107,7 @@ if __name__ == "__main__":
         print(f"  {name} ({len(r)} charts)")
         for key in r[0]["human"] if r else ():
             if "bars per chart" not in key and "in between" not in key:
-                print(f"    {key:58s} {np.nanmean([x['human'].get(key, np.nan) for x in r]):6.1f} -> {np.nanmean([x['gen'].get(key, np.nan) for x in r]):6.1f}")
+                print(f"    {key:62s} {np.nanmean([x['human'].get(key, np.nan) for x in r]):6.1f} -> {np.nanmean([x['gen'].get(key, np.nan) for x in r]):6.1f}")
     print(f"{'ALL':10s} {len(rows):6d} {np.mean([x['f20'] for x in rows]):8.3f} {np.mean([x['f50'] for x in rows]):8.3f}")
     steady = [x for x in rows if x["gaps"]]
     other = [x for x in rows if not x["gaps"]]

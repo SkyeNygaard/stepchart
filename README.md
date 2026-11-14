@@ -66,7 +66,11 @@ Four stages, each measured on songs it never saw; the whole chain is measured in
    sounded like this** (the matching step in the most alike-sounding earlier bar with the same rhythm, at least two
    bars back). About 5 million parameters. Hard rules while writing: never step on a panel that is still being held,
    never require more than two feet, no more steps inside a hold than official charts have. Two small dials set on
-   validation charts: a penalty on hitting the same panel twice in quick succession, a nudge towards jumps.
+   validation charts: a penalty on hitting the same panel twice in quick succession, a nudge towards jumps. And one
+   decision taken per bar instead of per step (`arrows.echo_plan`): a bar that repeats a recent bar's rhythm is, with
+   a 5% chance, written as that bar's left-right mirror image; a bar where the music returns gets the earlier bar's
+   arrows back with a 7% chance (mirrored with 5%). Human charts do this; a model choosing step by step does it
+   half as often.
 
 `src/generate.py` chains them and writes the `.sm` file (`src/chart.py`), Ogg audio made from the exact decode that was
 analysed, and the preview page (`src/preview.py`).
@@ -390,7 +394,7 @@ generator stands:
 | easier charts use only simple note values and leave space | enforced by difficulty; mix matches human charts (Results 4) |
 | feet alternate; no forced same-foot-twice; crossed legs only on purpose, never left twisted backwards | learned from data, matches official charts (below) |
 | few steps during a hold; jumps not in the middle of fast runs | hold rule enforced; jumps in runs match on human rhythms, too many in whole charts |
-| repeated sounds get repeated movements; repeated sections get the same steps, sometimes mirrored | arrows: learned by a4 (below). Rhythm: **half as often as human charts in whole charts** |
+| repeated sounds get repeated movements; repeated sections get the same steps, sometimes mirrored | rhythm: matches human charts. Arrows: a4 matches on human rhythms, **half as often in whole charts** (below) |
 | follow one instrument per section; add layers for harder charts | already learned by the timing model (below) |
 | build with the song: opening not the hardest part, climax hardest, ease off at the end | at the level two human charters agree with each other (below) |
 | stronger sounds get stronger movements (jumps on loud hits) | weak even in official charts (Results 6c); not modelled |
@@ -425,13 +429,20 @@ only in about a fifth of such bars, and more often mirrored than copied. a3 coul
 it only sees its last 96 steps, about 20 seconds there. a4 matches the human rate and the human preference for
 mirroring.
 
-**In whole generated charts** (Results 4's 62 songs, human → generated) the picture is less good, because there the
-rhythm is ours too: bars that reuse the exact rhythm of a bar 1, 2, 4 or 8 bars earlier — 23.9 → 11.6 per chart at
-Beginner-Medium, 29.2 → 12.5 at Hard-Challenge (6.3 and 5.7 before the rhythm chooser). Human charters copy a bar's
-rhythm; the chooser decides each bar afresh and one changed step breaks the match. With fewer rhythm repeats there
-are fewer chances for arrows to come back: 11% of alike-sounding bars at Beginner-Medium (human 29%), 7-10% at
-Hard-Challenge over three runs (human 19%; 3% with a3). Foot flow in whole charts: quick same-panel repeats 0.7 /
-3.6 per 100 steps (human 0.9 / 3.0), crossed legs 0.9 / 6.8 (1.0 / 5.0), forced same-foot-twice 0.0 / 0.7 (0.0 / 0.7).
+**In whole generated charts** (Results 4's 62 songs, human → generated; here the rhythm is ours too). Bars that reuse
+the exact rhythm of a bar 1, 2, 4 or 8 bars earlier: 23.9 → 21.5 per chart at Beginner-Medium, 29.2 → 28.6 at
+Hard-Challenge. A chart's four favourite bar rhythms fill 81% → 82% of its bars (47% → 56% at Hard-Challenge). So
+rhythm repeats as it does in human charts. Arrows come back for an alike-sounding bar less often than in human
+charts: 13% against 29% at Beginner-Medium, 10% against 19% at Hard-Challenge (3% with a3). Why whole charts fall
+short of what a4 does on human rhythms is not yet known. Foot flow in whole charts: quick same-panel repeats 0.8 /
+4.2 per 100 steps (human 0.9 / 3.0), crossed legs 1.1 / 6.7 (1.0 / 5.0), forced same-foot-twice 0.1 / 0.7 (0.0 / 0.7).
+
+> **A measuring error that stood for most of a day.** Until the evening of 2026-11-13 this section said whole
+> generated charts reuse a bar's rhythm half as often as human charts (12 against 24-29). That was the critic, not the
+> charts: beat positions read back from a written file are off by a hair, and a step exactly on a bar line was
+> sometimes counted in the bar before. Human charts never went through a file, so only our side was undercounted. It
+> was caught because a second measure of the same thing (favourite bar rhythms) disagreed. Three fixes were built
+> against the false gap (below, "What did not work"); `flow.from_notes` now snaps positions and has a check for it.
 
 **One instrument per section.** In each 10-second stretch of 891 validation charts, which separated instrument do
 most steps land on? Human: drums 83%, bass 7%, other 6%, vocals 4% at Beginner-Medium (61 / 14 / 14 / 11% at
@@ -447,6 +458,157 @@ match. One real difference: ours are flatter (spread of the 12 parts 0.16 agains
 **Low left, high right?** On 844 test charts, when the pitch band of the new sound at a step moves clearly up or
 down from the previous step, the arrow moves the matching way 50.3% of the time in official charts and 50.0% in
 fan-made ones (average wobble ±0.7%). Not a thing in pad charts, at least by this crude measure of pitch.
+
+
+### 9. Which part of a full song is charted (2026-11-13)
+
+Every song the models learned from is a cut (official arcade DDR: median 1:47; fan-made pop packs: 1:59, 3% over
+3:00), so the generator charted a 5-minute song in full. To learn how cuts are made, `src/cuts.py`:
+
+1. **finds pairs**: a charted song and a clearly longer recording with the same title — another pack's copy, or one of
+   three packs of long versions of DDR songs (ids 4874, 2470, 10579, downloaded for this only; not training data).
+   104 candidates;
+2. **matches the audio**: every 5-second piece of the cut is slid along the long version (20 descriptions a second of
+   40 pitch bands); the sequence of best positions is chosen as a whole, so repeated music does not confuse it. Where
+   the position jumps, the editor spliced. 37 candidates turned out to be other recordings (covers, remixes); **67 are
+   real cuts**, 50 of them with a clean edit list of four pieces or fewer.
+
+What the 50 human cuts do (median full song 3:31, median cut 1:47):
+
+| | |
+|---|---|
+| start within the song's first 5 s / 15 s / 30 s | 56% / 78% / 92% |
+| run to the song's last 10 s | 70% |
+| one piece / two / three / four | 12% / 44% / 30% / 14% |
+| pieces in the song's own order | 98% |
+| typical two-piece cut | first piece 62 s, then 80 s of the middle skipped, then the ending |
+| share of each tenth of the song that is kept | 65, 85, 78, 60, 45, 33, 26, 37, 47, 52% |
+
+Examples: "TiK ToK" 0:00-1:38 + 3:02-3:19; "ONLY GIRL" 0:09-1:27 + 3:15-3:54; "Dynamite Rave" (long version)
+0:13-0:51 + 1:30-2:09 + 2:34-2:50; "Koko Soko" 0:00-0:54 + 1:49-2:21.
+
+**Can a model predict what editors keep?** Share of the human cut's material that a recipe of the same length also
+keeps:
+
+| recipe | mean |
+|---|---|
+| the last part of the song only | 38% |
+| the middle only | 46% |
+| the first part only | 64% |
+| opening 80% + ending 20% | 66% (65-67% when the split is chosen on half the songs and tested on the other half) |
+| the same on bar lines, joined where the music matches | 66% |
+| **a predictor of "did the editor keep this bar"** (position, loudness, how often the bar's music returns, section starts), fitted without the song being tested | **67%** |
+| *a second human cut of the same recording (5 pairs, probably not independent)* | *92%* |
+
+With 50 examples the model learns nothing beyond the recipe, so **the cropper is the recipe** (`cuts.crop`, on by
+default for songs more than 30 s longer than 1:47; `--crop 0` charts the whole song): the opening, then the ending,
+both in whole bars; the join goes where the bar before the cut sounds most like the bar before the music resumes, the
+second piece is slid by up to 50 ms until the two sides line up, and a 20 ms cross-fade hides the seam. On three
+full-length songs the cut came out at a steady tempo with the chart exactly in sync, and charting takes 11-13 s
+instead of two minutes. Nobody has yet listened to the joins.
+
+
+### 10. Do real charts differ from ours in ways a player would notice? (audit, 2026-11-13)
+
+Same 62 held-out songs as Results 4; each generated chart against the human chart of the same level
+(`src/flow.py: texture`, printed by `src/endtoend.py`). Human → ours.
+
+**What already matches**
+
+| | Beginner-Medium | Hard-Challenge |
+|---|---|---|
+| steps on quarter / 8th / 16th notes | 87/11/1.5% → 88/10/1.3% | 51/34/13% → 51/36/9% |
+| steps on triplet or swung positions | 0.3% → 1.0% | 2.7% → 3.7% |
+| bars that reuse an earlier bar's rhythm, per chart | 23.9 → 21.5 | 29.2 → 28.6 |
+| bars filled by the chart's four favourite bar rhythms | 81% → 82% | 47% → 56% |
+| busiest bar against the average bar | 1.7 → 1.6 | 1.7 → 1.6 |
+| jumps that land on the first beat of a bar | 53% → 48% | 24% → 24% |
+| last step is a jump or a freeze | 72% → 79% | 78% → 74% |
+| freezes, share of steps | 5.3% → 5.4% | 4.9% → 4.0% |
+| rests of two beats or more, per 100 beats | 19.5 → 19.5 | (differs, below) |
+| where the busy parts of the song are | at the level two human charters agree (Results 8) | |
+
+**What differs**
+
+| | Beginner-Medium | Hard-Challenge |
+|---|---|---|
+| longest unbroken run of 8th notes or faster, steps | 6.9 → 11.3 | 62 → 116 |
+| rests of two beats or more, per 100 beats | – | 3.2 → 2.0 |
+| 16th notes: share of steps / share of steps inside runs of 5+ | – | 13% / 9% → 9% / 11% |
+| jumps squeezed between fast neighbours, share of jumps | 0.7% → 0.5% | 15% → 33% |
+| arrows come back for an alike-sounding bar | 29% → 13% | 19% → 10% |
+| chart-to-chart spread in the share of jumps / freezes (points) | 6.1 / 5.1 → 3.3 / 2.8 | 4.9 / 5.0 → 3.8 / 2.0 |
+
+In words: at the hard levels human charters give the player breathers, use 16th notes as short bursts, and keep jumps
+out of fast runs; ours writes long even streams. And human charts differ from one another more: the arrow model is
+told the average share of jumps and freezes for the difficulty, and the song itself predicts only 7-10% of how
+jump- or freeze-heavy its human chart is (1,200 official songs, boosted trees, songs not seen in fitting) - the rest
+is the charter's style.
+
+Two fixes for the runs and rests were tried and removed ("What did not work"). None of these differences has been
+tied to how much fun a chart is: no chart has been rated yet (`songs/ratings.jsonl` is empty).
+
+
+### 11. A judge for "does this look human", and a round of structure experiments (2026-11-14)
+
+**The judge** (`python src/flow.py judge runs/endtoend_<split>.json`). Boosted trees are trained to tell our whole
+charts from the human charts of the same songs and levels, from every measure in the critic, and scored on songs they
+were not fitted on. 0.5 = cannot tell them apart, 1.0 = always can. It is the nearest thing here to one number for
+chart quality until charts are rated by a player; it wobbles by about 0.015 depending on how the songs are split.
+On the validation songs (243 charts) it scores **0.886**: with only the 16 rhythm measures 0.854, with only the 18
+arrow and foot measures 0.759. Rhythm is what gives our charts away.
+
+Scrambling one measure at a time shows what it leans on: *how much the number of steps changes from one bar to the
+next* costs it 0.179; the share of freezes 0.062; the number of different bar rhythms 0.056; nothing else more than
+0.03. Human → ours on those songs:
+
+| | human | ours |
+|---|---|---|
+| change in steps from one bar to the next (mean) | 1.12 | 0.88 |
+| how alike a bar's step count is to the next bar's (-1..1) | 0.23 | 0.45 |
+| ... to the bar two on | 0.25 | 0.36 |
+| bars with exactly as many steps as the bar before | 39% | 50% |
+| bars that reuse an earlier bar's exact rhythm, per chart | 26.5 | 21.3 |
+| different bar rhythms per 100 bars | 23.6 | 28.8 |
+
+A human charter switches often between a small set of clearly different bar rhythms. Ours writes stretches of
+near-identical bars that differ by a step here and there.
+
+**Experiments**, whole pipeline on validation songs. Judge = mean over six splits; agreement = score against the
+human chart as in Results 4.
+
+| generator | judge | agreement |
+|---|---|---|
+| as at the end of Results 10 | 0.886 | 0.779 |
+| + mirror rule, 5% | 0.877 | 0.779 |
+| **+ mirror rule 5% and returning-section echo 7% (adopted)** | **0.881** | **0.779** |
+| + each song leans jump-heavy or freeze-heavy (drawn once per song) | 0.881 | 0.779 |
+| + tidy pass: alike-sounding bars share a rhythm if within 2 steps | 0.872 | 0.765 |
+| + tidy pass, within 4 steps and looser likeness | 0.866 | 0.753 |
+| + neighbouring bars lean opposite ways | 0.916 | 0.770 |
+| + section moods (each 8 bars a little busier or sparser), gentle / strong | 0.923 / 0.943 | 0.767 / 0.734 |
+| + rhythm chosen by weighted chance per step | 0.928 | 0.751 |
+| + ... as a habit per position in the bar, song-wide | 0.935 | 0.712 |
+| + ... habits and moods per 8-bar section | 0.970 | 0.721 |
+
+- **Adopted: the echo rules** (How it works, step 4). They do not move the judge beyond its wobble, but they fix the
+  arrow measures they aim at. Test songs, human / before / after: repeated-rhythm bars mirrored 21% / 9% / 16% at
+  Beginner-Medium and 11% / 4% / 9% at Hard-Challenge; a returning section's arrows identical 13% / 6% / 10% and
+  7% / 2% / 7%, mirrored 16% / 7% / 15% and 13% / 8% / 14%. Cost: crossed-leg steps at Hard-Challenge 6.7 → 7.6 per
+  100 (human 5.0). On the test songs the judge scores 0.910 without the
+  echo rules and 0.905 with them (inside its wobble); agreement with the human chart is 0.769 either way.
+- **The idea behind the chance experiments** was that our charts are the *consensus* chart: they agree with a human
+  chart at 0.77-0.78 while two human charts agree at 0.70. Timing only, on the benchmark, choosing by weighted chance
+  did behave as predicted - agreement fell towards 0.70 (0.80 → 0.73 at Hard-Challenge at full chance) and the
+  over-long runs shrank to human length (135 → 60 steps; human 90). But in whole charts every version was *easier*
+  to tell from human charts: chance makes every bar different (bars that repeat a rhythm 21 → 13) and pulls the
+  easier levels off the beat. Human variety is not noise.
+- **The tidy pass** is the only variant the judge prefers, by about its wobble, and it costs 1.4-2.6 points of
+  agreement while making Hard charts lean on a few rhythms more than human ones do (61% of bars in the four
+  favourites against 48%). Not adopted.
+- **What this points to.** Rules bolted onto step-by-step choices cannot produce "few bar rhythms, switched often".
+  A rhythm model that chooses a whole bar's rhythm at a time from a learned stock could (in official charts the 32
+  most common bar rhythms cover 98% of Easy bars, 76% of Medium, 52% of Hard). Not built.
 
 
 ## What did not work, and what was changed because of it
@@ -484,9 +646,16 @@ fan-made ones (average wobble ±0.7%). Not a thing in pad charts, at least by th
   charts it wrote itself (Results 7).
 - **A small neural network for that chooser** over-fitted: without any history features it was worse than using the
   timing model's confidence alone (0.487-0.500 against 0.453). Boosted trees were not (0.453).
-- **Rhythm look-back at "the same spot in the most alike-sounding earlier bar"**, the idea that worked for arrows:
-  more rhythm reuse in the timing-only test (11.5% against 9.2% at Hard-Challenge), score down 0.002, and no change
-  in whole charts (13.5 against 12.5 repeating bars; human 29). Removed.
+- **Adding chance or contrast to the rhythm by rule** (2026-11-14, Results 11): per step, as habits, per section, as
+  section moods, as alternating bars. All five made the charts easier to tell from human ones.
+- **Three fixes for a gap that was not there.** The critic undercounted repeated rhythms in generated charts
+  (Results 8), so "our rhythms repeat half as often" was false. Built against it and removed: a rhythm look-back at
+  "the same spot in the most alike-sounding earlier bar" (timing-only score down 0.002); a tidy-up pass that made
+  alike-sounding bars share a rhythm (whole-pipeline score 0.772 → 0.758); and the idea of a bar-by-bar rhythm model,
+  dropped when the corrected count came in.
+- **Telling the rhythm chooser how long its current unbroken run has lasted**, so it could learn when human charts
+  take a breath: whole-pipeline score 0.769 → 0.772, but the runs stayed twice as long as human ones (112 steps
+  against 62) and rests as rare. Removed.
 - **Ranking an easier level's steps by "confidence divided by its rhythm kind's cut-off"** favoured off-beat steps:
   Easy charts had 13% 8th notes against 5% in human charts. The rhythm chooser replaced the whole scheme.
 - **Training the timing model more on better-made charts** (v3q, 2026-11-13): +0.003, inside the noise (see Data).
@@ -515,14 +684,15 @@ fan-made ones (average wobble ±0.7%). Not a thing in pad charts, at least by th
   more about quality. What would: people playing the charts.
 - The rhythm chooser is a second stage on top of the timing model's candidates and was fitted on 243 validation
   songs only. A timing model that itself decides step by step, trained on everything, might do better.
-- **Full-length songs are charted in full.** Every training song is a cut: official arcade DDR has a median length
-  of 1:47 and fan-made pop packs 1:59 (79% under 2:15, 3% over 3:00), with about 90% of the audio charted. The
-  generator has never seen a 4-minute song and does not yet pick the part to chart.
+- **Cuts of full-length songs are made by a recipe**, not learned (Results 9): 50 example cuts were not enough for a
+  model to beat it, and the joins have not been listened to.
 - Writing a song's 19 levels takes about two minutes on the GPU; the rhythm chooser's step-by-step pass is about a
   quarter of that.
-- **Rhythm does not repeat enough**: whole generated charts reuse an earlier bar's exact rhythm half as often as
-  human charts (Results 8). A pass that makes alike-sounding bars share a rhythm when they nearly do already is the
-  obvious next thing to try.
+- **Hard charts do not breathe like human ones** (Results 10): unbroken runs twice as long, fewer rests, 16th notes
+  in long runs rather than short bursts, a third of jumps inside fast runs. Two attempts to fix this failed.
+- **Neighbouring bars are too alike** (Results 11): the judge tells our charts from human ones 88% of the time, mostly
+  from how little the step count changes from bar to bar. No rule tried so far fixes it.
+- Every chart gets about the average share of jumps and freezes for its difficulty; human charts vary twice as much.
 - Charts start about 0.7 s before human ones; Hard has too few 16th notes; from Hard up jumps are a little rare and
   too many of them sit inside fast runs (Results 4).
 - A sparse song gets few levels. That is honest, but it means slow hip-hop tops out around level 7-11.
@@ -550,6 +720,7 @@ python3 src/fetch.py              # download the packs, keep charts + audio
 .venv/bin/python src/arrows.py eval --name a4
 .venv/bin/python src/calibrate.py v3 a4            # level table and settings -> runs/meta.json (no model runs)
 .venv/bin/python src/endtoend.py                   # whole pipeline on held-out arcade DDR songs, with the chart critic
+.venv/bin/python src/flow.py judge runs/endtoend_test.json   # how well a judge tells our charts from human ones
 .venv/bin/python src/hear.py stems mps val && .venv/bin/python src/stems_study.py   # instrument study (Results 6b)
 .venv/bin/python src/flow.py 120 cpu                # chart critic: foot flow and repetition, human vs ours (Results 8)
 .venv/bin/python src/chart.py && .venv/bin/python src/generate.py   # self-checks: grid fit, .sm writer, step selection

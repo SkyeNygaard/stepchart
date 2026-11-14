@@ -115,9 +115,15 @@ def condition(s, c, mode, level_key="meter"):
     return PACK_INDEX.get(s["pack"], 0), lv, (c["nps"] if mode == "told" else None)
 
 
-@torch.no_grad()
 def predict3(model, mel, beat, slot, style, dev, pack=0, meter=0, nps=None):
-    """Whole-song step probabilities from overlapping windows (each frame comes from the window where it is most central)."""
+    """predict_steps with the PyTorch timing model on this computer."""
+    from nets import drive, torch_runner
+    return drive(predict_steps(mel, beat, slot, style, pack, meter, nps), torch_runner(dev, placer=model))
+
+
+def predict_steps(mel, beat, slot, style, pack=0, meter=0, nps=None):
+    """Generator (nets.drive): whole-song step probabilities from overlapping windows (each frame comes from the window
+    where it is most central)."""
     T = mel.shape[0]
     starts = list(range(0, max(T - WIN, 0) + 1, WIN // 2))
     if starts[-1] + WIN < T:
@@ -132,10 +138,9 @@ def predict3(model, mel, beat, slot, style, dev, pack=0, meter=0, nps=None):
         for j, a in enumerate(chunk):
             n = min(WIN, T - a)
             m[j, :n], b[j, :n] = mel[a:a + n], beat[a:a + n]
-        full = lambda v, dt=torch.long: torch.full((k,), v, device=dev, dtype=dt)
-        logits = model(torch.from_numpy(m).to(dev), torch.from_numpy(b).to(dev), full(slot), full(style), full(pack), full(meter),
-                       full(math.log(nps) if nps else 0.0, torch.float32), full(1.0 if nps else 0.0, torch.float32))
-        p = torch.sigmoid(logits[:, 0]).cpu().numpy()
+        full = lambda v, dt=np.int64: np.full(k, v, dt)
+        p = (yield "placer", dict(mel=m, beat=b, slot=full(slot), style=full(style), pack=full(pack), meter=full(meter),
+                                  lognps=full(math.log(nps) if nps else 0.0, np.float32), told=full(1.0 if nps else 0.0, np.float32)))[0]
         for j, a in enumerate(chunk):
             n = min(WIN, T - a)
             better = central[:n] > best[a:a + n]

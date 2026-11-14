@@ -4,6 +4,7 @@
                                                   official charts: human arrows vs our arrow model on the same step positions
                                                   (defaults: test charts and the generator's settings in runs/meta.json)
   python src/flow.py songs/<Title>                the same numbers for every level of a generated song
+  python src/flow.py judge runs/endtoend_test.json   how well a judge can tell our whole charts from human ones
 
 From community charting guides (see README, "What chart writers say"):
   - feet alternate; the same foot twice in a row on different panels in a fast passage (a "double step") is a mistake
@@ -110,6 +111,54 @@ def repeats(beat, state, aud=None):
     return out
 
 
+def texture(t, beat, state):
+    """Rhythm and layout habits that have nothing to do with feet: note values, fast runs, rests, accents, the ending."""
+    used = state > 0; jump = used.sum(1) >= 2; pos = np.round(np.asarray(beat) * 48).astype(int); gap = np.diff(pos) / 48
+    sub = pos % 48
+    def longest(mask):                                          # longest run of consecutive True
+        best = cur = 0
+        for m in mask:
+            cur = cur + 1 if m else 0; best = max(best, cur)
+        return best
+    fast = gap <= 0.26; in_run = np.zeros(len(gap), bool); i = 0
+    while i < len(fast):
+        j = i
+        while j < len(fast) and fast[j]:
+            j += 1
+        if j - i >= 4:
+            in_run[i:j] = True
+        i = max(j, i + 1)
+    bars = np.bincount((pos - pos.min()) // 192) if len(pos) else np.zeros(1)
+    single = used.sum(1) == 1; p = used[single].argmax(1)
+    by_bar = {}                                                 # the stock of bar-long rhythms this chart draws on
+    for q in pos:
+        by_bar.setdefault(int(q) // 192, []).append(int(q) % 192)
+    pats = [tuple(v) for v in by_bar.values() if len(v) >= 2]; count = {}
+    for pt in pats:
+        count[pt] = count.get(pt, 0) + 1
+    per_bar = np.bincount((pos - pos.min()) // 192).astype(float) if len(pos) else np.zeros(1)
+    per_bar = per_bar[:max(len(per_bar) - 1, 1)]               # the last bar is usually cut short
+    ac = lambda lag: float(np.corrcoef(per_bar[:-lag], per_bar[lag:])[0, 1]) if len(per_bar) > lag + 4 and per_bar.std() > 0 else np.nan
+    return {"steps per bar: spread from bar to bar (std / mean)": float(per_bar.std() / max(per_bar.mean(), 1e-6)),
+            "steps per bar: how alike a bar is to the next bar (-1..1)": ac(1), "steps per bar: how alike a bar is to the one 2 bars on (-1..1)": ac(2),
+            "bars with exactly as many steps as the bar before, %": 100 * float(np.mean(np.diff(per_bar) == 0)) if len(per_bar) > 1 else np.nan,
+            "steps per bar: how alike a bar is to the one 4 bars on (-1..1)": ac(4), "steps per bar: change from one bar to the next (mean, steps)": float(np.abs(np.diff(per_bar)).mean()) if len(per_bar) > 1 else 0.0,
+            "bars filled by the chart's 4 favourite bar rhythms, %": 100 * sum(sorted(count.values())[-4:]) / max(len(pats), 1),
+            "different bar rhythms per 100 bars": 100 * len(count) / max(len(pats), 1),
+            "on quarter notes, %": 100 * np.mean(sub == 0), "on 8th notes, %": 100 * np.mean(sub == 24), "on 16th notes, %": 100 * np.mean(np.isin(sub, (12, 36))),
+            "on triplet or swung positions, %": 100 * np.mean(~np.isin(sub, (0, 12, 24, 36))),
+            "longest run of 16ths or faster, steps": longest(fast) + 1 if len(gap) else 0, "steps inside runs of 5+ fast steps, %": 100 * in_run.mean() if len(gap) else 0,
+            "longest run of 8ths or faster, steps": longest(gap <= 0.51) + 1 if len(gap) else 0,
+            "rests of 2+ beats, per 100 beats": 100 * np.sum(gap >= 2) / max((pos[-1] - pos[0]) / 48, 1), "longest rest, beats": float(gap.max()) if len(gap) else 0,
+            "busiest bar vs average bar": float(bars.max() / max(bars.mean(), 1e-6)),
+            "jumps on the first beat of a bar, % of jumps": 100 * np.mean((pos % 192 == 0)[jump]) if jump.any() else np.nan,
+            "bars that open with a jump, %": 100 * np.mean(jump[pos % 192 == 0]) if (pos % 192 == 0).any() else np.nan,
+            "last step is a jump or a hold, %": 100 * float(jump[-1] or (state[-1] == 2).any()),
+            "holds, % of steps": 100 * np.mean((state == 2).any(1)),
+            "back-and-forth between two panels (A-B-A), % of steps": 100 * np.mean((p[2:] == p[:-2]) & (p[1:-1] != p[2:])) if len(p) > 2 else np.nan,
+            "four different panels in four steps, %": 100 * np.mean([len(set(p[i:i + 4])) == 4 for i in range(len(p) - 3)]) if len(p) > 3 else np.nan}
+
+
 def critique(t, beat, state, aud=None):
     f = feet(t, state); n, same, mirror = repeats(beat, state)
     by_sound = {}
@@ -122,7 +171,7 @@ def critique(t, beat, state, aud=None):
             "left foot's share of steps, %": per100("left"),
             "repeated-rhythm bars with identical arrows, %": 100 * same / n if n else np.nan,
             "repeated-rhythm bars with mirrored arrows, %": 100 * mirror / n if n else np.nan,
-            "bars that repeat an earlier bar's rhythm": n,
+            "bars that repeat an earlier bar's rhythm": n, **texture(t, beat, state),
             **{f"bar {k}: {what} arrows, %": 100 * np.mean([v[i] for v in vs]) for k, vs in sorted(by_sound.items()) for i, what in ((0, "identical"), (1, "mirrored"))},
             **{f"bar {k}: bars per chart": len(vs) for k, vs in sorted(by_sound.items())}}
 
@@ -132,7 +181,10 @@ def from_notes(d, c):
     bt = np.array([b[0] for b in d["beats"]]); ts = np.array(sorted({n[0] for n in c["notes"]})); state = np.zeros((len(ts), 4), int)
     for n in c["notes"]:
         state[np.searchsorted(ts, n[0]), n[1]] = 2 if n[3] > n[0] else 1
-    return ts, np.interp(ts, bt, np.arange(len(bt))), state
+    # times in the file are rounded, so the beat positions come back off by a hair; every position we write is a whole
+    # 48th of a beat, so snap to that. (Without this a step exactly on a bar line was sometimes counted in the bar before,
+    # and repeated rhythms in generated charts were undercounted - a measuring error that stood for a day.)
+    return ts, np.round(np.interp(ts, bt, np.arange(len(bt))) * 48) / 48, state
 
 
 def demo():
@@ -149,11 +201,54 @@ def demo():
     rng = np.random.default_rng(0); A, B = rng.normal(size=(4, 5)), rng.normal(size=(4, 5))
     ref, sim = reference_steps(np.array([0, 1, 2, 3, 4, 6, 8, 9, 10, 11, 12, 13, 14, 15.0]), np.concatenate([A, rng.normal(size=(2, 5)), B, A + 0.01]))
     assert ref.tolist() == [-1] * 6 + [0, 1, 2, 3] * 2 and sim[6] < 0.5 < 0.99 < sim[10], (ref, sim)
+    from arrows import echo_plan                                 # bars 0 and 1 share a rhythm, bar 2 differs, bar 3 = bar 1's rhythm two bars on
+    eb = np.concatenate([np.arange(0, 8, 1.0), [8, 9.5, 10, 11.0], np.arange(12, 16, 1.0)])
+    tg, md = echo_plan(eb, np.random.default_rng(0), mirror=1.0)
+    assert tg.tolist() == [-1] * 4 + [0, 1, 2, 3] + [-1] * 4 + [4, 5, 6, 7] and md.tolist() == [0] * 4 + [1] * 4 + [0] * 4 + [1] * 4
+    tg, md = echo_plan(eb, np.random.default_rng(0), copy=1.0, far=(np.array([-1] * 12 + [0, 1, 2, 3]), np.array([0.0] * 12 + [0.9] * 4)))
+    assert tg.tolist() == [-1] * 12 + [0, 1, 2, 3] and md.tolist() == [0] * 12 + [2] * 4
+    d = {"beats": [[round(0.5 * k + 0.0004, 3), 0] for k in range(20)]}       # a chart read back from a file: steps on every beat of bars 1 and 2
+    t, b, st = from_notes(d, {"notes": [[round(0.5 * k + 0.0001, 4), 0, 4, 0] for k in range(4, 12)]})
+    assert b.tolist() == list(range(4, 12)) and repeats(b, st)[0] == 1, b    # the second bar repeats the first: exactly one repeat
     print("flow.py self-check passed")
+
+
+def judge(path):
+    """How human do our charts look? Reads a whole-pipeline test (src/endtoend.py writes runs/endtoend_<split>.json: for
+    every chart all of this file's measures, for the human chart and for ours) and trains a judge - boosted trees - to
+    tell the two apart from those measures. Scored on songs the judge was not fitted on (5 rounds).
+    Returns (the judge's hit rate as an area-under-curve: 0.5 = cannot tell them apart, 1.0 = always can;
+             per measure: how well that measure alone separates them, human mean, our mean)."""
+    import json
+    from sklearn.ensemble import HistGradientBoostingClassifier
+    from sklearn.metrics import roc_auc_score
+    from sklearn.model_selection import GroupKFold
+    rows = [r for r in json.load(open(path))["charts"] if r.get("critic")]
+    keys = sorted(k for k in rows[0]["critic"]["human"] if "bars per chart" not in k and "in between" not in k)
+    X = np.array([[r["critic"][w].get(k, np.nan) for k in keys] + [r["slot"]] for r in rows for w in ("human", "gen")], float)
+    y = np.array([w == "gen" for r in rows for w in ("human", "gen")]); g = np.array([r["id"] for r in rows for _ in range(2)])
+    prob = np.zeros(len(y))
+    for tr, te in GroupKFold(5).split(X, y, g):
+        prob[te] = HistGradientBoostingClassifier(max_iter=150, learning_rate=0.06, max_leaf_nodes=8, l2_regularization=1.0, random_state=0).fit(X[tr], y[tr]).predict_proba(X[te])[:, 1]
+    alone = []
+    for j, k in enumerate(keys):
+        ok = ~np.isnan(X[:, j])
+        a = roc_auc_score(y[ok], X[ok, j]) if ok.sum() > 20 and len(set(y[ok])) == 2 else 0.5
+        alone.append((max(a, 1 - a), k, float(np.nanmean(X[~y, j])), float(np.nanmean(X[y, j]))))
+    slot = X[:, -1]
+    return {"all": roc_auc_score(y, prob), "Beginner-Medium": roc_auc_score(y[slot < 3], prob[slot < 3]), "Hard-Challenge": roc_auc_score(y[slot >= 3], prob[slot >= 3])}, sorted(alone, reverse=True)
 
 
 if __name__ == "__main__":
     demo()
+    if len(sys.argv) > 2 and sys.argv[1] == "judge":
+        for path in sys.argv[2:]:
+            auc, alone = judge(path)
+            print(f"{path}: a judge tells our charts from human ones with hit rate {auc['all']:.3f} (0.5 = cannot tell, 1 = always); "
+                  f"Beginner-Medium {auc['Beginner-Medium']:.3f}, Hard-Challenge {auc['Hard-Challenge']:.3f}")
+            for a, k, h, o in alone[:10]:
+                print(f"    {a:.2f}  {k:58s} human {h:7.1f}   ours {o:7.1f}")
+        sys.exit(0)
     arg = sys.argv[1] if len(sys.argv) > 1 else "120"
     rows = {}
     if not arg.isdigit():                                       # a generated song folder: every level
@@ -165,7 +260,7 @@ if __name__ == "__main__":
         import math, pickle, torch
         from arrows import Charts, write_arrows_many, step_audio, load_model
         meta = __import__("json").load(open("runs/meta.json")); dev = torch.device(sys.argv[2] if len(sys.argv) > 2 else "cpu")
-        opt = dict(zip(("split", "jack", "jump", "model", "ref"), sys.argv[3:]))   # defaults: test charts, the generator's own settings; ref=off blanks the "last time" input
+        opt = dict(zip(("split", "jack", "jump", "model", "ref", "mirror", "copy"), sys.argv[3:]))   # defaults: test charts, the generator's own settings; ref=off blanks the "last time" input
         jack, jump = float(opt.get("jack", meta.get("jack_bias", 0.0))), float(opt.get("jump", meta.get("jump_bias", 0.0)))
         gold = {s["id"] for s in pickle.load(open("data/index.pkl", "rb")) if s.get("gold")}
         te = Charts(opt.get("split", "test"), augment=False); model = load_model(opt.get("model", meta["arrows"]), dev)
@@ -174,8 +269,8 @@ if __name__ == "__main__":
         auds = [step_audio(np.load(f"data/feat/{arr['song']}.npy", mmap_mode="r"), np.round(arr["t"] * 100).astype(int) + arr["lag"]) for arr, *_ in pick]
         outs = write_arrows_many(model, [dict(t=arr["t"], beat=arr["beat"], slot=slot, style=style, nps=math.exp(lognps), audio=aud, pack=arr["pack"], meter=arr["meter"],
                                               seed=j, sty=(10 * arr["jump_share"], 10 * arr["hold_share"], 1), no_ref=opt.get("ref") == "off") for j, ((arr, slot, style, lognps), aud) in enumerate(zip(pick, auds))],
-                                 dev, jump_bias=jump, jack_bias=jack)
-        print(f"arrow model {opt.get('model', meta['arrows'])}, {opt.get('split', 'test')} charts, jack bias {jack}, jump bias {jump}" + (", 'last time' input blanked" if opt.get("ref") == "off" else ""))
+                                 dev, jump_bias=jump, jack_bias=jack, mirror=float(opt.get("mirror", meta.get("echo_mirror", 0.0))), copy=float(opt.get("copy", meta.get("echo_copy", 0.0))))
+        print(f"arrow model {opt.get('model', meta['arrows'])}, {opt.get('split', 'test')} charts, jack bias {jack}, jump bias {jump}, mirror {opt.get('mirror', meta.get('echo_mirror', 0.0))}" + (", 'last time' input blanked" if opt.get("ref") == "off" else ""))
         for (arr, slot, style, lognps), aud, out in zip(pick, auds, outs):
             group = "Easy-Medium" if slot < 3 else "Hard-Challenge"
             h = critique(arr["t"], arr["beat"], arr["state"], aud); h["jumps, % of steps"] = 100 * arr["jump_share"]

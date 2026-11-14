@@ -7,22 +7,54 @@ import json, os, pathlib, sys
 os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
 import functools
 from concurrent.futures import ProcessPoolExecutor
-import numpy as np, torch
+import numpy as np
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
-from prep import decode, SR
+from prep import decode, mel_magnitude, SR
 
-_a2b = None
+_run = None
+
+
+def track_steps(wav):
+    """Generator (nets.drive): wav mono float32 at 22.05 kHz -> (logits [frames,2] at 50 fps, beat times, downbeat times).
+    Numpy copy of beat_this's Audio2Beats(dbn=False): its spectrogram, 30 s chunks overlapping by 6 frames (each frame
+    taken from the earliest chunk that has it away from its edges), and its "minimal" peak picking."""
+    spect = np.log1p(1000 * mel_magnitude(wav, 22050, 1024, 441, 128, 30, 11000, slaney=True, scale=1024 ** -0.5))
+    T, C, E = len(spect), 1500, 6
+    starts = np.arange(-E, T - E, C - 2 * E)
+    if T > C - 2 * E:
+        starts[-1] = T - (C - E)
+    logits = np.full((T, 2), -1000.0, np.float32)
+    for a in starts[::-1]:
+        chunk = np.pad(spect[max(a, 0):min(a + C, T)], ((max(0, -a), max(0, min(E, a + C - T))), (0, 0)))
+        out = (yield "beats", {"spect": chunk[None].astype(np.float32)})[0][0]
+        logits[a + E:a + C - E] = out[E:len(out) - E]
+
+    def times(x):                                               # maxima within +-70 ms with a logit above 0; peaks at most a
+        mx = np.lib.stride_tricks.sliding_window_view(np.pad(x, 3, constant_values=-np.inf), 7).max(1)   # frame apart merge
+        out, p, c = [], None, 1                                 # into their running mean (beat_this deduplicate_peaks)
+        for q in np.flatnonzero((x == mx) & (x > 0)):
+            if p is not None and q - p <= 1:
+                c += 1; p += (q - p) / c
+            else:
+                if p is not None:
+                    out.append(p)
+                p, c = float(q), 1
+        return np.array(out + ([p] if p is not None else [])) / 50
+    beats, downs = times(logits[:, 0]), times(logits[:, 1])
+    if len(beats):                                              # bar starts move to the nearest beat
+        downs = np.unique(beats[np.abs(beats[None, :] - downs[:, None]).argmin(1)]) if len(downs) else downs
+    return logits.astype(np.float16), beats, downs
 
 
 def track(wav, device="mps"):
-    """wav: mono float32 at 22.05 kHz (decode(path, 22050)) -> (logits [frames,2] at 50 fps, beat times, downbeat times)."""
-    global _a2b
-    if _a2b is None:
-        from beat_this.inference import Audio2Beats
-        _a2b = Audio2Beats(checkpoint_path="final0", device=device, dbn=False)
-    b, d = _a2b.spect2frames(_a2b.signal2spect(wav, 22050))
-    beats, downs = _a2b.frames2beats(b, d)
-    return torch.stack([b, d], 1).cpu().numpy().astype(np.float16), np.asarray(beats), np.asarray(downs)
+    """track_steps with the PyTorch beat tracker on this computer."""
+    global _run
+    if _run is None:
+        import torch
+        from nets import torch_runner
+        _run = torch_runner(torch.device(device))
+    from nets import drive
+    return drive(track_steps(wav), _run)
 
 
 if __name__ == "__main__":

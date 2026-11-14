@@ -25,8 +25,8 @@ POW3 = np.array([1, 3, 9, 27])
 TOK_PANELS = np.array([[(k // 3 ** p) % 3 for p in range(4)] for k in range(NTOK)])
 
 
-JUMP = torch.tensor((((TOK_PANELS == 1).sum(1) == 2) & ((TOK_PANELS == 2).sum(1) == 0)).astype(np.float32))   # plain two-panel jumps (two taps)
-HOLD = torch.tensor((TOK_PANELS == 2).any(1).astype(np.float32))               # choices that start a hold
+JUMP = (((TOK_PANELS == 1).sum(1) == 2) & ((TOK_PANELS == 2).sum(1) == 0)).astype(np.float32)   # plain two-panel jumps (two taps)
+HOLD = (TOK_PANELS == 2).any(1).astype(np.float32)               # choices that start a hold
 # How many other steps may fall inside a hold, per difficulty (Beginner..Challenge, Edit). Measured on 46,563 holds in
 # official charts: 79% have none inside, and these are the 99th percentiles. Without this cap the sampler sometimes
 # started an 8-beat hold in a dense passage, which leaves a one-footed tap stream to play around it.
@@ -268,9 +268,46 @@ def load_model(name, dev):
     return model
 
 
-@torch.no_grad()
-def write_arrows_many(model, charts, dev, temperature=1.0, max_feet=2, jump_bias=0.0, hold_bias=0.0, jack_bias=0.0):
-    """Write arrows for several charts of one song at once (one network pass per step position instead of per chart).
+def echo_plan(beat, rng, mirror=0.0, copy=0.0, far=None):
+    """Decide bar by bar, before any arrow is written, which bars will echo an earlier one. For a bar (4 beats) with at
+    least 3 steps one draw decides:
+      - with chance `mirror` it becomes the left-right mirror image of the nearest bar 1, 2, 4 or 8 bars back that has
+        exactly its rhythm (human charts: 14-18% of such bars; the arrow model, choosing step by step: 5-12%);
+      - otherwise, if the music has been here before - far = reference_steps(...): the most alike-sounding earlier bar
+        with this rhythm, likeness at least 0.7 - with chance `copy` it repeats that bar and with chance `mirror` it
+        mirrors it (a returning section gets its arrows back).
+    Returns (for every step the earlier step it echoes, or -1; 1 = mirror it, 2 = copy it, 0 = free)."""
+    n = len(beat); target = np.full(n, -1, dtype=np.int64); mode = np.zeros(n, dtype=np.int64)
+    if n == 0 or mirror + copy <= 0:
+        return target, mode
+    pos = np.round(np.asarray(beat) * 48).astype(np.int64); bar = pos // 192
+    starts = np.flatnonzero(np.diff(bar, prepend=bar[0] - 1)); span = {}
+    for a, b in zip(starts, list(starts[1:]) + [n]):
+        span[int(bar[a])] = (a, b)
+        if b - a < 3:
+            continue
+        near = next((o for o in (span.get(int(bar[a]) - back) for back in (1, 2, 4, 8))
+                     if o and o[1] - o[0] == b - a and (pos[o[0]:o[1]] % 192 == pos[a:b] % 192).all()), None)
+        u = rng.random()
+        if near and u < mirror:
+            target[a:b] = near[0] + np.arange(b - a); mode[a:b] = 1
+        elif far is not None and far[0][a] >= 0 and far[1][a] >= 0.7 and mirror <= u < 2 * mirror + copy:
+            target[a:b] = far[0][a:b]; mode[a:b] = 2 if u < mirror + copy else 1
+    return target, mode
+
+
+ECHO = 4.0            # how hard an echoing bar is pulled towards its target arrows (added to that choice's score)
+
+
+def write_arrows_many(model, charts, dev, **kw):
+    """arrow_steps with the PyTorch arrow model on this computer."""
+    from nets import drive, torch_runner
+    return drive(arrow_steps(charts, **kw), torch_runner(dev, arrow=model))
+
+
+def arrow_steps(charts, temperature=1.0, max_feet=2, jump_bias=0.0, hold_bias=0.0, jack_bias=0.0, mirror=0.0, copy=0.0):
+    """Generator (nets.drive): write arrows for several charts of one song at once (one network pass per step position
+    instead of per chart).
     charts: list of dicts with t, beat (arrays over the chart's steps), slot, style, nps, and optionally audio
     (step_audio(...), needed by models trained with it), pack, meter, seed, and sty = (jump share x10, hold share x10, 1):
     how jump- and hold-heavy the chart should be. Told that, the model no longer has to guess the chart's character
@@ -281,19 +318,24 @@ def write_arrows_many(model, charts, dev, temperature=1.0, max_feet=2, jump_bias
     hold_bias: added to the score of every choice that starts a hold (negative = fewer holds).
     jack_bias: subtracted from the score of hitting one panel again within JACK seconds of a single step on that same
     panel. Writing from its own output the model does this about twice as often as human charts (src/flow.py).
+    mirror, copy: chance that a bar repeating a recent bar's rhythm mirrors / repeats that bar's arrows (echo_plan).
     Hard rules applied while sampling: never step on a panel that is still held or being released; never need more than
-    two feet; a hold ends early enough that no more than HOLD_INSIDE[difficulty] other steps fall inside it."""
+    two feet; a hold ends early enough that no more than HOLD_INSIDE[difficulty] other steps fall inside it.
+    Random choices come from numpy (seeded per chart), so a seed writes the same chart here and in the browser."""
     C = len(charts)
     n = [len(c["t"]) for c in charts]
-    gens = [torch.Generator().manual_seed(c.get("seed", 0)) for c in charts]
+    rngs = [np.random.default_rng(c.get("seed", 0)) for c in charts]
+    aud = [c["audio"] if c.get("audio") is not None else np.zeros((k, NAUD), np.float32) for c, k in zip(charts, n)]
     base = [timing_features(c["t"], c["beat"], np.zeros((len(c["t"]), 4), np.float32)) for c in charts]   # held panels filled in as we go
     state = [np.zeros((k, 4), dtype=np.int64) for k in n]
     hold_len = [np.zeros((k, 4)) for k in n]
     held = [np.zeros((k, 4), dtype=np.float32) for k in n]
     ends = [np.full(4, -1e9) for _ in charts]
     feet = (TOK_PANELS > 0).sum(1)
-    refs = [reference_steps(c["beat"], c["audio"]) if model.use_ref else None for c in charts]
-    refs = [(np.full_like(r[0], -1), r[1]) if r and c.get("no_ref") else r for r, c in zip(refs, charts)]    # no_ref: test what the model does without it
+    refs = [reference_steps(c["beat"], a) for c, a in zip(charts, aud)]
+    refs = [(np.full_like(r[0], -1), r[1]) if c.get("no_ref") or c.get("audio") is None else r for r, c in zip(refs, charts)]    # no_ref: test what the model does without it
+    echo = [echo_plan(c["beat"], np.random.default_rng([c.get("seed", 0), 1]), mirror, copy, far=r) for c, r in zip(charts, refs)]
+    softmax = lambda x: (lambda e: e / e.sum())(np.exp(x - x.max()))
     def ref_inputs(j, a, i):                                    # arrows written at each step's reference step, and how alike the bars sound
         r, sm = refs[j][0][a:i + 1], refs[j][1][a:i + 1]
         tk = np.where(r >= 0, state[j][np.maximum(r, 0)] @ POW3, 0)
@@ -308,37 +350,40 @@ def write_arrows_many(model, charts, dev, temperature=1.0, max_feet=2, jump_bias
             fj = base[j][0][a:i + 1].copy(); fj[:, -4:] = held[j][a:i + 1]
             f.append(fj); sub.append(base[j][1][a:i + 1]); bar.append(base[j][2][a:i + 1])
             prev.append(np.concatenate([[NTOK if a == 0 else state[j][a - 1] @ POW3], state[j][a:i] @ POW3]).astype(np.int64))
-        ten = lambda xs, dt=None: torch.from_numpy(np.stack(xs)).to(dev) if dt is None else torch.tensor(xs, device=dev, dtype=dt)
-        aud = ten([charts[j]["audio"][a:i + 1] for j in act]) if model.use_audio else None
-        who = (ten([charts[j].get("pack", 0) for j in act], torch.long), ten([charts[j].get("meter", 0) for j in act], torch.long),
-               ten([list(charts[j].get("sty") or (0, 0, 0)) for j in act], torch.float32)) if model.n_packs else ()
-        ri = [ref_inputs(j, a, i) for j in act] if model.use_ref else None
-        extra = dict(ref=ten([x[0] for x in ri]), refsim=ten([x[1] for x in ri])) if model.use_ref else {}
-        h = model(ten(f), ten(sub), ten(bar), ten(prev), ten([charts[j]["slot"] for j in act], torch.long), ten([charts[j]["style"] for j in act], torch.long),
-                  ten([math.log(charts[j]["nps"]) for j in act], torch.float32), aud, *who, **extra)[:, -1]
-        logits = model.tok(h).cpu() / temperature + jump_bias * JUMP + hold_bias * HOLD
+        each = lambda key, dflt, dt: np.array([charts[j].get(key, dflt) for j in act], dt)
+        ri = [ref_inputs(j, a, i) for j in act]
+        x = dict(f=np.stack(f), sub=np.stack(sub), bar=np.stack(bar), prev=np.stack(prev), slot=each("slot", 0, np.int64),
+                 style=each("style", 0, np.int64), lognps=np.log(each("nps", 1.0, np.float32)), aud=np.stack([aud[j][a:i + 1] for j in act]),
+                 pack=each("pack", 0, np.int64), meter=each("meter", 0, np.int64),
+                 sty=np.array([list(charts[j].get("sty") or (0, 0, 0)) for j in act], np.float32),
+                 ref=np.stack([r[0] for r in ri]), refsim=np.stack([r[1] for r in ri]))
+        tok, h = yield "arrows", x
+        logits = tok / temperature + jump_bias * JUMP + hold_bias * HOLD
         picked = {}
         for r, j in enumerate(act):
             busy = ends[j] > charts[j]["beat"][i] - 1e-6        # held now, or being released at this very step (that foot is not
             ok = (feet >= 1) & ~(TOK_PANELS[:, busy] > 0).any(1) & (feet + int(busy.sum()) <= max_feet)   # free, and the end marker sits in this cell)
             if not ok.any():                                    # both feet are busy holding: leave this step out
                 continue
-            lg = logits[r].clone(); lg[torch.from_numpy(~ok)] = float("-inf")
+            lg = logits[r].astype(np.float64); lg[~ok] = -np.inf
             if jack_bias and i and (state[j][i - 1] > 0).sum() == 1 and charts[j]["t"][i] - charts[j]["t"][i - 1] < JACK:
-                lg[torch.from_numpy(TOK_PANELS[:, int(state[j][i - 1].argmax())] > 0)] -= jack_bias
-            k = int(torch.multinomial(torch.softmax(lg, -1), 1, generator=gens[j]))
+                lg[TOK_PANELS[:, int(state[j][i - 1].argmax())] > 0] -= jack_bias
+            if echo[j][1][i] and state[j][echo[j][0][i]].any():  # this bar echoes an earlier one: pull towards its arrows
+                want = state[j][echo[j][0][i]][[3, 1, 2, 0]] if echo[j][1][i] == 1 else state[j][echo[j][0][i]]
+                lg[int(want @ POW3)] += ECHO                    # (a choice the hard rules forbid stays forbidden: -inf + 4)
+            k = int(rngs[j].choice(NTOK, p=softmax(lg)))
             state[j][i] = TOK_PANELS[k]
             if (state[j][i] == 2).any():
                 picked[r] = (j, k)
         if picked:
             rows = list(picked)
-            dl = model.dur_logits(h[rows], torch.tensor([picked[r][1] for r in rows], device=dev)).cpu() / temperature
+            dl = (yield "dur", {"h": h[rows], "tok": np.array([picked[r][1] for r in rows], np.int64)})[0] / temperature
             for q, r in enumerate(rows):
                 j = picked[r][0]
                 bj = charts[j]["beat"]
                 room = bj[i + 1 + HOLD_INSIDE[charts[j]["slot"]]] - bj[i] if i + 1 + HOLD_INSIDE[charts[j]["slot"]] < n[j] else 1e9
                 for p in np.flatnonzero(state[j][i] == 2):       # sampled length, cut back to the cap on steps inside a hold
-                    hold_len[j][i, p] = min(dur_beats(int(torch.multinomial(torch.softmax(dl[q, p], -1), 1, generator=gens[j]))), room)
+                    hold_len[j][i, p] = min(dur_beats(int(rngs[j].choice(NDUR, p=softmax(dl[q, p].astype(np.float64))))), room)
                     ends[j][p] = bj[i] + hold_len[j][i, p]
     return [[(float(charts[j]["beat"][i]), state[j][i].tolist(), hold_len[j][i].tolist()) for i in range(n[j]) if state[j][i].any()] for j in range(C)]
 

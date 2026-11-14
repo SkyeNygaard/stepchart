@@ -7,3 +7,7 @@ __pycache__/
 Music/
 songs_eval/
 songs/
+web/models/
+web/py/
+web/vendor/
+.wrangler/

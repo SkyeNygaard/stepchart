@@ -6,6 +6,8 @@ is a small second stage: it walks through the timing model's candidate steps in 
   - fixed things: the timing model's confidence here and a few beats/bars back, position in the beat and bar,
     difficulty / level / chart family, how loud and how far into the song we are;
   - its own history: did I step 1/2, 1, 2, 4, 8, 16 beats ago; beats since my last step; my steps in the last 2 and 8 s.
+(Also tried and removed: telling it how long its current unbroken run has lasted. Its runs stayed twice as long as human
+ones. README, "What did not work".)
 (Also tried: looking back at the same spot in the earlier bar that sounds most alike. Slightly more repetition, slightly
 lower score, no difference in whole charts - removed. README, "What did not work".)
 A single number added to every decision ("bias") makes the whole chart busier or sparser.
@@ -77,24 +79,62 @@ def fit(X, y, seed=0):
     return HistGradientBoostingClassifier(max_iter=200, learning_rate=0.1, max_leaf_nodes=31, l2_regularization=1.0, random_state=seed).fit(X, y).decision_function
 
 
+def tree_arrays(model):
+    """A fitted two-class HistGradientBoostingClassifier as plain numpy arrays: all trees' nodes one after another, child
+    numbers counted across the whole stack, and every leaf its own left and right child, so that walking each tree one
+    level down at a time leaves finished trees where they are (tree_net). Saved by src/export_onnx.py as rhythm.npz."""
+    trees = [p[0].nodes for p in model._predictors]
+    nodes = np.concatenate(trees); start = np.cumsum([0] + [len(t) for t in trees[:-1]])
+    off, me, leaf = np.repeat(start, [len(t) for t in trees]), np.arange(len(nodes)), nodes["is_leaf"].astype(bool)
+    assert len(model._baseline_prediction.ravel()) == 1 and not nodes["is_categorical"].any(), "only two classes, numeric splits"
+    return dict(feat=nodes["feature_idx"].astype(np.int64), thr=nodes["num_threshold"].astype(np.float64),
+                nan_left=nodes["missing_go_to_left"].astype(bool), left=np.where(leaf, me, nodes["left"] + off),
+                right=np.where(leaf, me, nodes["right"] + off), value=nodes["value"].astype(np.float64), root=start.astype(np.int64),
+                depth=np.int64(nodes["depth"].max()), base=np.float64(model._baseline_prediction.ravel()[0]), width=np.int64(model.n_features_in_))
+
+
+def tree_net(a):
+    """tree_arrays -> function rows [B, k] -> scores [B] (log-odds), the same numbers as scikit-learn's decision_function
+    with numpy alone (so it also runs in the browser) and about 40x faster on the handful of rows decode() asks about,
+    because all trees are walked at once instead of one row and one tree at a time."""
+    feat, thr, nan_left, L, R, value, root = (a[k] for k in ("feat", "thr", "nan_left", "left", "right", "value", "root"))
+    depth, base, width = int(a["depth"]), float(a["base"]), int(a["width"])
+
+    def net(x):
+        assert x.shape[1] == width, f"rows have {x.shape[1]} features, the trees were fitted on {width}"     # as scikit-learn checks
+        x = np.asarray(x, np.float64); rows = np.arange(len(x))[:, None]; node = np.broadcast_to(root, (len(x), len(root)))
+        for _ in range(depth):
+            v = x[rows, feat[node]]
+            node = np.where((v <= thr[node]) | (np.isnan(v) & nan_left[node]), L[node], R[node])     # a missing value goes
+        return value[node].sum(1) + base                                                          # the way training chose
+    return net
+
+
 def decode(net, X, off, bpos, idx, T, bias, strict=None, bar=0.0, shift=None):
     """Walk through the candidates in time order. bias [B]: B charts are decided side by side, one per bias value.
     strict [n]: candidates that may only be chosen if they clear the ordinary bar (score + bar >= 0) whatever the bias -
     used for moments where nothing audibly starts. shift [n]: added to each candidate's score (a taste dial, e.g. "follow
-    the vocals"). Returns (chosen [B, n], the decision scores [B, n])."""
-    from threadpoolctl import threadpool_limits
+    the vocals").
+    (Tried and removed: deciding candidates by weighted chance - per step, as a habit per bar position, per section.
+    Every version made the charts easier to tell from human ones. README, Results 11.)
+    Returns (chosen [B, n], the decision scores [B, n])."""
+    try:                                                         # only scikit-learn's own predictor (training) uses threads;
+        from threadpoolctl import threadpool_limits              # the browser has neither
+        limit = threadpool_limits(1)                             # a handful of rows per call: threads only add overhead
+    except ImportError:
+        limit = None
     bias = np.atleast_1d(np.asarray(bias, np.float32)); B, n = len(bias), len(idx)
     near = np.zeros((B, T + 6), bool); exact = np.zeros((B, T + 6), np.int16); last = np.full(B, -1e9)
+    k0 = X.shape[1] + len(OFFS)
     chosen = np.zeros((B, n), bool); score = np.zeros((B, n), np.float32); rows = np.arange(B)
     x = np.zeros((B, X.shape[1] + NDYN), np.float32)
-    limit = threadpool_limits(1)                                 # a handful of rows per call: threads only add overhead
     for i in range(n):
         f = int(idx[i]); o = off[i]
         x[:, :X.shape[1]] = X[i]
         x[:, X.shape[1]:X.shape[1] + len(OFFS)] = np.where(o >= 0, near[:, np.clip(o, 0, T)], False)
         gap = np.minimum(bpos[i] - last, 16.0)
-        x[:, -4] = gap; x[:, -3] = np.log(np.maximum(gap, 1 / 48))
-        x[:, -2] = exact[:, max(f - 202, 0):max(f - 2, 0)].sum(1); x[:, -1] = exact[:, max(f - 802, 0):max(f - 2, 0)].sum(1)
+        x[:, k0] = gap; x[:, k0 + 1] = np.log(np.maximum(gap, 1 / 48))
+        x[:, k0 + 2] = exact[:, max(f - 202, 0):max(f - 2, 0)].sum(1); x[:, k0 + 3] = exact[:, max(f - 802, 0):max(f - 2, 0)].sum(1)
         z = net(x) + (shift[i] if shift is not None else 0.0); score[:, i] = z
         pick = z + bias >= 0
         if strict is not None and strict[i]:
@@ -103,13 +143,19 @@ def decode(net, X, off, bpos, idx, T, bias, strict=None, bar=0.0, shift=None):
         r = rows[pick]
         if len(r):
             near[r, max(f - 2, 0):f + 3] = True; exact[r, f] = 1; last[r] = bpos[i]
-    limit.restore_original_limits()
+    if limit:
+        limit.restore_original_limits()
     return chosen, score
 
 
 def load(path="runs/rhythm.pkl"):
+    """(predictor rows -> scores, info) where info["bias"] maps difficulty slot -> bias. A .pkl is the trained
+    scikit-learn model; a .npz (src/export_onnx.py) holds the same trees as numpy arrays and needs no scikit-learn."""
+    if str(path).endswith(".npz"):
+        a = dict(np.load(path))
+        return tree_net(a), {"bias": dict(enumerate(a.pop("bias").tolist()))}
     d = pickle.load(open(path, "rb"))
-    return d["model"].decision_function, d
+    return tree_net(tree_arrays(d["model"])), d
 
 
 def demo():
@@ -123,6 +169,10 @@ def demo():
         seen.append(x[0, X.shape[1]:].copy()); return np.full(len(x), 1.0 if idx[len(seen) - 1] in steps else -1.0, np.float32)
     chosen, _ = decode(spy, X, off, bpos, idx, T, [0.0])
     assert (idx[chosen[0]] == steps).all() and np.abs(np.array(seen) - H).max() < 1e-3
+    # the numpy tree walk gives scikit-learn's scores, missing values included
+    Xr = rng.normal(0, 1, (3000, 5)); yr = Xr[:, 0] + Xr[:, 1] * Xr[:, 2] > 0; Xr[rng.random(Xr.shape) < 0.05] = np.nan
+    sk = fit(Xr[:2000], yr[:2000])
+    assert np.abs(tree_net(tree_arrays(sk.__self__))(Xr[2000:]) - sk(Xr[2000:])).max() < 1e-9
     print("rhythm.py self-check passed")
 
 

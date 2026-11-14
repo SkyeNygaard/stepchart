@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Step Chart Maker</title>
+<meta name="description" content="Make 4-panel dance charts from your own songs or music videos, entirely in this browser, and play them here or in ITGmania.">
+<style>
+ /* One look everywhere: a dark field, heavy italic capitals, square edges, and colour that means something (a difficulty's
+    colour is set from app.js SLOTC as --c, so the picker, the song list and the player always agree). */
+ :root{--bg:#06060c;--panel:#0e0f1a;--panel2:#181a2b;--line:#272a44;--text:#f4f5ff;--dim:#8a8fb4;--acc:#ff8a1f;--err:#ff5470;color-scheme:dark}
+ *{box-sizing:border-box}
+ body{margin:0;min-height:100vh;color:var(--text);font:600 15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  background:radial-gradient(120% 70% at 50% -10%,#1d1638 0,transparent 60%),repeating-linear-gradient(115deg,transparent 0 26px,rgba(255,255,255,.014) 26px 27px),var(--bg)}
+ h1,h2,.hv,button,.btn,.grp>span,label>span:first-child,#ptab th{font-style:italic;font-weight:900;text-transform:uppercase;letter-spacing:.04em}
+ h1{margin:0;font-size:22px;letter-spacing:.02em} h1 i{color:var(--acc);font-style:inherit}
+ h2{margin:0 0 14px;font-size:18px}
+ #home{max-width:1120px;margin:0 auto;padding:16px 16px 32px}
+ header{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:16px} h1{white-space:nowrap}
+ #wstat{margin-left:auto;font-size:12px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:40vw;padding-bottom:3px;
+  background:linear-gradient(var(--acc),var(--acc)) left bottom/calc(var(--p,0)*100%) 2px no-repeat}
+ #wstat.err{color:var(--err)}
+ .cols{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:16px;align-items:start}
+ .solo .cols{grid-template-columns:minmax(0,640px);justify-content:center;margin-top:9vh} .solo .drop{padding:52px 16px 44px} .solo .arrows svg{width:54px;height:54px}
+ @media (max-width:760px){.cols{grid-template-columns:1fr}}
+ section{background:rgba(14,15,26,.86);border:1px solid var(--line);padding:16px}
+ button,.btn{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:2px;padding:8px 13px;font-size:12px;line-height:1;cursor:pointer;
+  transition:border-color .12s,background .12s}
+ button:hover{border-color:#4d5280} button:disabled{opacity:.45;cursor:default}
+ .btn,button.primary{background:var(--acc);border-color:var(--acc);color:#120800}
+ button.busy{opacity:1;background:linear-gradient(90deg,#8a4a12 calc(var(--p,0)*100%),var(--panel2) 0)}
+ input,select{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:2px;padding:7px 9px;font:inherit}
+ input[type=range],input[type=checkbox]{accent-color:var(--acc);margin:0} input[type=range]{padding:0}
+ label{display:block}
+ :focus-visible{outline:2px solid #fff;outline-offset:2px}
+ kbd{display:inline-block;min-width:22px;padding:2px 6px;border:1px solid #3d4168;border-bottom-width:3px;border-radius:4px;background:var(--panel2);
+  font:800 11px/1.3 system-ui;text-align:center;color:var(--text)}
+ .dim{color:var(--dim)} .small{font-size:12px} .err{color:var(--err)} .grow{flex:1} p{margin:0}
+ .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+ /* the drop zone: four arrows in the step colours, two words, one button */
+ .drop{position:relative;display:flex;flex-direction:column;align-items:center;gap:12px;border:2px dashed #34385c;padding:26px 16px 22px;cursor:pointer;text-align:center;transition:border-color .15s,background .15s}
+ .drop:hover,.drop.over,.drop:focus-within{border-color:var(--acc);background:rgba(255,138,31,.06)}
+ .drop input{position:absolute;opacity:0;width:1px;height:1px}
+ .drop b{font-size:24px}
+ .drop small{font-size:11px;letter-spacing:.12em;color:var(--dim)}
+ .arrows{display:flex;gap:8px} .arrows svg{width:40px;height:40px;transform:rotate(var(--r))}
+ .drop.over .arrows svg{animation:hop .5s ease-in-out infinite alternate} .arrows svg:nth-child(2){animation-delay:.12s} .arrows svg:nth-child(3){animation-delay:.24s} .arrows svg:nth-child(4){animation-delay:.36s}
+ @keyframes hop{to{translate:0 -6px}}
+ .note{margin-top:8px;font-size:11px;color:var(--dim);text-align:center;letter-spacing:.06em}
+ #work{margin-top:14px;display:flex;flex-direction:column;gap:10px}
+ #work label{display:grid;grid-template-columns:64px 1fr;align-items:center;gap:10px} #work label>span{font-size:12px;color:var(--dim)}
+ #fname{font-size:12px;color:var(--dim);overflow-wrap:anywhere}
+ #ptext{font:italic 900 15px/1 system-ui;text-transform:uppercase;letter-spacing:.06em;min-height:15px} #ptext.err,.msg.err{font:700 13px/1.3 system-ui;text-transform:none;letter-spacing:0}
+ progress{width:100%;height:4px;border:0;background:var(--panel2);appearance:none;-webkit-appearance:none;accent-color:var(--acc)}
+ progress::-webkit-progress-bar{background:var(--panel2)} progress::-webkit-progress-value{background:var(--acc)} progress::-moz-progress-bar{background:var(--acc)}
+ /* the song list reads like a music wheel: one lit row holds the level picker */
+ #songs{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px;max-height:calc(100vh - 130px);overflow:auto}
+ #songs li{border:1px solid transparent;background:rgba(255,255,255,.025);transition:background .15s,border-color .15s}
+ #songs li.on{border-color:var(--acc);background:linear-gradient(90deg,rgba(255,138,31,.2),rgba(255,138,31,.03) 70%);box-shadow:inset 5px 0 0 var(--acc)}
+ .ttl{all:unset;box-sizing:border-box;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;align-items:center;width:100%;padding:10px 14px;cursor:pointer}
+ .ttl:focus-visible{outline:2px solid #fff;outline-offset:-2px}
+ .ttl b{font:italic 900 17px/1.15 system-ui;text-transform:uppercase;letter-spacing:.02em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ .ttl>span:not(.mt){grid-column:1;font-size:12px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ li:not(.on) .ttl b{color:#c9cbe4}
+ .mt{grid-column:2;grid-row:1/3;display:flex;gap:3px} .mt i{min-width:22px;height:22px;padding:0 3px;background:var(--c);color:#07070d;font:italic 900 12px/22px system-ui;text-align:center}
+ li.on .mt{display:none}
+ .tag{font:italic 900 10px/1 system-ui;letter-spacing:.1em;text-transform:uppercase;padding:2px 5px;margin-left:6px;border:1px solid currentColor;color:var(--acc);vertical-align:3px}
+ .pick{display:flex;flex-direction:column;gap:8px;padding:2px 14px 6px}
+ .grp{display:flex;gap:12px;align-items:center} .grp>span{width:84px;flex:none;font-size:12px;color:var(--c)}
+ .grp .row{gap:6px}
+ .acts{padding:8px 14px 12px} .acts button:last-child{margin-left:auto;background:none;color:var(--dim)}
+ .msg{min-height:16px;font-size:12px;color:var(--dim);text-transform:uppercase;letter-spacing:.06em}
+ /* a level: a chunky block in its difficulty's colour; outlined until its arrows are written */
+ .lvb{display:inline-flex;flex-direction:column;align-items:center;justify-content:center;min-width:56px;height:52px;padding:0 6px;gap:2px;
+  background:var(--c);border:2px solid var(--c);color:#07070d;border-radius:2px;letter-spacing:0;transition:transform .1s,box-shadow .1s}
+ .lvb b{font:italic 900 24px/1 system-ui} .lvb small{font-size:10px;font-weight:800;opacity:.75;font-style:normal;text-transform:none}
+ .lvb.todo{background:rgba(0,0,0,.35);color:var(--c)}
+ .lvb.on,.lvb:focus-visible{outline:0;box-shadow:0 0 0 2px var(--bg),0 0 0 4px #fff,0 0 22px var(--c);transform:scale(1.06)}
+ .lvb:hover{border-color:#fff}
+ .lvb.busy{background:linear-gradient(90deg,var(--c) calc(var(--p,0)*100%),rgba(0,0,0,.35) 0);color:#fff;animation:pulse .9s ease-in-out infinite alternate}
+ @keyframes pulse{to{box-shadow:0 0 18px var(--c)}}
+ /* the player */
+ #stage{position:fixed;inset:0;background:#05050a;overflow:hidden}
+ #vid{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none}
+ #c{position:absolute;inset:0;width:100%;height:100%}
+ .hud{position:absolute;top:12px;left:12px;width:260px;max-height:calc(100vh - 24px);overflow:auto;background:rgba(8,9,16,.86);border:1px solid var(--line);
+  border-left:4px solid var(--acc);padding:12px;display:flex;flex-direction:column;gap:10px;transition:opacity .4s}
+ #stage.run .hud{opacity:.12} #stage.run .hud:hover,#stage.run .hud:focus-within{opacity:1}
+ #back{padding:6px 10px;font-size:15px}
+ #stitle{font:italic 900 19px/1.15 system-ui;text-transform:uppercase;overflow-wrap:anywhere}
+ #diffs{display:flex;flex-wrap:wrap;gap:5px} #diffs .lvb{min-width:38px;height:36px} #diffs .lvb b{font-size:18px}
+ .keys{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;font-size:11px;color:var(--dim);text-transform:uppercase;letter-spacing:.06em}
+ /* dialogs */
+ dialog{background:var(--panel);color:var(--text);border:1px solid var(--line);border-top:4px solid var(--acc);border-radius:0;padding:18px 20px;width:min(460px,calc(100vw - 32px))}
+ dialog::backdrop{background:rgba(0,0,0,.6)}
+ #opts label{display:flex;align-items:center;gap:12px;margin:0 0 12px} #opts label>span:first-child{width:84px;flex:none;font-size:12px;color:var(--dim)}
+ #opts input[type=range]{flex:1} #opts input[type=number]{width:90px} output{min-width:3em;color:var(--dim);font-size:13px}
+ .chip{display:inline-flex;align-items:center;background:var(--panel2);border:1px solid #3d4168;border-bottom-width:3px;border-radius:4px;padding:1px 0 1px 8px;margin:2px;font-size:12px;font-weight:800}
+ .chip button{border:0;background:none;padding:2px 6px;color:var(--dim);font-size:13px}
+ #ptab{width:100%;border-collapse:collapse;margin-bottom:6px} #ptab th{text-align:left;width:44px;padding:6px 0;font-size:22px;color:var(--dim)} #ptab td{padding:3px 0}
+ #ptab td:last-child{width:40px;text-align:right} #ptab tr.lit th{color:var(--acc)}
+ .cap{min-height:24px;display:flex;gap:8px;align-items:center;color:var(--acc);font-weight:900;font-style:italic;text-transform:uppercase} #cap:empty+kbd{display:none}
+ #gpseen{min-height:16px;margin-bottom:12px}
+ [hidden]{display:none!important}
+</style></head><body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="ar" viewBox="-32 -32 64 64"><path d="M0 28L-26 2H-11V-26H11V2H26Z" fill="currentColor" stroke="#0b0c14" stroke-width="3.5" stroke-linejoin="round"/></symbol></svg>
+<div id="home">
+ <header><h1>Step Chart <i>Maker</i></h1><span id="wstat"></span><button id="b-opt">Options</button><button id="b-pads">Controls</button></header>
+ <p id="snote" class="err small" hidden></p>
+ <div class="cols">
+  <section>
+   <label class="drop" id="drop"><input type="file" id="file" accept="audio/*,video/*,.ogg,.oga,.mp3,.wav,.flac,.m4a,.aac,.opus,.mp4,.m4v,.mov,.webm">
+    <span class="arrows" aria-hidden="true"><svg style="--r:90deg;color:#f0485e"><use href="#ar"/></svg><svg style="--r:0deg;color:#4a84f0"><use href="#ar"/></svg><svg style="--r:180deg;color:#f0c43a"><use href="#ar"/></svg><svg style="--r:-90deg;color:#3fd07e"><use href="#ar"/></svg></span>
+    <b class="hv">Drop audio or video</b><span class="btn">Choose file</span>
+    <small>MP3 OGG WAV FLAC M4A MP4 MOV WEBM</small></label>
+   <p class="note">Nothing is uploaded</p>
+   <div id="work" hidden>
+    <p id="fname"></p>
+    <label><span class="hv">Title</span><input id="title" autocomplete="off"></label>
+    <label><span class="hv">Artist</span><input id="artist" autocomplete="off"></label>
+    <p id="ptext"></p><progress id="bar" max="1" value="0"></progress>
+   </div>
+  </section>
+  <section id="wheel" hidden><ul id="songs"></ul></section>
+ </div>
+</div>
+
+<div id="stage" hidden>
+ <video id="vid" muted playsinline preload="auto" hidden></video>
+ <canvas id="c"></canvas>
+ <div class="hud">
+  <div class="row"><button id="back" aria-label="Back">←</button><kbd>Esc</kbd></div>
+  <div id="stitle"></div><div id="ssub" class="dim small"></div>
+  <div id="diffs"></div><p id="lmsg" class="msg"></p>
+  <div class="row"><button id="b-opt2">Options</button><button id="b-pads2">Controls</button><button id="dl" title="Unzip into ITGmania/Songs/&lt;pack&gt;/">Download</button></div>
+  <p class="keys"><kbd>Space</kbd>Play <kbd>R</kbd>Restart <kbd id="keyhint"></kbd></p>
+ </div>
+</div>
+
+<dialog id="opts" aria-labelledby="opts-h"><form method="dialog">
+ <h2 id="opts-h">Options</h2>
+ <label><span>Speed</span><select id="o-mod"><option value="X">X</option><option value="C">C</option><option value="M">M</option></select><input type="number" id="o-speed"></label>
+ <label><span>Mini</span><input type="range" id="o-mini" min="0" max="100" step="5"><output id="o-miniv"></output></label>
+ <label><span>Reverse</span><input type="checkbox" id="o-rev"></label>
+ <label><span>Turn</span><select id="o-turn"><option value="none">None</option><option value="mirror">Mirror</option><option value="left">Left</option><option value="right">Right</option><option value="shuffle">Shuffle</option></select></label>
+ <label><span>Filter</span><input type="range" id="o-filter" min="0" max="100" step="5"><output id="o-filterv"></output></label>
+ <label><span>Offset</span><input type="number" id="o-off" min="-300" max="500" step="5"><span class="dim small">ms</span></label>
+ <div class="row"><span class="grow"></span><button class="primary">Done</button></div>
+</form></dialog>
+
+<dialog id="pads" aria-labelledby="pads-h"><form method="dialog">
+ <h2 id="pads-h">Controls</h2>
+ <table id="ptab"></table>
+ <p class="cap"><span id="cap"></span><kbd>Esc</kbd></p>
+ <p class="dim small" id="gpseen"></p>
+ <div class="row"><button type="button" id="mapall">Map all</button><button type="button" id="preset">Reset</button><span class="grow"></span><button class="primary">Done</button></div>
+</form></dialog>
+<script src="app.js"></script>
+</body></html>

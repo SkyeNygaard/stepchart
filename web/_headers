@@ -1,0 +1,23 @@
+# HTTP headers for Cloudflare Pages; `wrangler pages dev web` applies them locally too. Why they exist: web/README.md.
+# A request gets the headers of EVERY rule its path matches, in file order, and a header set twice is joined with a comma,
+# so a narrower rule first detaches the header ("! Name") and then sets its own. Limits: 100 rules, 2,000 characters a line.
+
+/*
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Embedder-Policy: require-corp
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; media-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  X-Content-Type-Options: nosniff
+  Cache-Control: no-cache
+
+# Names under vendor/ and models/ change whenever their contents do (version or hash in the name), so a browser may keep them.
+/vendor/*
+  ! Cache-Control
+  Cache-Control: public, max-age=31536000, immutable
+
+/models/*
+  ! Cache-Control
+  Cache-Control: public, max-age=31536000, immutable
+
+/models/meta.json
+  ! Cache-Control
+  Cache-Control: no-cache

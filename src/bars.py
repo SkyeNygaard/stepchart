@@ -1,0 +1,303 @@
+"""Rhythm one bar at a time, with a style code.
+
+The step-by-step chooser (rhythm.py) writes stretches of near-identical bars; human charters switch often between a few
+clearly different bar rhythms (README, Results 11). This model takes one decision per bar: which rhythm - one of the
+stock of 16th-note patterns human charts use - given what the timing model thinks of the bar's sixteen positions, the
+rhythms already chosen, the level, and a style code. Style codes are groups of human charts that are put together alike
+(how often a bar repeats, how much the step count jumps from bar to bar, how many different rhythms, how many rests):
+told a chart's style in training, the model no longer has to average over every charter; at generation each song draws
+one style and keeps it.
+
+  python src/bars.py prep [device]      what the timing model thinks of every 16th of every bar of every chart -> data/bars/
+  python src/bars.py train --name b1    styles + model -> runs/b1/
+  python src/bars.py eval --name b1     validation charts: agreement, human-likeness and variety of the rhythms it writes
+"""
+import argparse, json, math, os, pathlib, pickle, sys, time
+os.environ.setdefault("PYTORCH_MPS_HIGH_WATERMARK_RATIO", "0.7")
+os.environ.setdefault("PYTORCH_MPS_LOW_WATERMARK_RATIO", "0.0")
+os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
+sys.path.insert(0, str(pathlib.Path(__file__).parent))
+import numpy as np
+
+OTHER = 0                 # token for a bar whose rhythm is not in the stock (rare patterns, triplets, swung notes)
+NSTYLE = 8                # number of style codes; code 0 means "not told"
+CTX = 64                  # bars the model sees at once
+POP = np.array([bin(i).count("1") for i in range(1 << 16)])
+
+
+def bar_view(c, lag, near, onset, events):
+    """One chart as bars. near / onset / events: per 10 ms frame, the timing model's probability (best within 20 ms), the
+    loudness-rise curve in standard deviations, and "something audibly starts here".
+    Returns (what is known about each bar's 16 sixteenth-note positions [bars, 16, 3], the human's rhythm per bar as a
+    16-bit number - bit k set = a step on the k-th sixteenth, -1 if the bar has a step off the 16th grid -, first bar)."""
+    T = len(near); sb = c["beat"][c["is_step"]]
+    b0, b1 = int(np.floor(sb.min() / 4 + 1e-6)), int(np.floor(sb.max() / 4 + 1e-6)) + 1
+    gb = 4 * b0 + np.arange((b1 - b0) * 16) / 4
+    spb = 60 / c["bpm_max"]; rb, rt = c["beat"], c["t"]
+    t = np.interp(gb, rb, rt)
+    t = np.where(gb < rb[0], rt[0] - (rb[0] - gb) * spb, np.where(gb > rb[-1], rt[-1] + (gb - rb[-1]) * spb, t))
+    fr = np.clip(np.round(t * 100).astype(int) + lag, 0, T - 1)
+    p = np.clip(near[fr], 1e-4, 1 - 1e-4)
+    feats = np.stack([np.log(p / (1 - p)), np.clip(onset[fr], -2, 6), events[fr]], 1).reshape(b1 - b0, 16, 3).astype(np.float16)
+    pat = np.zeros(b1 - b0, np.int32); tick = np.round(sb * 48).astype(int)
+    for tk in tick:
+        i = tk // 192 - b0
+        pat[i] = -1 if (tk % 12 or pat[i] < 0) else pat[i] | (1 << ((tk % 192) // 12))
+    return feats, pat, b0
+
+
+def frame_curves(mel, prob):
+    from chart import onset_strength
+    widen = lambda x: np.maximum.reduce([np.roll(x, d) for d in (-2, -1, 0, 1, 2)])
+    on = onset_strength(np.asarray(mel, np.float32)); z = (on - on.mean()) / (on.std() + 1e-6)
+    z = np.concatenate([z, np.zeros(max(len(prob) - len(z), 0), np.float32)])[: len(prob)]
+    return widen(prob), widen(z), (widen(z) > 0.5).astype(np.float32)
+
+
+def prep(dev):
+    import torch
+    from place import index, usable, song_inputs, STYLES
+    from place3 import load_model, predict3, condition, PACK_INDEX, meter_index
+    from packs import FANMIX
+    meta = json.load(open("runs/meta.json")); dev = torch.device(dev)
+    model, ck = load_model(meta["placer"], dev); key = ck.get("level_key", "meter")
+    out = pathlib.Path("data/bars"); out.mkdir(parents=True, exist_ok=True)
+    S = [s for s in index() if usable(s) and s.get("q", 1) > 0 and s["pack"] not in FANMIX and pathlib.Path(f"data/beats/{s['id']}.npz").exists()]
+    for split in ("val", "test", "train"):
+        rows, t0 = [], time.time()
+        for n, s in enumerate([s for s in S if s["split"] == split]):
+            mel, beat = song_inputs(s)
+            for c in s["charts"]:
+                if c["slot"] > 4 or c["n_stops"] or c["is_step"].sum() < 16:
+                    continue
+                pack, meter, _ = condition(s, c, "level", key)
+                prob = predict3(model, mel, beat, c["slot"], STYLES[s["style"]], dev, pack, meter)
+                feats, pat, b0 = bar_view(c, s["lag"], *frame_curves(mel, prob))
+                rows.append(dict(song=s["id"], slot=c["slot"], meter=meter, pack=pack, style=STYLES[s["style"]], gold=bool(s.get("gold")),
+                                 q=float(s.get("q", 1.0)), feats=feats, pat=pat, b0=b0))
+            if n % 200 == 0:
+                print(split, n, "songs", len(rows), "charts", f"{time.time() - t0:.0f} s", flush=True)
+        pickle.dump(rows, open(out / f"{split}.pkl", "wb"))
+        print("wrote", split, len(rows), "charts", flush=True)
+
+
+NAMES = ["bar same as the one before", "different rhythms per 100 bars", "change in steps from bar to bar", "same step count as the bar before",
+         "empty bars", "steps per bar", "steps on odd sixteenths", "steps on off-beat eighths", "bars filled by the 4 favourite rhythms, %",
+         "bars repeating a rhythm from 1, 2, 4 or 8 bars back, per 100", "next bar's step count alike (-1..1)"]
+STYLE_DIMS = [0, 1, 2, 4, 5, 6, 7]      # the measures that define a style
+
+
+def describe(pat):
+    """How a chart is put together, from its bar rhythms (16-bit numbers, -1 = a bar outside the 16th grid): NAMES."""
+    from collections import Counter
+    pat = np.asarray(pat); ok = pat >= 0; q = pat[ok]; n = POP[q]
+    pair = ok[1:] & ok[:-1]; a, b = pat[:-1][pair], pat[1:][pair]; na, nb = POP[a], POP[b]
+    busy = q[n >= 2]; cnt = Counter(busy.tolist())
+    rep = sum(1 for i in range(len(pat)) if pat[i] >= 0 and POP[pat[i]] >= 3 and any(i >= k and pat[i - k] == pat[i] for k in (1, 2, 4, 8)))
+    like = float(np.corrcoef(na, nb)[0, 1]) if len(na) > 4 and na.std() > 0 and nb.std() > 0 else 0.0
+    tot = max(n.sum(), 1)
+    return np.array([np.mean(a == b) if len(a) else 0, 100 * len(cnt) / max(len(busy), 1), np.abs(na - nb).mean() if len(a) else 0,
+                     np.mean(na == nb) if len(a) else 0, np.mean(q == 0) if len(q) else 0, n.mean() if len(n) else 0, POP[q & 0xAAAA].sum() / tot,
+                     POP[q & 0x4444].sum() / tot, 100 * sum(sorted(cnt.values())[-4:]) / max(len(busy), 1), 100 * rep / max(len(pat), 1), like], np.float64)
+
+
+def fit_styles(rows, seed=0):
+    """Group the training charts into NSTYLE styles. Each measure is first put on the scale of its own difficulty, so a
+    style is a way of charting, not a difficulty. Returns what is needed to give any chart its code."""
+    from sklearn.cluster import KMeans
+    D = np.array([describe(r["pat"])[STYLE_DIMS] for r in rows]); slot = np.array([r["slot"] for r in rows])
+    mean = np.array([D[slot == k].mean(0) for k in range(5)]); std = np.array([D[slot == k].std(0) + 1e-6 for k in range(5)])
+    km = KMeans(NSTYLE, n_init=5, random_state=seed).fit((D - mean[slot]) / std[slot])
+    return {"mean": mean, "std": std, "centres": km.cluster_centers_, "share": np.bincount(km.labels_, minlength=NSTYLE) / len(rows)}
+
+
+def style_code(pat, slot, st):
+    """1..NSTYLE: the style whose centre this chart is closest to."""
+    z = (describe(pat)[STYLE_DIMS] - st["mean"][slot]) / st["std"][slot]
+    return int(np.argmin(((st["centres"] - z) ** 2).sum(1))) + 1
+
+
+def twin_bars(feats):
+    """For every bar: the earlier bar, at least two back, that the timing model and the loudness curve make look most
+    like it (or -1), and how alike (-1..1)."""
+    v = feats.reshape(len(feats), -1).astype(np.float32); v = (v - v.mean(0)) / (v.std(0) + 1e-6)
+    v = v / (np.linalg.norm(v, axis=1, keepdims=True) + 1e-9); sim = v @ v.T
+    twin = np.full(len(v), -1); alike = np.zeros(len(v), np.float32)
+    for i in range(2, len(v)):
+        j = int(sim[i, :i - 1].argmax())
+        if sim[i, j] >= 0.5:
+            twin[i], alike[i] = j, sim[i, j]
+    return twin, alike
+
+
+def inputs(r, tok, V, a, b):
+    """Model inputs for bars a..b-1 of chart r, given the tokens of all bars before each of them (tok)."""
+    f = r["feats"].astype(np.float32) * np.array([1 / 3, 1 / 2, 1], np.float32)
+    nxt = np.concatenate([f[1:], np.zeros_like(f[:1])])
+    if "twin" not in r:
+        r["twin"], r["alike"] = twin_bars(r["feats"])
+    tw = r["twin"][a:b]; has = tw >= 0
+    return (np.concatenate([f[a:b].reshape(b - a, -1), nxt[a:b].reshape(b - a, -1)], 1),
+            np.concatenate([[V if a == 0 else tok[a - 1]], tok[a:b - 1]]).astype(np.int64),
+            np.where(has, tok[np.maximum(tw, 0)], V + 1).astype(np.int64), np.stack([r["alike"][a:b] * has, has], 1).astype(np.float32),
+            np.minimum(np.arange(a, b), 255).astype(np.int64), ((r["b0"] + np.arange(a, b)) % 8).astype(np.int64))
+
+
+def build(V, n_packs, d=256, layers=6, heads=4):
+    import torch, torch.nn as nn
+
+    class Bars(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.feat, self.prev, self.ref, self.refsim = nn.Linear(96, d), nn.Embedding(V + 1, d), nn.Embedding(V + 2, d), nn.Linear(2, d)
+            self.pos, self.phase = nn.Embedding(256, d), nn.Embedding(8, d)
+            self.slot, self.meter, self.pack, self.fam, self.code = nn.Embedding(6, d), nn.Embedding(26, d), nn.Embedding(n_packs + 1, d), nn.Embedding(4, d), nn.Embedding(NSTYLE + 1, d)
+            self.tf = nn.TransformerEncoder(nn.TransformerEncoderLayer(d, heads, 4 * d, 0.1, "gelu", batch_first=True, norm_first=True), layers)
+            self.norm, self.out = nn.LayerNorm(d), nn.Linear(d, V)
+
+        def forward(self, feat, prev, ref, refsim, pos, phase, slot, meter, pack, fam, code):
+            x = self.feat(feat) + self.prev(prev) + self.ref(ref) + self.refsim(refsim) + self.pos(pos) + self.phase(phase)
+            x = x + (self.slot(slot) + self.meter(meter) + self.pack(pack) + self.fam(fam) + self.code(code)).unsqueeze(1)
+            L = x.shape[1]; mask = torch.triu(torch.full((L, L), float("-inf"), device=x.device), 1)
+            return self.out(self.norm(self.tf(x, mask=mask)))
+    return Bars()
+
+
+def load_model(name, dev):
+    import torch
+    ck = torch.load(f"runs/{name}/best.pt", map_location="cpu", weights_only=False)
+    model = build(len(ck["vocab"]), ck["n_packs"]).to(dev).eval(); model.load_state_dict(ck["model"])
+    return model, ck
+
+
+def train(a):
+    import torch, torch.nn.functional as F
+    from place3 import PACK_INDEX
+    dev = torch.device(a.device); out = pathlib.Path("runs") / a.name; out.mkdir(parents=True, exist_ok=True)
+    tr, va = pickle.load(open(f"data/bars/{a.train_on}.pkl", "rb")), pickle.load(open("data/bars/val.pkl", "rb"))
+    from collections import Counter
+    cnt = Counter(int(x) for r in tr for x in r["pat"] if x >= 0)
+    vocab = np.array([-1] + [k for k, v in cnt.most_common(4095) if v >= 3]); V = len(vocab)      # token 0 = OTHER
+    tok_of = np.zeros(1 << 16, np.int64); tok_of[vocab[1:]] = np.arange(1, V)
+    st = fit_styles(tr)
+    for r in tr + va:
+        r["tok"] = np.where(r["pat"] >= 0, tok_of[np.maximum(r["pat"], 0)], OTHER); r["code"] = style_code(r["pat"], r["slot"], st)
+    cover = np.mean([np.mean(r["tok"] > 0) for r in va])
+    print(f"{len(tr)} training charts, {len(va)} validation charts; stock of {V - 1} bar rhythms covers {cover:.1%} of validation bars", flush=True)
+    print("styles (share of charts; each measure in standard deviations from its difficulty's average):")
+    for k in range(NSTYLE):
+        print(f"  style {k + 1}: {st['share'][k]:5.1%}  " + "  ".join(f"{NAMES[j][:22]} {st['centres'][k][i]:+.1f}" for i, j in enumerate(STYLE_DIMS)), flush=True)
+    model = build(V, len(PACK_INDEX)).to(dev)
+    rng = np.random.default_rng(0); w = np.array([r["q"] for r in tr]); w = w / w.sum()
+    def batch(rows, train_mode):
+        cols = [[] for _ in range(13)]
+        for r in rows:
+            n = len(r["tok"]); a0 = int(rng.integers(0, max(n - CTX, 0) + 1)) if train_mode else 0; b0 = min(a0 + CTX, n); m = b0 - a0
+            x = inputs(r, r["tok"], V, a0, b0); pad = lambda z, v=0: np.concatenate([z, np.full((CTX - m,) + z.shape[1:], v, z.dtype)])
+            told = not train_mode or rng.random() > 0.15
+            vals = [pad(x[0]), pad(x[1]), pad(x[2], V + 1), pad(x[3]), pad(x[4]), pad(x[5]), r["slot"], r["meter"], r["pack"] if (not train_mode or rng.random() > 0.25) else 0,
+                    r["style"], r["code"] if told else 0, pad(r["tok"][a0:b0]), pad(np.ones(m, np.float32))]
+            for c_, v_ in zip(cols, vals):
+                c_.append(v_)
+        return [torch.from_numpy(np.stack(c_) if isinstance(c_[0], np.ndarray) else np.array(c_, np.int64)).to(dev) for c_ in cols]
+    def loss_of(b):
+        logit = model(*b[:11]); ce = F.cross_entropy(logit.transpose(1, 2), b[11], reduction="none")
+        return (ce * b[12]).sum() / b[12].sum(), ((logit.argmax(-1) == b[11]).float() * b[12]).sum() / b[12].sum()
+    opt = torch.optim.AdamW(model.parameters(), lr=a.lr, weight_decay=0.05); sched = torch.optim.lr_scheduler.OneCycleLR(opt, a.lr, total_steps=a.steps, pct_start=0.05)
+    best, run, t0 = 1e9, 0.0, time.time()
+    for step in range(1, a.steps + 1):
+        l, _ = loss_of(batch([tr[i] for i in rng.choice(len(tr), a.batch, p=w)], True))
+        opt.zero_grad(set_to_none=True); l.backward(); torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0); opt.step(); sched.step()
+        run = l.item() if step == 1 else 0.98 * run + 0.02 * l.item()
+        if step % 500 == 0 or step == a.steps:
+            model.eval()
+            with torch.no_grad():
+                r = np.mean([[x.item() for x in loss_of(batch(va[i:i + 128], False))] for i in range(0, len(va), 128)], 0)
+            model.train()
+            print(f"step {step} train {run:.3f} | validation: choices per bar {math.exp(r[0]):.2f}, exact rhythm {r[1]:.1%} | {(time.time() - t0) / step:.2f} s/step", flush=True)
+            if r[0] < best:
+                best = r[0]
+                torch.save({"model": model.state_dict(), "vocab": vocab, "styles": st, "n_packs": len(PACK_INDEX), "step": step, "val": r.tolist()}, out / "best.pt")
+
+
+def write_rhythms(model, ck, charts, dev, temp=1.0, bonus=None, seed=0):
+    """Draw a rhythm for every bar of several charts side by side. charts: dicts with feats [bars, 16, 3], b0, slot, meter,
+    pack, style, code, and optionally allowed [bars] (16-bit masks: positions the chart may use).
+    bonus [charts]: added to a rhythm's score per step it has (a dial for busier / sparser).
+    Returns one array of 16-bit rhythms per chart."""
+    import torch
+    vocab = ck["vocab"]; V = len(vocab); vp = np.maximum(vocab, 0); pop = torch.from_numpy(POP[vp].astype(np.float32))
+    n = [len(c["feats"]) for c in charts]; toks = [np.zeros(k, np.int64) for k in n]
+    gens = [np.random.default_rng([seed, i]) for i in range(len(charts))]
+    bonus = np.zeros(len(charts), np.float32) if bonus is None else np.asarray(bonus, np.float32)
+    one = lambda key: torch.tensor([c[key] for c in act_c], dtype=torch.long, device=dev)
+    with torch.no_grad():
+        for i in range(max(n)):
+            act = [j for j in range(len(charts)) if n[j] > i]; act_c = [charts[j] for j in act]; a = max(0, i + 1 - CTX)
+            xs = [inputs(charts[j], toks[j], V, a, i + 1) for j in act]
+            ten = lambda k: torch.from_numpy(np.stack([x[k] for x in xs])).to(dev)
+            logit = model(ten(0), ten(1), ten(2), ten(3), ten(4), ten(5), one("slot"), one("meter"), one("pack"), one("style"), one("code"))[:, -1].cpu()
+            logit = logit / temp + torch.from_numpy(bonus[act])[:, None] * pop[None]
+            logit[:, OTHER] = -1e9
+            for r, j in enumerate(act):
+                lg = logit[r].numpy().astype(np.float64)
+                if charts[j].get("allowed") is not None:
+                    lg[(vp & ~int(charts[j]["allowed"][i])) != 0] = -1e9
+                e = np.exp(lg - lg.max()); toks[j][i] = gens[j].choice(V, p=e / e.sum())
+    return [vp[t] for t in toks]
+
+
+def evaluate(a):
+    import torch
+    from sklearn.ensemble import HistGradientBoostingClassifier
+    from sklearn.metrics import roc_auc_score
+    from sklearn.model_selection import GroupKFold
+    dev = torch.device(a.device); model, ck = load_model(a.name, dev); st = ck["styles"]
+    va = [r for r in pickle.load(open(f"data/bars/{a.split}.pkl", "rb")) if np.mean(r["pat"] >= 0) > 0.9 and len(r["pat"]) >= 16][: a.limit]
+    for r in va:
+        r["code"] = style_code(r["pat"], r["slot"], st)
+    rng = np.random.default_rng(0); song_code = {}
+    drawn = [song_code.setdefault(r["song"], int(rng.choice(NSTYLE, p=st["share"])) + 1) for r in va]
+    # the consensus on the same grid: every sixteenth the timing model rates above a bar, the bar set per difficulty so that
+    # as many steps come out as the human charts have
+    cons = [None] * len(va)
+    for k in range(5):
+        ids = [i for i, r in enumerate(va) if r["slot"] == k]
+        if ids:
+            lg = np.concatenate([va[i]["feats"][..., 0].ravel() for i in ids]); want = sum(POP[np.maximum(va[i]["pat"], 0)].sum() for i in ids)
+            thr = np.sort(lg)[::-1][min(int(want), len(lg) - 1)]
+            for i in ids:
+                cons[i] = ((va[i]["feats"][..., 0] > thr) * (1 << np.arange(16))).sum(1).astype(np.int64)
+    variants = {"consensus of the timing model": cons}
+    for label, codes in (("bar model, told the human chart's style", [r["code"] for r in va]), ("bar model, style drawn per song", drawn), ("bar model, no style told", [0] * len(va))):
+        variants[label] = write_rhythms(model, ck, [dict(r, code=c) for r, c in zip(va, codes)], dev, seed=1)
+    human = [r["pat"] for r in va]; group = np.array([r["song"] for r in va]); slot = np.array([r["slot"] for r in va])
+    Dh = np.array([describe(h) for h in human])
+    def agree(h, g):
+        ok = h >= 0; tp = POP[h[ok] & g[ok]].sum(); return 2 * tp / max(POP[h[ok]].sum() + POP[g[ok]].sum(), 1)
+    def judge(Dg):
+        X = np.concatenate([np.column_stack([Dh, slot]), np.column_stack([Dg, slot])]); y = np.r_[np.zeros(len(Dh)), np.ones(len(Dg))]; g2 = np.r_[group, group]; p = np.zeros(len(y))
+        for tr, te in GroupKFold(5).split(X, y, g2):
+            p[te] = HistGradientBoostingClassifier(max_iter=150, learning_rate=0.06, max_leaf_nodes=8, l2_regularization=1.0, random_state=0).fit(X[tr], y[tr]).predict_proba(X[te])[:, 1]
+        return roc_auc_score(y, p)
+    show = [2, 3, 10, 1, 9, 8, 5]
+    print(f"{len(va)} {a.split} charts ({len(set(group))} songs), rhythm only, on the human chart's own bar lines")
+    print(f"{'':42s} agree  judge | " + " | ".join(NAMES[j][:24] for j in show) + " | spread across charts of: bar-to-bar change, different rhythms")
+    print(f"{'human charts':42s}   -      -   | " + " | ".join(f"{Dh[:, j].mean():24.2f}" for j in show) + f" | {Dh[:, 2].std():.2f}, {Dh[:, 1].std():.1f}")
+    for label, G in variants.items():
+        Dg = np.array([describe(g) for g in G])
+        print(f"{label:42s} {np.mean([agree(h, g) for h, g in zip(human, G)]):.3f}  {judge(Dg):.3f} | " + " | ".join(f"{Dg[:, j].mean():24.2f}" for j in show) + f" | {Dg[:, 2].std():.2f}, {Dg[:, 1].std():.1f}", flush=True)
+    # does the style code steer? every chart written in each style in turn
+    some = va[:: max(len(va) // 80, 1)][:80]
+    print("the same charts written in each style (bar-to-bar change | different rhythms per 100 bars | bar same as the one before | steps per bar):")
+    for k in range(1, NSTYLE + 1):
+        D = np.array([describe(g) for g in write_rhythms(model, ck, [dict(r, code=k) for r in some], dev, seed=2)])
+        print(f"  style {k}: {D[:, 2].mean():.2f} | {D[:, 1].mean():5.1f} | {D[:, 0].mean():.2f} | {D[:, 5].mean():.2f}", flush=True)
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser(); ap.add_argument("cmd", choices=["prep", "train", "eval"]); ap.add_argument("device", nargs="?", default="mps")
+    ap.add_argument("--name", default="b1"); ap.add_argument("--steps", type=int, default=8000); ap.add_argument("--batch", type=int, default=64)
+    ap.add_argument("--lr", type=float, default=5e-4); ap.add_argument("--split", default="val"); ap.add_argument("--limit", type=int, default=10 ** 9); ap.add_argument("--train-on", default="train")
+    a = ap.parse_args()
+    {"prep": lambda: prep(a.device), "train": lambda: train(a), "eval": lambda: evaluate(a)}[a.cmd]()

@@ -235,7 +235,7 @@ def notes_block(rows):
     return "\n,\n".join(out)
 
 
-def sm_text(title, artist, music, grid, charts, preview_start=30.0, credit="ddr-chart-gen"):
+def sm_text(title, artist, music, grid, charts, preview_start=30.0, credit="Step Chart Maker"):
     """charts: [(difficulty name or slot number, meter, rows dict, description)]. Several charts may be named "Edit"."""
     head = (f"#TITLE:{title};\n#SUBTITLE:;\n#ARTIST:{artist};\n#CREDIT:{credit};\n#MUSIC:{music};\n"
             f"#OFFSET:{grid.offset:.4f};\n#SAMPLESTART:{preview_start:.3f};\n#SAMPLELENGTH:15.000;\n#SELECTABLE:YES;\n"

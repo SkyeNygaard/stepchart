@@ -55,14 +55,15 @@ function press(b, when){
   if (capture) return bind(b);
   const c = panelOf[b]; if (c === undefined) return;
   const was = isDown(c); held.add(b); if (was) return;
-  if (!$('stage').hidden && !document.querySelector('dialog[open]') && src && !auto){ engaged = true; hit(c, songTime(when) - opt.offset / 1000); } }
+  if (!$('stage').hidden && !document.querySelector('dialog[open]') && src && !auto){ if (!engaged) for (let i = 0; i < p0; i++) if (st[i] === 0) st[i] = 3;   // went by before the first step: not scored
+    engaged = true; hit(c, songTime(when) - opt.offset / 1000); } }
 function pollPads(){   // gamepads have no events for buttons: look every frame and act on changes
   const pads = navigator.getGamepads ? [...navigator.getGamepads()].filter(Boolean) : [], act = new Set(), now = performance.now();
   let ts = 0;
   for (const p of pads){ const mine = new Set();
     p.buttons.forEach((x, i) => { if (x.pressed || x.value > 0.5) mine.add('pad:b' + i); });
     p.axes.forEach((v, i) => { if (v > 0.5) mine.add(`pad:a${i}+`); if (v < -0.5) mine.add(`pad:a${i}-`); });
-    if (!padSeen.has(p.index)){ padSeen.add(p.index); mine.forEach(b => padDown.add(b)); }   // what is already down when a pad appears is its resting state
+    if (!padSeen.has(p.index)){ padSeen.add(p.index); mine.forEach(b => b.startsWith('pad:a') && padDown.add(b)); }   // an axis already off centre when a pad appears is where it rests; a button is the press that revealed the pad
     mine.forEach(b => act.add(b)); ts = Math.max(ts, p.timestamp || 0); }
   const when = ts > now - 100 && ts <= now ? ts : now;   // the pad's own time of change, when it gives a plausible one
   for (const b of act) if (!padDown.has(b)) press(b, when);
@@ -81,11 +82,11 @@ addEventListener('keydown', e => {
   // a closed dialog hands focus back to the button that opened it: Space or a step must not press that button again
   if (playing && e.target.tagName == 'BUTTON' && (e.code == 'Space' || panelOf[b] !== undefined)) e.target.blur();
   if (panelOf[b] !== undefined){ if (playing) e.preventDefault(); if (!e.repeat) press(b, e.timeStamp); return; }
-  if (!playing) return;
+  if (!playing || e.repeat) return;
   if (e.code == 'Space'){ e.preventDefault(); src ? pause() : play(); }
   else if (e.code == 'KeyR'){ e.preventDefault(); restart(); }
   else if (e.code == 'Escape'){ e.preventDefault(); back(); } });
-for (const [b, d] of [['b-opt', 'opts'], ['b-opt2', 'opts'], ['b-pads', 'pads'], ['b-pads2', 'pads']]) $(b).onclick = () => { if (d == 'opts') showOpts(); $(d).showModal(); pollPads(); };
+for (const [b, d] of [['b-opt', 'opts'], ['b-opt2', 'opts'], ['b-pads', 'pads'], ['b-pads2', 'pads']]) $(b).onclick = () => { pause(); if (d == 'opts') showOpts(); $(d).showModal(); pollPads(); };
 document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('#stage button'); if (b) b.blur(); });   // Space must not re-press a button
 
 // ---------------------------------------------------------------- storage: IndexedDB, with this session's memory as the fallback
@@ -118,7 +119,10 @@ async function audioOf(id){ if (!blobs.has(id)){ const b = await tx('readonly', 
 async function del(id){ mem.delete(id); blobs.delete(id); saved.delete(id); try { await tx('readwrite', t => { t.objectStore('songs').delete(id); t.objectStore('audio').delete(id); }); } catch (e) {} }
 
 // ---------------------------------------------------------------- audio helpers
-const decodeAt = (ab, rate) => new OfflineAudioContext(1, 1, rate).decodeAudioData(ab);   // decodes and resamples to `rate` (and takes ab)
+const decodeAt = (ab, rate) => new OfflineAudioContext(1, 1, rate).decodeAudioData(ab).then(stereo);   // decodes and resamples to `rate` (and takes ab)
+async function stereo(b){   // more than two channels (5.1): Web Audio's own downmix to two, which keeps the centre channel
+  if (b.numberOfChannels <= 2) return b;
+  const c = new OfflineAudioContext(2, b.length, b.sampleRate), s = c.createBufferSource(); s.buffer = b; s.connect(c.destination); s.start(); return c.startRendering(); }
 function mono(b){   // what ffmpeg's "-ac 1" gave the models in training: (L + R) / sqrt(2) for stereo, not the average
   if (b.numberOfChannels < 2) return b.getChannelData(0).slice();
   const L = b.getChannelData(0), R = b.getChannelData(1), m = new Float32Array(b.length);
@@ -184,7 +188,7 @@ async function exportZip(id, show = () => {}){   // show(text, fraction or null)
   const f = await audioOf(id), safe = folderOf(s); show('Audio', null);
   // Ogg is copied as is (ITGmania reads it exactly); anything else becomes a WAV made from this browser's decode, which is the
   // timeline the chart was written against (MP3 players disagree by tens of milliseconds about where an MP3 starts).
-  const music = s.music.endsWith('.ogg') ? f : wav(await new OfflineAudioContext(2, 1, 44100).decodeAudioData(await f.arrayBuffer()));
+  const music = s.music.endsWith('.ogg') ? f : wav(await stereo(await new OfflineAudioContext(2, 1, 44100).decodeAudioData(await f.arrayBuffer())));
   const files = [[`${safe}/${safe}.sm`, smOut(s)], [`${safe}/${s.music}`, music]];
   if (s.video) files.push([`${safe}/${safe}.${s.video}`, f]);
   return zip(files, x => show('Zip', x)); }
@@ -203,10 +207,10 @@ function worker(){ return genReady || (genReady = new Promise((ok, no) => {
   const fail = msg => { const e = new Error(msg); waiting.splice(0).forEach(w => w.no(e)); no(e); if (gen) gen.terminate(); gen = null; genReady = null;
     wstat('Error: ' + msg, null, true); };
   try { gen = new Worker(oneThread ? 'worker.js?threads=1' : 'worker.js'); } catch (e) { return fail(e.message); }
-  // Loading talks every MB; 30 s of silence before 'ready' means the many-thread runtime hung: start over on one thread.
-  const stuck = () => { if (oneThread) return fail('Stuck loading'); console.warn('chart maker: no answer for 30 s, starting again on one thread'); oneThread = true; gen.terminate(); gen = null; genReady = null; worker().then(ok, no); };
-  let quiet = setTimeout(stuck, 30000);
-  gen.onmessage = ({data: m}) => { clearTimeout(quiet); if (!readyAt && m.type != 'ready' && m.type != 'error') quiet = setTimeout(stuck, 30000);
+  // Loading talks every MB; 60 s of silence before 'ready' means the many-thread runtime hung: start over on one thread.
+  const stuck = () => { if (oneThread) return fail('Stuck loading'); console.warn('chart maker: no answer for 60 s, starting again on one thread'); oneThread = true; gen.terminate(); gen = null; genReady = null; worker().then(ok, no); };
+  let quiet = setTimeout(stuck, 60000);
+  gen.onmessage = ({data: m}) => { clearTimeout(quiet); if (!readyAt && m.type != 'ready' && m.type != 'error') quiet = setTimeout(stuck, 60000);
     const mine = waiting.filter(w => w.id === m.id);
     if (m.type == 'ready'){ readyAt = performance.now(); wstat(''); ok(gen); }
     else if (m.type == 'progress' && m.stage == 'load'){ wstat(...stepOf(m));
@@ -216,7 +220,8 @@ function worker(){ return genReady || (genReady = new Promise((ok, no) => {
       for (const w of mine) if (w.kind == m.type && (m.type == 'levels' || (w.levels == 'all' ? m.complete : w.levels.every(l => m.written.includes(l))))){
         waiting.splice(waiting.indexOf(w), 1); w.ok(m); } }
     else if (m.type == 'error'){ if (m.id == null) return fail(m.message);
-      if (mine.length){ waiting.splice(waiting.indexOf(mine[0]), 1); mine[0].no(Object.assign(new Error(m.message), {code: m.code})); } } };
+      if (mine.length){ waiting.splice(waiting.indexOf(mine[0]), 1); mine[0].no(Object.assign(new Error(m.message), {code: m.code})); }
+      if (/fatal error|out of memory|memory access out of bounds/i.test(m.message)){ const e = new Error(brief(m.message)); waiting.splice(0).forEach(w => w.no(e)); gen.terminate(); gen = null; genReady = null; } } };
   gen.onerror = e => { e.preventDefault(); fail(e.message || 'load failed'); }; })); }
 function ask(msg, show, transfer){ return new Promise((ok, no) => {   // waits for 'ready': a file chosen while the worker loads just waits
   waiting.push({id: msg.id, kind: msg.type == 'analyse' ? 'levels' : 'charts', levels: msg.levels, ok, no, show});
@@ -248,12 +253,13 @@ async function analyse(s, f, show){   // decode in the page, then the worker fin
   // byte; the arrows are sensitive to the last bit of the sound, so a file whose decode differs from ffmpeg's (most
   // 44.1 kHz files, MP3s, AAC's last few ms) gets equally good but different arrows. A video's sound decodes the same way.
   let w; try { w = mono(await decodeAt(await f.arrayBuffer(), 48000)); }
-  catch (e) { throw new Error(isVideoFile(f.type, s.file) ? "Can't read this video's sound: try MP4 (H.264/AAC)" : "Can't read this file"); }
+  catch (e) { throw new Error(isVideoFile(f.type, s.file) ? "Can't read this video: try MP4" : "Can't read this file"); }
   const a = s.asked || s;   // listening again uses the title it first had, so the stored .sm stays the same
   return ask({type: 'analyse', id: s.id, wav: w, rate: 48000, title: a.title, artist: a.artist, music: s.music}, show, [w.buffer]); }
 const again = new Map();   // id -> the analysis being redone, shared by every write that found it missing
 let writing = Promise.resolve();   // one write at a time: another song's re-analysis must not land between this one's and its write
-const write = (...a) => { const p = writing.then(() => write1(...a)); writing = p.catch(() => {}); return p; };
+const serial = f => { const p = writing.then(f); writing = p.catch(() => {}); return p; };
+const write = (...a) => serial(() => write1(...a));
 async function write1(s, levels, show = () => {}){   // levels: [numbers] or 'all' -> s with those charts (and every one written before)
   // The worker answers with all it has written for this song; after a reload it has none, so the ones already stored are
   // asked for again: a chart depends only on its own steps and seed, so they come back exactly as stored.
@@ -278,8 +284,10 @@ function guess(name){   // title and artist from a file name, tidied like genera
   s = s.replace(/\(ID[:\s]*\d+\)/g, '').split(' // ')[0].replace(/^[\s*|\-_~]+|[\s*|\-_~]+$/g, '') || stem;
   const m = s.match(/^(.+?)\s+-\s+(.+)$/);   // "Artist - Title"
   return m ? {artist: m[1].trim(), title: m[2].trim()} : {artist: '', title: s}; }
-const safeName = t => [...t.replace(/[^\p{L}\p{N}_ .,'()&!+-]/gu, '_')].slice(0, 100).join('').replace(/^[.\s]+|[.\s]+$/g, '') || 'song';   // a folder name: no '.'/'..', not too long
+const safeName = t => { const n = [...t.replace(/[^\p{L}\p{N}_ .'()&!+-]/gu, '_')].slice(0, 100).join('').replace(/^[.\s]+|[.\s]+$/g, '') || 'song';   // a folder name: no '.'/'..', not too long,
+  return /^(con|prn|aux|nul|com\d|lpt\d)$/i.test(n) ? n + '_' : n; };   // no comma (it separates #BGCHANGES entries), no Windows device name
 const clean = t => t.replace(/[;:#\\]/g, ' ').replace(/\/(?=\/)/g, '/ ').trim();   // as generate.clean: characters with a meaning inside a .sm
+const brief = m => String(m || '').trim().split('\n').pop().slice(0, 140);   // one short line, never a traceback
 let busy = false, TM = {}, openRow = null;   // TM: when each step of the last makeFromFile ended (performance.now)
 function listening(m){ const [t, f] = stepOf(m); $('ptext').textContent = t; bar($('bar'), f); }
 async function makeSong(f, o = {}){   // -> the saved song, its levels known and none written
@@ -289,13 +297,13 @@ async function makeSong(f, o = {}){   // -> the saved song, its levels known and
   $('title').value = o.title || fn.title; $('artist').value = o.artist || fn.artist; $('work').hidden = false;
   $('fname').textContent = `${f.name} · ${(f.size / 1e6).toFixed(1)} MB`; $('ptext').className = ''; listening({stage: 'decode', done: 0, total: 0});
   try {
-    const video = await hasPicture(f) ? (f.name.match(/\.(\w+)$/) || [, 'mp4'])[1].toLowerCase() : '';
+    const video = await hasPicture(f) ? ((f.name.match(/\.(\w+)$/) || [, 'mp4'])[1].toLowerCase()).replace(/^m4v$/, 'mp4') : '';
     if (isVideoFile(f.type, f.name) && !video) $('fname').textContent += ' · no picture';
     const title = clean($('title').value) || 'Untitled', artist = clean($('artist').value) || 'Unknown artist', safe = safeName(title);
     const s = {id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), title, artist, asked: {title, artist}, file: f.name, video,
-               music: safe + (/\.og[ga]$/i.test(f.name) ? '.ogg' : '.wav'), levels: null, sm: '', chart: null, info: {}, complete: false, created: Date.now()};
+               music: safe + (/\.og[ga]$/i.test(f.name) && !/OpusHead/.test(new TextDecoder('latin1').decode(await f.slice(0, 80).arrayBuffer())) ? '.ogg' : '.wav'), levels: null, sm: '', chart: null, info: {}, complete: false, created: Date.now()};
     TM.id = s.id;
-    const r = await analyse(s, f, listening);
+    const r = await serial(() => analyse(s, f, listening));
     TM.levels = performance.now();
     if (!r.levels.length) throw new Error('No steps found');
     // a title typed while it listened is the song's title (the .sm is renamed on the way out)
@@ -303,14 +311,14 @@ async function makeSong(f, o = {}){   // -> the saved song, its levels known and
     await put(s, f); $('work').hidden = true; openRow = s.id; await refresh();
     const b = $('songs').querySelector(`li[data-id="${s.id}"] .lvb.on`); if (b && $('stage').hidden) b.focus();
     return s;
-  } catch (e) { $('ptext').textContent = e.message; $('ptext').className = 'err'; bar($('bar'), 0); throw e; }
+  } catch (e) { $('ptext').textContent = brief(e.message); $('ptext').className = 'err'; bar($('bar'), 0); throw e; }
   finally { busy = false; } }
 async function playLevel(s, level, b){   // write the level if it is not written yet, then open the player on it
   store.set('level', level);
   if (!writtenOf(s).includes(level)){ const box = b && b.closest('.pick'), msg = box && box.querySelector('.msg');
     if (box){ box.querySelectorAll('button').forEach(x => { x.disabled = true; x.classList.toggle('on', x === b); }); b.classList.add('busy'); }
     try { await write(s, [level], m => { if (msg) msg.textContent = stepText(m); if (b) b.style.setProperty('--p', stepOf(m)[1] || 0); }); }
-    catch (e) { if (msg){ msg.textContent = e.message; msg.classList.add('err'); } if (box) box.querySelectorAll('button').forEach(x => x.disabled = false); if (b) b.classList.remove('busy'); throw e; } }
+    catch (e) { if (msg){ msg.textContent = brief(e.message); msg.classList.add('err'); } if (box) box.querySelectorAll('button').forEach(x => x.disabled = false); if (b) b.classList.remove('busy'); throw e; } }
   return open(s.id, level); }
 async function makeFromFile(f, o = {}){   // for automation: listen, write one level (o.level or the nearest carried), play
   const s = await makeSong(f, o);
@@ -320,7 +328,7 @@ function choose(f){ if (!f) return;
   if (busy){ $('drop').animate([{borderColor: '#ff5470'}, {}], 700); return; }   // one song at a time: a red flash says not now
   makeSong(f).catch(() => {}); }
 $('file').onchange = e => { choose(e.target.files[0]); e.target.value = ''; };
-addEventListener('dragover', e => { if (!$('home').hidden){ e.preventDefault(); $('drop').classList.add('over'); } });
+addEventListener('dragover', e => { e.preventDefault(); if ($('home').hidden) e.dataTransfer.dropEffect = 'none'; else $('drop').classList.add('over'); });
 addEventListener('dragleave', () => $('drop').classList.remove('over'));
 addEventListener('drop', e => { e.preventDefault(); $('drop').classList.remove('over'); if (!$('home').hidden) choose(e.dataTransfer.files[0]); });
 
@@ -362,11 +370,11 @@ function wheel(code){   // keys on the song list: up/down picks a song, left/rig
   if (/Up|Down/.test(code)){ const j = i + (code == 'ArrowUp' ? -1 : 1); if (rows[j]) select(rows[j].dataset.id); return true; }
   bs[(k + (code == 'ArrowLeft' ? bs.length - 1 : 1)) % bs.length].focus(); return true; }
 async function zipButton(b, id, smOnly){ const t = b.textContent; b.disabled = true; b.classList.add('busy');
-  const show = (text, f) => { b.textContent = text; b.style.setProperty('--p', f || 0); };
+  const show = (text, f) => { b.textContent = f == null ? text : `${text} ${Math.round(100 * f)}%`; b.style.setProperty('--p', f || 0); };
   try { const s = await getSong(id);
     if (smOnly){ if (!s.complete) await write(s, 'all', m => show(stepText(m), m.stage == 'arrows' && m.total ? m.done / m.total : null)); download(new Blob([smOut(s)], {type: 'text/plain'}), folderOf(s) + '.sm'); }
     else download(await exportZip(id, show), folderOf(s) + '.zip'); }
-  catch (e) { alert('Download failed: ' + e.message); }
+  catch (e) { alert('Download failed: ' + brief(e.message)); }
   b.disabled = false; b.classList.remove('busy'); b.textContent = t; refresh(); if (song && song.id == id){ setChart(song.chart); diffButtons(); } }
 $('songs').onclick = async e => { const b = e.target.closest('button'); if (!b) return; const id = b.closest('li').dataset.id, s = mem.get(id), a = b.dataset.a;
   if (b.dataset.lv) playLevel(s, +b.dataset.lv, b).catch(() => {});
@@ -380,6 +388,7 @@ const cv = $('c'), g = cv.getContext('2d');
 let W = 0, H = 0, dpr = 1;
 function fit(){ dpr = Math.max(1, devicePixelRatio || 1); W = innerWidth; H = innerHeight; cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
 addEventListener('resize', fit); fit();
+cv.addEventListener('click', () => { if (cur && buf) src ? pause() : play(); });   // as Space (and the only way on a touch screen)
 // The field is drawn in StepMania's units: a 480-unit-high screen, 64-unit lanes, 64 units per beat at X1.
 const COLS = [-96, -32, 32, 96], ROT = [Math.PI / 2, 0, Math.PI, -Math.PI / 2];   // Left, Down, Up, Right
 const COLOR = q => q == 4 ? ['#ff6b7a', '#d92743'] : q == 8 ? ['#6aa5ff', '#2a62e0'] : q == 16 ? ['#ffe27a', '#e0a514'] : ['#6bea9c', '#1fa85a'];   // quarter, 8th, 16th, other
@@ -420,7 +429,7 @@ function chooseLevel(lv){ const s = song, ch = D && D.charts.find(c => c.meter =
   if (pend.has(k)) return; pend.add(k); diffButtons(); $('lmsg').classList.remove('err');
   write(s, [lv], m => { if (song !== s) return; $('lmsg').textContent = stepText(m); const b = $('diffs').querySelector(`[data-lv="${lv}"]`); if (b) b.style.setProperty('--p', stepOf(m)[1] || 0); })
     .then(() => { if (song !== s) return; $('lmsg').textContent = ''; setChart(s.chart); const ch = D.charts.find(c => c.meter == lv); if (ch && wantLevel == lv) pick(ch); },
-          e => { if (song === s){ $('lmsg').textContent = `${lv}: ${e.message}`; $('lmsg').classList.add('err'); } })
+          e => { if (song === s){ $('lmsg').textContent = `${lv}: ${brief(e.message)}`; $('lmsg').classList.add('err'); } })
     .finally(() => { pend.delete(k); if (song === s) diffButtons(); }); }
 function setAuto(on){ auto = !!on; if (cur) reset(); }   // for automated tests only (window.ddr.setAuto): no control on the page
 function play(){ if (!buf || src) return; ac.resume();
@@ -474,11 +483,12 @@ function frame(){
   if ($('stage').hidden) return;
   const now = performance.now(), raw = songTime(now), t = raw - opt.offset / 1000, B = D ? D.beats : [];
   g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
-  const k0 = H / 480, field = s => g.setTransform(dpr * s, 0, 0, dpr * s, dpr * W / 2, dpr * (H / 2 - 240 * s));
+  const k0 = Math.min(H / 480, W / 300), field = s => g.setTransform(dpr * s, 0, 0, dpr * s, dpr * W / 2, dpr * (H / 2 - 240 * s));
   if (!cur){ field(k0); text(loadMsg.toUpperCase(), 240, 20, '#ffffff'); return; }
   syncVideo(false);
+  const ended = !src && buf && pausedAt >= buf.duration - 0.05;   // the music is over: its last notes cannot be hit any more
   // notes that went by: a miss when you are playing; taken silently when the page plays itself
-  while (p0 < N.length && N[p0][0] < t - (auto ? 0 : 0.18)){
+  while (p0 < N.length && (ended || N[p0][0] < t - (auto ? 0 : 0.18))){
     if (auto && st[p0] === 0){ st[p0] = 1; rings.push({c: N[p0][1], color: '#ffffff', t: now}); if (N[p0][3] > N[p0][0]) holds.push({i: p0, c: N[p0][1], end: N[p0][3], let: null}); }
     else if (engaged && st[p0] === 0){ st[p0] = 2; judge('MISS', '#ff6464', 0, false); }
     p0++; }
@@ -518,8 +528,7 @@ function frame(){
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
   if (buf){ g.fillStyle = 'rgba(255,255,255,.08)'; g.fillRect(0, 0, W, 3); g.fillStyle = '#ff8a1f'; g.fillRect(0, 0, W * Math.max(0, Math.min(1, raw / buf.duration)), 3); }
   field(k0);
-  if (engaged && judged) text((100 * pts / (3 * judged)).toFixed(1) + '%', 28, 20, '#ffffff', 0.9, -128, 'left');
-  const ended = !src && buf && pausedAt >= buf.duration - 0.05;
+  if (engaged && judged && !ended) text((100 * pts / (3 * judged)).toFixed(1) + '%', 28, 20, '#ffffff', 0.9, -128, 'left');
   if (!src && !ended){ g.fillStyle = 'rgba(6,6,12,.8)'; g.fillRect(-200, 204, 400, 84);
     if (!buf || raw > 0.5) text(!buf ? loadMsg.toUpperCase() : 'PAUSED', 246, 26, '#ffffff'); else keycap('SPACE', 0, 246, 16);
     text(auto ? 'AUTO' : $('keyhint').textContent, 276, 13, '#8a8fb4'); }
@@ -530,7 +539,7 @@ function frame(){
     const row = (k, v, y, c = '#8a8fb4') => { text(k, y, 14, c, 1, -130, 'left'); text(v, y, 15, '#ffffff', 1, 130, 'right'); };
     ['MARVELOUS', 'PERFECT', 'GREAT', 'GOOD', 'ALMOST', 'MISS'].forEach((x, j) => { const y = 190 + 24 * j, c = x == 'MISS' ? '#ff6464' : WINS.find(w => w[1] == x)[2];
       g.fillStyle = c; g.globalAlpha = 0.3; g.fillRect(-130, y + 5, 260 * counts[x] / Math.max(total, 1), 3); g.globalAlpha = 1; row(x, counts[x], y, c); });
-    row('MAX COMBO', maxCombo, 344); row('HOLDS', counts.OK + '/' + (counts.OK + counts.NG), 366);
+    row('MAX COMBO', maxCombo, 344); if (counts.OK + counts.NG) row('HOLDS', counts.OK + '/' + (counts.OK + counts.NG), 366);
     if (errs.length > 20){ const m = 1000 * errs.reduce((a, b) => a + b, 0) / errs.length; row('TIMING', Math.abs(m) < 8 ? 'ON TIME' : `${Math.abs(m).toFixed(0)} MS ${m > 0 ? 'LATE' : 'EARLY'}`, 388); }
     keycap('R', -64, 426); text('RETRY', 426, 12, '#8a8fb4', 1, -46, 'left'); keycap('ESC', 30, 426); text('BACK', 426, 12, '#8a8fb4', 1, 52, 'left'); } }
 
@@ -568,7 +577,7 @@ const current = () => song || mem.get(TM.id);
 async function check(){   // self-check of the pure helpers: ddr.check() -> 'ok' or throws
   const eq = (a, b, m) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${m}: got ${JSON.stringify(a)}, want ${JSON.stringify(b)}`); };
   eq(guess('03 - Some Artist - A Song (ID: 12).mp3'), {artist: 'Some Artist', title: 'A Song'}, 'guess'); eq(guess('Dance_Music.ogg'), {artist: '', title: 'Dance Music'}, 'guess2');
-  eq(safeName('AC/DC: Thunder?'), 'AC_DC_ Thunder_', 'safe'); eq(clean(' a;b:c#d\\e '), 'a b c d e', 'clean');
+  eq(safeName('AC/DC: Thunder?'), 'AC_DC_ Thunder_', 'safe'); eq([safeName('..'), safeName('Hello, Goodbye'), safeName('con'), safeName(' a. ')], ['song', 'Hello_ Goodbye', 'con_', 'a'], 'safe2'); eq(clean(' a;b:c#d\\e '), 'a b c d e', 'clean');
   eq([beatAt(0.5, [1, 1.5, 2]), beatAt(1.25, [1, 1.5, 2]), beatAt(2.5, [1, 1.5, 2])], [-1, 0.5, 3], 'beatAt');
   eq(crc32(new TextEncoder().encode('123456789')), 0xCBF43926, 'crc32');
   const big = new Uint8Array(9e6).map((_, i) => i * 7 + (i >> 9));   // more than one 8 MB piece
@@ -586,4 +595,5 @@ async function check(){   // self-check of the pure helpers: ddr.check() -> 'ok'
 window.ddr = {makeFromFile, list, open, exportZip, setAuto, state, seek, check, readZip, timing, levels: () => (current() || {}).levels,
   write: async lv => { const s = await write(current(), lv); if (song === s){ setChart(s.chart); diffButtons(); } return writtenOf(s); }};
 
-showOpts(); refresh(); frame(); worker().catch(() => {});   // the chart maker loads while the visitor chooses a file
+showOpts(); refresh(); frame();
+if (!matchMedia('(hover: none) and (pointer: coarse)').matches) worker().catch(() => {});   // loads while the visitor chooses a file; a phone, only once a file is chosen

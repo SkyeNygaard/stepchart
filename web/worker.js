@@ -39,9 +39,8 @@ self.fetch = async (input, init) => {
   const c = /\/(models|vendor)\//.test(url) && !url.endsWith("/meta.json") && (await store);
   const hit = c && (await c.match(url));
   if (c) used.add(url);
-  if (hit) return hit;
-  const r = await fetchRaw(input, init);
-  if (c && r.ok) c.put(url, r.clone()).catch(() => {});
+  const r = hit || (await fetchRaw(input, init));   // a kept file counts on the loading bar too
+  if (c && !hit && r.ok) c.put(url, r.clone()).catch(() => {});
   if (!r.body) return r;
   const body = r.body.pipeThrough(new TransformStream({ transform(c, out) {
     got += c.byteLength;

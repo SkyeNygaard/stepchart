@@ -11,3 +11,4 @@ web/models/
 web/py/
 web/vendor/
 .wrangler/
+web/LICENSES.txt

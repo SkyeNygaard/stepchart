@@ -28,10 +28,20 @@ const get = async (p, init) => {
 const fresh = (p) => get(p, { cache: "no-cache" });
 
 // The loading bar counts every byte fetched. Pyodide and ONNX Runtime fetch their own files, so fetch itself is wrapped.
+// Files under models/ and vendor/ are also kept in Cache Storage: the HTTP cache may drop files this big between visits
+// (one browser fetched 130 MB again after a reload). Their names change with their contents, so a kept file is never stale;
+// files of older versions are deleted once loading is done.
 let got = 0, total = 0, shown = 0;
-const fetchRaw = self.fetch.bind(self);
-self.fetch = async (...a) => {
-  const r = await fetchRaw(...a);
+const fetchRaw = self.fetch.bind(self), used = new Set();
+const store = self.caches ? caches.open("ddr-chart-gen").catch(() => null) : Promise.resolve(null);   // none on plain http or in some private windows: plain fetches
+self.fetch = async (input, init) => {
+  const url = new URL(input instanceof Request ? input.url : String(input), self.location.href).href;
+  const c = /\/(models|vendor)\//.test(url) && !url.endsWith("/meta.json") && (await store);
+  const hit = c && (await c.match(url));
+  if (c) used.add(url);
+  if (hit) return hit;
+  const r = await fetchRaw(input, init);
+  if (c && r.ok) c.put(url, r.clone()).catch(() => {});
   if (!r.body) return r;
   const body = r.body.pipeThrough(new TransformStream({ transform(c, out) {
     got += c.byteLength;
@@ -149,6 +159,7 @@ const ready = (async () => {
   return webgen;
 })();
 ready.then(() => postMessage({ type: "ready" }), (e) => postMessage({ type: "error", message: String(e?.message ?? e) }));
+ready.then(async () => { const c = await store; if (c) for (const r of await c.keys()) if (!used.has(r.url)) c.delete(r); }).catch(() => {});
 
 let queue = Promise.resolve();
 onmessage = ({ data: m }) => {
@@ -159,6 +170,7 @@ onmessage = ({ data: m }) => {
     if (m.type === "analyse") {
       fronts = [];
       const out = JSON.parse(await webgen.analyse(m.id, m.wav, m.rate, m.title ?? "", m.artist ?? "", m.music, run, progress));
+      fronts = [];                                             // only the analysis uses it
       postMessage({ type: "levels", id: m.id, ...out });
     } else {
       const out = JSON.parse(await webgen.write(m.id, m.levels, run, progress));

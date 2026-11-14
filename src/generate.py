@@ -112,7 +112,7 @@ def tags(path):
 
 def clean(x):
     """Without the characters that have a meaning inside a .sm file."""
-    return re.sub(r"[;:#\\]", " ", x).strip()
+    return re.sub(r"/(?=/)", "/ ", re.sub(r"[;:#\\]", " ", x)).strip()      # and "//", which starts a comment
 
 
 def chart_steps(mel, wav22, title, artist, music, meta, style="ddr_ac", seed=0, density=1.0, levels=None, honest=True, lead=None):

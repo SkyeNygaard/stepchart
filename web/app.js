@@ -69,7 +69,7 @@ function pollPads(){   // gamepads have no events for buttons: look every frame 
   for (const b of padDown) if (!act.has(b)) held.delete(b);
   padDown = act;
   if ($('pads').open){ [...$('ptab').rows].forEach((r, c) => r.classList.toggle('lit', isDown(c)));
-    $('gpseen').textContent = pads.length ? pads.map(p => p.id).join('; ') : 'No pad: step on it'; } }   // browsers show a pad only after a press
+    $('gpseen').textContent = pads.length ? pads.map(p => p.id).join('; ') : 'No pad'; } }   // browsers show a pad only after a press
 addEventListener('blur', () => held.clear());
 addEventListener('keyup', e => held.delete('key:' + e.code));
 addEventListener('keydown', e => {
@@ -101,7 +101,8 @@ const idb = () => dbp || (dbp = new Promise((ok, no) => { const r = indexedDB.op
 async function tx(mode, f){ const d = await idb(); return new Promise((ok, no) => { const t = d.transaction(['songs', 'audio'], mode), r = f(t);
   t.oncomplete = () => ok(r && r.result); t.onerror = t.onabort = () => no(t.error || new Error('storage transaction failed')); }); }
 function storageNote(e){ Object.assign($('snote'), {hidden: false, textContent: 'Storage blocked: songs not saved', title: e && e.message || e}); }
-async function put(song, audio){ mem.set(song.id, song); if (audio) blobs.set(song.id, audio);
+async function put(song, audio){ if (!audio && !mem.has(song.id)) return;   // deleted while a write for it ran: stays deleted
+  mem.set(song.id, song); if (audio) blobs.set(song.id, audio);
   if (!audio && !saved.has(song.id)) return;   // its file did not fit: a record without it could not be played or made again
   try { await tx('readwrite', t => { t.objectStore('songs').put(song); if (audio) t.objectStore('audio').put(audio, song.id); }); saved.add(song.id); } catch (e) { storageNote(e); } }
 function upgrade(s){   // records from before levels were written one at a time hold every level they carry
@@ -114,7 +115,7 @@ async function list(){ try { for (const s of await tx('readonly', t => t.objectS
 async function getSong(id){ if (!mem.has(id)) await list(); const s = mem.get(id); if (!s) throw new Error('no song with id ' + id); return s; }
 async function audioOf(id){ if (!blobs.has(id)){ const b = await tx('readonly', t => t.objectStore('audio').get(id)); if (!b) throw new Error('Audio missing'); blobs.set(id, b); }
   return blobs.get(id); }
-async function del(id){ mem.delete(id); blobs.delete(id); try { await tx('readwrite', t => { t.objectStore('songs').delete(id); t.objectStore('audio').delete(id); }); } catch (e) {} }
+async function del(id){ mem.delete(id); blobs.delete(id); saved.delete(id); try { await tx('readwrite', t => { t.objectStore('songs').delete(id); t.objectStore('audio').delete(id); }); } catch (e) {} }
 
 // ---------------------------------------------------------------- audio helpers
 const decodeAt = (ab, rate) => new OfflineAudioContext(1, 1, rate).decodeAudioData(ab);   // decodes and resamples to `rate` (and takes ab)
@@ -195,14 +196,17 @@ async function exportZip(id, show = () => {}){   // show(text, fraction or null)
 const SM = ['Beginner', 'Easy', 'Medium', 'Hard', 'Challenge'];          // StepMania's names, kept in the .sm
 const SLOTS = ['Beginner', 'Basic', 'Difficult', 'Expert', 'Challenge'];  // DDR's names for the same five, shown here
 const SLOTC = ['#3fe0ff', '#ffd21f', '#ff3d6e', '#3dff7a', '#b45cff'];  // one colour per difficulty, everywhere (CSS reads it as --c)
-let gen = null, genReady = null, readyAt = null;
+let gen = null, genReady = null, readyAt = null, oneThread = false;
 const waiting = [];   // requests not answered yet: {id, kind, levels, ok, no, show}
 const mb = x => (x / 1e6).toFixed(0);
 function worker(){ return genReady || (genReady = new Promise((ok, no) => {
   const fail = msg => { const e = new Error(msg); waiting.splice(0).forEach(w => w.no(e)); no(e); if (gen) gen.terminate(); gen = null; genReady = null;
     wstat('Error: ' + msg, null, true); };
-  try { gen = new Worker('worker.js'); } catch (e) { return fail(e.message); }
-  gen.onmessage = ({data: m}) => {
+  try { gen = new Worker(oneThread ? 'worker.js?threads=1' : 'worker.js'); } catch (e) { return fail(e.message); }
+  // Loading talks every MB; 30 s of silence before 'ready' means the many-thread runtime hung: start over on one thread.
+  const stuck = () => { if (oneThread) return fail('Stuck loading'); console.warn('chart maker: no answer for 30 s, starting again on one thread'); oneThread = true; gen.terminate(); gen = null; genReady = null; worker().then(ok, no); };
+  let quiet = setTimeout(stuck, 30000);
+  gen.onmessage = ({data: m}) => { clearTimeout(quiet); if (!readyAt && m.type != 'ready' && m.type != 'error') quiet = setTimeout(stuck, 30000);
     const mine = waiting.filter(w => w.id === m.id);
     if (m.type == 'ready'){ readyAt = performance.now(); wstat(''); ok(gen); }
     else if (m.type == 'progress' && m.stage == 'load'){ wstat(...stepOf(m));
@@ -245,10 +249,12 @@ async function analyse(s, f, show){   // decode in the page, then the worker fin
   // 44.1 kHz files, MP3s, AAC's last few ms) gets equally good but different arrows. A video's sound decodes the same way.
   let w; try { w = mono(await decodeAt(await f.arrayBuffer(), 48000)); }
   catch (e) { throw new Error(isVideoFile(f.type, s.file) ? "Can't read this video's sound: try MP4 (H.264/AAC)" : "Can't read this file"); }
-  const a = s.asked || s;   // the title seeds the arrows' style: listening again must use the one it first had
+  const a = s.asked || s;   // listening again uses the title it first had, so the stored .sm stays the same
   return ask({type: 'analyse', id: s.id, wav: w, rate: 48000, title: a.title, artist: a.artist, music: s.music}, show, [w.buffer]); }
 const again = new Map();   // id -> the analysis being redone, shared by every write that found it missing
-async function write(s, levels, show = () => {}){   // levels: [numbers] or 'all' -> s with those charts (and every one written before)
+let writing = Promise.resolve();   // one write at a time: another song's re-analysis must not land between this one's and its write
+const write = (...a) => { const p = writing.then(() => write1(...a)); writing = p.catch(() => {}); return p; };
+async function write1(s, levels, show = () => {}){   // levels: [numbers] or 'all' -> s with those charts (and every one written before)
   // The worker answers with all it has written for this song; after a reload it has none, so the ones already stored are
   // asked for again: a chart depends only on its own steps and seed, so they come back exactly as stored.
   const msg = {type: 'write', id: s.id, levels: levels == 'all' ? 'all' : [...new Set([...writtenOf(s), ...levels])]};
@@ -272,8 +278,8 @@ function guess(name){   // title and artist from a file name, tidied like genera
   s = s.replace(/\(ID[:\s]*\d+\)/g, '').split(' // ')[0].replace(/^[\s*|\-_~]+|[\s*|\-_~]+$/g, '') || stem;
   const m = s.match(/^(.+?)\s+-\s+(.+)$/);   // "Artist - Title"
   return m ? {artist: m[1].trim(), title: m[2].trim()} : {artist: '', title: s}; }
-const safeName = t => t.replace(/[^\p{L}\p{N}_ .,'()&!+-]/gu, '_').trim() || 'song';   // as generate.make names the folder
-const clean = t => t.replace(/[;:#\\]/g, ' ').trim();   // as generate.clean: characters with a meaning inside a .sm
+const safeName = t => [...t.replace(/[^\p{L}\p{N}_ .,'()&!+-]/gu, '_')].slice(0, 100).join('').replace(/^[.\s]+|[.\s]+$/g, '') || 'song';   // a folder name: no '.'/'..', not too long
+const clean = t => t.replace(/[;:#\\]/g, ' ').replace(/\/(?=\/)/g, '/ ').trim();   // as generate.clean: characters with a meaning inside a .sm
 let busy = false, TM = {}, openRow = null;   // TM: when each step of the last makeFromFile ended (performance.now)
 function listening(m){ const [t, f] = stepOf(m); $('ptext').textContent = t; bar($('bar'), f); }
 async function makeSong(f, o = {}){   // -> the saved song, its levels known and none written
@@ -434,7 +440,7 @@ async function open(id, level){   // the player on this song, at `level` or the 
   $('home').hidden = true; $('stage').hidden = false; if (document.activeElement) document.activeElement.blur();
   $('stitle').textContent = s.title;
   const want = level == null ? store.get('level', 5) : level;
-  if (D && D.charts.length) pick(D.charts.reduce((a, b) => Math.abs(b.meter - want) < Math.abs(a.meter - want) ? b : a)); else { diffButtons(); loadMsg = 'Pick a level'; }
+  if (D && D.charts.length) pick(D.charts.reduce((a, b) => Math.abs(b.meter - want) < Math.abs(a.meter - want) ? b : a)); else { diffButtons(); loadMsg = ''; }
   showVideo(null);
   try { const f = await audioOf(id); if (tok != openTok) return id; if (s.video) showVideo(f);
     ac = ac || new AudioContext(); const b = await ac.decodeAudioData(await f.arrayBuffer()); if (tok == openTok) buf = b; }

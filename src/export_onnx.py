@@ -64,9 +64,11 @@ def publish(out, path):
     """path -> <name>.<hash>.<ext> in out, in parts if large. Returns its meta.json entry."""
     data = path.read_bytes(); sha = hashlib.sha256(data).hexdigest(); path.unlink()
     name = f"{path.stem}.{sha[:12]}{path.suffix}"
-    parts = [name] if len(data) <= PART else [f"{name}.{k}" for k in range(-(-len(data) // PART))]
-    for k, part in enumerate(parts):
-        (out / part).write_bytes(data[k * PART:(k + 1) * PART])
+    chunks = [data[a:a + PART] for a in range(0, len(data), PART)]
+    # each part named by its own contents: browsers keep files under models/ forever, so a name must never get new bytes
+    parts = [name] if len(chunks) == 1 else [f"{path.stem}.{hashlib.sha256(c).hexdigest()[:12]}{path.suffix}.{k}" for k, c in enumerate(chunks)]
+    for part, c in zip(parts, chunks):
+        (out / part).write_bytes(c)
     return {"bytes": len(data), "sha256": sha, "parts": parts}
 
 

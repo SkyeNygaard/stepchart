@@ -26,16 +26,16 @@ npx wrangler@4.156.0 pages dev web --port 8824 --ip 127.0.0.1      # then open h
 ## Deploy
 
 ```
-npx wrangler@4.156.0 login                                                    # once, in a browser
-npx wrangler@4.156.0 pages project create <name> --production-branch main     # once
-npx wrangler@4.156.0 pages deploy web --project-name <name> --branch main     # then at https://<name>.pages.dev
+sh src/deploy_web.sh        # rebuilds web/models, web/vendor, web/py and LICENSES.txt, then uploads web/
 ```
 
-Cloudflare Pages free plan, from Cloudflare's docs (checked 2026-11-13): at most 25 MiB per file (`vendor_web.py` and
-`export_onnx.py` keep every file under it), 20,000 files per deployment (the site has about 60), 100 header rules; requests
-for static files are free and unlimited. `_headers` itself is not published; this README is (harmless). `404.html`
-must stay: without it Cloudflare answers a missing file with the main page and status 200, which the worker would then
-try to read as a network.
+Live at https://stepchart.<account>.workers.dev. Cloudflare now hosts new static sites as Workers static assets (its
+successor to Pages; `wrangler pages project create` refuses new projects without `--force`). `wrangler.jsonc` at the
+repo root names the site and points at `web/`; there is no Worker code, so every request is a free static-file request,
+and `web/_headers` works as it did on Pages. Cloudflare cannot build the site itself: the models come from checkpoints
+that exist only on this Mac, so deploys run from here. Wrangler must be signed in once (`npx wrangler@4.156.0 login`).
+Limits that matter (free plan): 25 MiB per file (the build keeps every file under it), 20,000 files per version (the
+site has about 50). `LICENSES.txt` carries the licences of the beat tracker's weights and every runtime file served.
 
 What a visitor downloads: the first visit about 159 MB, of which the networks are 130 MB (no compression helps them
 much: about 7%). Later visits: nothing from `models/` or `vendor/`, which the browser keeps (their names change whenever

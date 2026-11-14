@@ -16,7 +16,7 @@ sha256; PyPI: the file's sha256 - and the script stops on a mismatch. Files alre
 Every name under vendor/ carries an exact version, so a browser may cache it forever (web/_headers). Every file under
 vendor/, models/ and py/ must stay under Cloudflare Pages' 25 MiB limit (export_onnx.py splits the large models).
 """
-import base64, hashlib, io, json, pathlib, shutil, subprocess, sys, tarfile, urllib.request
+import base64, hashlib, importlib.metadata, io, json, pathlib, shutil, subprocess, sys, tarfile, urllib.request, zipfile
 
 PYODIDE, ORT = "0.29.5", "1.31.1"            # Pyodide 0.29: 314+ refuses classic workers (web/worker.js is one)
 PYODIDE_FILES = ["pyodide.js", "pyodide.asm.js", "pyodide.asm.wasm", "python_stdlib.zip", "pyodide-lock.json"]
@@ -25,6 +25,10 @@ ORT_FILES = ["ort.wasm.min.js", "ort-wasm-simd-threaded.mjs", "ort-wasm-simd-thr
 PYPI = {"simfile": "2.1.1", "msdparser": "2.0.0", "fs": "2.4.16", "appdirs": "1.4.4"}   # fs's own setuptools is not needed (webgen)
 PY_FILES = ["prep.py", "beats.py", "chart.py", "rhythm.py", "place.py", "place3.py", "packs.py", "arrows.py", "generate.py", "nets.py",
             "preview.py", "webgen.py", "torch_stub.py", "cuts.py"]
+# licence texts of what the site redistributes that come neither in a wheel nor in this Python environment
+NOTICES = {f"Pyodide {PYODIDE} (Mozilla Public License 2.0; source: https://github.com/pyodide/pyodide)": f"https://raw.githubusercontent.com/pyodide/pyodide/{PYODIDE}/LICENSE",
+           f"ONNX Runtime Web {ORT}": f"https://raw.githubusercontent.com/microsoft/onnxruntime/v{ORT}/LICENSE",
+           f"ONNX Runtime {ORT}: third-party notices": f"https://raw.githubusercontent.com/microsoft/onnxruntime/v{ORT}/ThirdPartyNotices.txt"}
 WEB = pathlib.Path(__file__).resolve().parent.parent / "web"
 SRC = pathlib.Path(__file__).resolve().parent
 
@@ -104,9 +108,27 @@ def main():
     (py / "manifest.json").write_text(json.dumps(manifest, indent=1))
     for d in (pyo, ort, vendor / "pypi", py, WEB / "models"):
         print(f"  {rel(d):32s} {sum(f.stat().st_size for f in d.iterdir()) / 1e6:7.2f} MB")
+    licences(wheels)
     big = max((f for d in ("vendor", "models", "py") for f in (WEB / d).rglob("*") if f.is_file()), key=lambda f: f.stat().st_size)
     print(f"  the worker downloads {manifest['bytes'] / 1e6:.1f} MB; largest file {rel(big)}, {big.stat().st_size / 2**20:.1f} MiB")
     assert big.stat().st_size <= 25 << 20, "Cloudflare Pages refuses files over 25 MiB"
+
+
+
+def licences(wheels):
+    """web/LICENSES.txt: the licence of everything the site redistributes, in each project's own words - the beat tracker's
+    weights (inside models/beats.*), Pyodide, ONNX Runtime Web and every wheel. Not under vendor/: that is cached for a
+    year, and this file changes with the versions."""
+    beat = importlib.metadata.distribution("beat_this")
+    parts = [(f"Beat This! {beat.version} - the beat-tracker weights in models/beats.* (source: https://github.com/CPJKU/beat_this)",
+              next(f for f in beat.files if "LICENSE" in f.name.upper()).locate().read_text())]
+    parts += [(name, get(url).decode()) for name, url in NOTICES.items()]
+    for w in wheels:
+        z = zipfile.ZipFile(w)
+        parts += [(f"{w.name}: {n.split('/')[-1]}", z.read(n).decode()) for n in z.namelist()
+                  if ".dist-info/" in n and any(k in n.split("/")[-1].upper() for k in ("LICENSE", "COPYING"))]
+    (WEB / "LICENSES.txt").write_text("Third-party software and models this site serves, with their licences.\n\n"
+                                     + "\n\n".join(f"{'=' * 78}\n{name}\n{'=' * 78}\n\n{text.strip()}" for name, text in parts) + "\n")
 
 
 if __name__ == "__main__":

@@ -12,7 +12,7 @@ for every request instead of nets.drive's plain call. Time spent per stage goes 
 
 Self-check (on this computer, needs ffmpeg): python src/webgen.py
 """
-import json, math, pathlib, sys, tempfile, time, types
+import io, json, math, pathlib, sys, tempfile, time, types
 import numpy as np
 try:
     import pkg_resources  # noqa: F401
@@ -188,6 +188,32 @@ async def write(id, levels, run, progress):
     clock["python: finish"] = clock.get("python: finish", 0.0) + time.perf_counter() - t
     info["timing"] = tidy(clock)
     return json.dumps({"sm": sm, "chart": chart, "written": sorted(todo[i]["level"] for i in written), "complete": len(written) == len(todo), "info": info})
+
+
+def tags(file):
+    """JSON {"title", "artist"} from a song file's own tags (ID3, MP4/MOV, Vorbis comments, FLAC, WAV, AIFF, ASF), "" for
+    one it lacks; {} for a file tinytag cannot read. file: the visitor's JS File, read in place (only the bytes the tag
+    reader asks for: a video's tags sit in a small box, at either end)."""
+    from js import FileReaderSync
+    from tinytag import TinyTag
+
+    class Raw(io.RawIOBase):
+        pos = 0
+        def readable(self): return True
+        def seekable(self): return True
+        def tell(self): return self.pos
+        def seek(self, off, whence=0):
+            self.pos = max(0, (0, self.pos, file.size)[whence] + off)
+            return self.pos
+        def readinto(self, b):
+            data = FileReaderSync.new().readAsArrayBuffer(file.slice(self.pos, self.pos + len(b))).to_bytes()
+            b[:len(data)] = data; self.pos += len(data)
+            return len(data)
+    try:
+        t = TinyTag.get(file_obj=io.BufferedReader(Raw()), duration=False)
+    except Exception:            # not a format it knows, or broken tags: the page keeps what it guessed from the file name
+        return json.dumps({})
+    return json.dumps({k: (getattr(t, k) or "").strip(" \0") for k in ("title", "artist")})
 
 
 def tidy(clock):

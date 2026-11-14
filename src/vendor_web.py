@@ -1,16 +1,20 @@
 """Everything the web page runs besides the models, put on the site itself: a visitor's browser asks no other host for
 anything, and the site keeps working whatever happens to a CDN.
 
-  python src/vendor_web.py       after src/export_onnx.py, and again after editing any Python file the browser runs
+  python src/vendor_web.py               after src/export_onnx.py; the site's Python files as of the last commit
+  python src/vendor_web.py --working     the same with the files as they are now, uncommitted edits included (to try a
+                                         change locally before committing it; src/deploy_web.sh never uses this)
 
 Writes under web/ (all of it generated: kept out of git):
   vendor/pyodide-0.29.5/          Python for the browser (pyodide.js, pyodide.asm.js/.wasm, python_stdlib.zip, pyodide-lock.json)
                                   and the two packages taken from Pyodide's own set: numpy and six
   vendor/onnxruntime-web-1.31.1/  ONNX Runtime Web, CPU only: ort.wasm.min.js and the one WebAssembly build it loads
                                   (ort-wasm-simd-threaded.mjs/.wasm; it serves 1 thread as well as several)
-  vendor/pypi/                    simfile (reads the .sm back for the play page) and what it needs that Pyodide lacks
-  py/                             the generator's Python files, and py/manifest.json: those files, where the above live,
-                                  and how many bytes the worker downloads in all (its loading bar)
+  vendor/mp4box-2.5.0/            MP4Box.js: takes the sound track out of an MP4/MOV when Safari cannot decode it whole
+  vendor/pypi/                    simfile (reads the .sm back for the play page) and what it needs that Pyodide lacks;
+                                  tinytag (reads a chosen file's title and artist)
+  py/                             the generator's Python files, and py/manifest.json: those files, the commit they come
+                                  from, where the above live, and how many bytes the worker downloads in all (its loading bar)
 Every download is checked against the hash its publisher lists - npm: the package's sha512; Pyodide: its lock file's
 sha256; PyPI: the file's sha256 - and the script stops on a mismatch. Files already here and still correct are kept.
 Every name under vendor/ carries an exact version, so a browser may cache it forever (web/_headers). Every file under
@@ -18,11 +22,13 @@ vendor/, models/ and py/ must stay under Cloudflare Pages' 25 MiB limit (export_
 """
 import base64, hashlib, importlib.metadata, io, json, pathlib, shutil, subprocess, sys, tarfile, urllib.request, zipfile
 
-PYODIDE, ORT = "0.29.5", "1.31.1"            # Pyodide 0.29: 314+ refuses classic workers (web/worker.js is one)
+PYODIDE, ORT, MP4BOX = "0.29.5", "1.31.1", "2.5.0"   # Pyodide 0.29: 314+ refuses classic workers (web/worker.js is one)
 PYODIDE_FILES = ["pyodide.js", "pyodide.asm.js", "pyodide.asm.wasm", "python_stdlib.zip", "pyodide-lock.json"]
 PYODIDE_PACKAGES = ["numpy", "six"]
 ORT_FILES = ["ort.wasm.min.js", "ort-wasm-simd-threaded.mjs", "ort-wasm-simd-threaded.wasm"]
-PYPI = {"simfile": "2.1.1", "msdparser": "2.0.0", "fs": "2.4.16", "appdirs": "1.4.4"}   # fs's own setuptools is not needed (webgen)
+MP4BOX_FILES = ["mp4box.all.mjs", "styp-BV5G3FS-.mjs", "rolldown-runtime-CNh9ExCG.mjs", "LICENSE"]   # the module and the two it imports
+PYPI = {"simfile": "2.1.1", "msdparser": "2.0.0", "fs": "2.4.16", "appdirs": "1.4.4",   # fs's own setuptools is not needed (webgen)
+        "tinytag": "2.3.2"}   # a song's title and artist from its tags (MIT; mutagen would do too, but is GPL)
 PY_FILES = ["prep.py", "beats.py", "chart.py", "rhythm.py", "place.py", "place3.py", "packs.py", "arrows.py", "generate.py", "nets.py",
             "preview.py", "webgen.py", "torch_stub.py", "cuts.py", "bars.py"]
 # licence texts of what the site redistributes that come neither in a wheel nor in this Python environment
@@ -66,14 +72,15 @@ def fetch(url, dest, sha256):
     dest.write_bytes(check(get(url), "sha256", sha256, url))
 
 
-def main():
+def main(working=False):
     vendor = WEB / "vendor"
-    pyo, ort = vendor / f"pyodide-{PYODIDE}", vendor / f"onnxruntime-web-{ORT}"
+    pyo, ort, mp4 = vendor / f"pyodide-{PYODIDE}", vendor / f"onnxruntime-web-{ORT}", vendor / f"mp4box-{MP4BOX}"
     for old in vendor.glob("*") if vendor.exists() else []:            # other versions: no longer referenced
-        if old.is_dir() and old not in (pyo, ort, vendor / "pypi"):
+        if old.is_dir() and old not in (pyo, ort, mp4, vendor / "pypi"):
             shutil.rmtree(old)
     npm("pyodide", PYODIDE, PYODIDE_FILES, pyo)
     npm("onnxruntime-web", ORT, ORT_FILES, ort)
+    npm("mp4box", MP4BOX, MP4BOX_FILES, mp4)
     lock = json.loads((pyo / "pyodide-lock.json").read_text())["packages"]
     wheels = []
     for p in PYODIDE_PACKAGES:
@@ -91,8 +98,13 @@ def main():
 
     py = WEB / "py"
     shutil.rmtree(py, ignore_errors=True); py.mkdir()
+    git = lambda *a: subprocess.run(["git", *a], cwd=SRC, capture_output=True, check=True).stdout
+    commit = git("rev-parse", "HEAD").decode().strip()
     for f in PY_FILES:
-        shutil.copyfile(SRC / f, py / f)
+        text = (SRC / f).read_bytes() if working else git("show", f"HEAD:src/{f}")
+        if text != (SRC / f).read_bytes():
+            print(f"  py/{f}: as last committed (the working copy differs)")
+        (py / f).write_bytes(text)
     # the copies must import on their own (a module added to the generator but not to PY_FILES would fail here, not in a
     # browser); -B: no __pycache__ left in web/py, which would be published
     subprocess.run([sys.executable, "-I", "-B", "-W", "ignore", "-c", f"import sys; sys.path[:0] = [{str(py)!r}]; import torch_stub, webgen, bars"], check=True)
@@ -103,7 +115,7 @@ def main():
     fetched = ([WEB / "models" / "meta.json", WEB / models["rhythm"]] + [WEB / u for u in models.get("data", {}).values()] + [WEB / "models" / p for f in models["files"].values() for p in f["parts"]]
                + [pyo / f for f in ("pyodide.asm.wasm", "python_stdlib.zip", "pyodide-lock.json")] + wheels + [ort / "ort-wasm-simd-threaded.wasm"]
                + [py / f for f in PY_FILES])
-    manifest = dict(python=PY_FILES, pyodide=rel(pyo) + "/", ort=rel(ort) + "/", packages=PYODIDE_PACKAGES,
+    manifest = dict(python=PY_FILES, commit=commit + ("+working" if working else ""), pyodide=rel(pyo) + "/", ort=rel(ort) + "/", packages=PYODIDE_PACKAGES,
                     wheels=[rel(w) for w in wheels if w.parent != pyo], bytes=sum(f.stat().st_size for f in fetched))
     (py / "manifest.json").write_text(json.dumps(manifest, indent=1))
     for d in (pyo, ort, vendor / "pypi", py, WEB / "models"):
@@ -123,6 +135,7 @@ def licences(wheels):
     parts = [(f"Beat This! {beat.version} - the beat-tracker weights in models/beats.* (source: https://github.com/CPJKU/beat_this)",
               next(f for f in beat.files if "LICENSE" in f.name.upper()).locate().read_text())]
     parts += [(name, get(url).decode()) for name, url in NOTICES.items()]
+    parts.append((f"MP4Box.js {MP4BOX} (vendor/mp4box-{MP4BOX}; source: https://github.com/gpac/mp4box.js)", (WEB / "vendor" / f"mp4box-{MP4BOX}" / "LICENSE").read_text()))
     for w in wheels:
         z = zipfile.ZipFile(w)
         parts += [(f"{w.name}: {n.split('/')[-1]}", z.read(n).decode()) for n in z.namelist()
@@ -132,4 +145,4 @@ def licences(wheels):
 
 
 if __name__ == "__main__":
-    main()
+    main(working="--working" in sys.argv)

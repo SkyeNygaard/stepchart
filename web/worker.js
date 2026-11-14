@@ -165,7 +165,7 @@ ready.then(async () => { const c = await store; if (c) for (const r of await c.k
 
 let queue = Promise.resolve();
 onmessage = ({ data: m }) => {
-  if (m?.type !== "analyse" && m?.type !== "write") return;
+  if (!["analyse", "write", "tags"].includes(m?.type)) return;
   queue = queue.then(async () => {
     const webgen = await ready;
     const progress = (stage, done, total, text) => postMessage({ type: "progress", id: m.id, stage, done, total, text });
@@ -174,6 +174,8 @@ onmessage = ({ data: m }) => {
       const out = JSON.parse(await webgen.analyse(m.id, m.wav, m.rate, m.title ?? "", m.artist ?? "", m.music, run, progress));
       fronts = [];                                             // only the analysis uses it
       postMessage({ type: "levels", id: m.id, ...out });
+    } else if (m.type === "tags") {
+      postMessage({ type: "tags", id: m.id, ...JSON.parse(webgen.tags(m.file)) });
     } else {
       const out = JSON.parse(await webgen.write(m.id, m.levels, run, progress));
       postMessage(out.error ? { type: "error", id: m.id, code: out.error, message: "this song is no longer analysed here; analyse it again" }

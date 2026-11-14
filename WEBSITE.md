@@ -8,11 +8,13 @@ site only serves its own files. Cloudflare Pages hosts it (free plan, static fil
 
 ```
 python src/export_onnx.py      # the networks -> web/models/ (names carry a content hash; big ones split in parts)
-python src/vendor_web.py       # Pyodide, ONNX Runtime Web, simfile's wheels -> web/vendor/; the Python files -> web/py/
+python src/vendor_web.py       # Pyodide, ONNX Runtime Web, MP4Box.js, the wheels -> web/vendor/; the Python files -> web/py/
 ```
 
-Both write generated files only; `vendor_web.py` must run again after any edit to a Python file the browser runs.
-Delete any scratch folders under `web/` (names starting `zz-`) before deploying: everything under `web/` is published.
+Both write generated files only. `vendor_web.py` copies the Python files as of the last commit (and writes that commit
+into `web/py/manifest.json`); `vendor_web.py --working` copies them as they are, to try an uncommitted change locally.
+The deploy refuses while any file under `web/` that git tracks is uncommitted, or any untracked file sits there:
+everything under `web/` is published.
 
 ## Run it locally, with the same headers as Cloudflare
 

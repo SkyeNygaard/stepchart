@@ -189,7 +189,7 @@ async function exportZip(id, show = () => {}){   // show(text, fraction or null)
   const f = await audioOf(id), safe = folderOf(s); show('Audio', null);
   // Ogg is copied as is (ITGmania reads it exactly); anything else becomes a WAV made from this browser's decode, which is the
   // timeline the chart was written against (MP3 players disagree by tens of milliseconds about where an MP3 starts).
-  const music = s.music.endsWith('.ogg') ? f : wav(await stereo(await new OfflineAudioContext(2, 1, 44100).decodeAudioData(await f.arrayBuffer())));
+  const music = s.music.endsWith('.ogg') ? f : wav(await soundOf(f, s.file, 44100));
   const files = [[`${safe}/${safe}.sm`, smOut(s)], [`${safe}/${s.music}`, music]];
   if (s.video) files.push([`${safe}/${safe}.${s.video}`, f]);
   return zip(files, x => show('Zip', x)); }
@@ -217,15 +217,15 @@ function worker(){ return genReady || (genReady = new Promise((ok, no) => {
     else if (m.type == 'progress' && m.stage == 'load'){ wstat(...stepOf(m));
       waiting.forEach(w => w.show && w.show(m)); }
     else if (m.type == 'progress'){ const w = mine.find(w => (w.kind == 'charts') == (m.stage == 'arrows')); if (w && w.show) w.show(m); }
-    else if (m.type == 'levels' || m.type == 'charts'){   // a 'charts' answers every write it covers, in whatever order
-      for (const w of mine) if (w.kind == m.type && (m.type == 'levels' || (w.levels == 'all' ? m.complete : w.levels.every(l => m.written.includes(l))))){
+    else if (m.type == 'levels' || m.type == 'charts' || m.type == 'tags'){   // a 'charts' answers every write it covers, in whatever order
+      for (const w of mine) if (w.kind == m.type && (m.type != 'charts' || (w.levels == 'all' ? m.complete : w.levels.every(l => m.written.includes(l))))){
         waiting.splice(waiting.indexOf(w), 1); w.ok(m); } }
     else if (m.type == 'error'){ if (m.id == null) return fail(m.message);
       if (mine.length){ waiting.splice(waiting.indexOf(mine[0]), 1); mine[0].no(Object.assign(new Error(m.message), {code: m.code})); }
       if (/fatal error|out of memory|memory access out of bounds/i.test(m.message)){ const e = new Error(brief(m.message)); waiting.splice(0).forEach(w => w.no(e)); gen.terminate(); gen = null; genReady = null; } } };
   gen.onerror = e => { e.preventDefault(); fail(e.message || 'load failed'); }; })); }
 function ask(msg, show, transfer){ return new Promise((ok, no) => {   // waits for 'ready': a file chosen while the worker loads just waits
-  waiting.push({id: msg.id, kind: msg.type == 'analyse' ? 'levels' : 'charts', levels: msg.levels, ok, no, show});
+  waiting.push({id: msg.id, kind: {analyse: 'levels', write: 'charts', tags: 'tags'}[msg.type], levels: msg.levels, ok, no, show});
   worker().then(g => g.postMessage(msg, transfer || []), no); }); }
 function wstat(text, f, err){ Object.assign($('wstat'), {textContent: text || '', title: text || '', className: err ? 'err' : ''}); $('wstat').style.setProperty('--p', f || 0); }
 // [stage word, fraction done or null] for any progress message; the analysis stages weighted by the time each took in a browser
@@ -248,18 +248,52 @@ function hasPicture(f){   // a video file this browser can show (an audio-only .
   if (!isVideoFile(f.type, f.name)) return Promise.resolve(false);
   return new Promise(ok => { const v = document.createElement('video'), u = URL.createObjectURL(f), end = r => { clearTimeout(t); URL.revokeObjectURL(u); v.removeAttribute('src'); v.load(); ok(r); };
     const t = setTimeout(() => end(false), 15000); v.muted = true; v.preload = 'metadata'; v.onloadedmetadata = () => end(v.videoWidth > 0); v.onerror = () => end(false); v.src = u; }); }
-async function analyse(s, f, show){   // decode in the page, then the worker finds the levels the song carries
-  show({stage: 'decode', done: 0, total: 0});
+// A file's whole sound at `rate` Hz. Safari's own decoder stops partway into a big MP4 (80 of 203 s of an 84 MB one) and
+// cannot read a MOV's sound at all; for those the AAC track is taken out of the file and decoded on its own.
+async function soundOf(f, name, rate){
+  let b = await decodeAt(await f.arrayBuffer(), rate).catch(() => null);
+  const len = await lengthOf(f), short = x => !x || (len && x.duration < 0.9 * len);   // (a video's picture may run a little longer than its sound: only a big shortfall counts)
+  if (short(b) && /^(ftyp|wide|moov|mdat|free)$/.test(new TextDecoder('latin1').decode(await f.slice(4, 8).arrayBuffer()))){
+    const a = await aacOf(f).catch(() => null), c = a && await decodeAt(a.adts, rate).catch(() => null);
+    // decoders drop a start-up delay of their own from raw frames (Chrome none, Firefox 1024 samples, Safari 2112): only
+    // the rest of the edit list's skip is cut, and silence fills in for a decoder that dropped more than that
+    if (c && !short(c)) b = cut(c, a.skip - (a.raw - c.duration), a.seconds); }
+  if (!b) throw new Error(isVideoFile(f.type, name) ? "Can't read this video: try MP4" : "Can't read this file");
+  if (short(b)) throw new Error(`Read ${Math.round(b.duration)} of ${Math.round(len)} s: try Chrome`);
+  return b; }
+async function aacOf(f){   // an MP4/MOV's AAC sound as ADTS frames, which every browser decodes: {adts, skip, seconds, raw} or null
+  const {createFile, MP4BoxBuffer} = await import('./vendor/mp4box-2.5.0/mp4box.all.mjs'), ab = await f.arrayBuffer(), mp4 = createFile();
+  mp4.appendBuffer(MP4BoxBuffer.fromArrayBuffer(ab, 0)); mp4.flush();
+  const t = mp4.moov && mp4.moov.traks.find(t => t.mdia.hdlr.handler == 'soun'), e = t && t.mdia.minf.stbl.stsd.entries[0];
+  const esds = e && (e.esds || ((e.boxes || []).find(b => b.type == 'wave') || {boxes: []}).boxes.find(b => b.type == 'esds'));   // a MOV keeps it in 'wave'
+  if (!esds || !t.samples.length) return null;
+  const c = esds.esd.findDescriptor(4).findDescriptor(5).data, aot = c[0] >> 3, sfi = (c[0] & 7) << 1 | c[1] >> 7, ch = c[1] >> 3 & 15;
+  const p = aot == 5 || aot == 29 ? 1 : aot - 1;   // ADTS names LC (and HE-AAC's LC core), Main, SSR, LTP
+  const out = new Uint8Array(t.samples.reduce((n, x) => n + 7 + x.size, 0)), src = new Uint8Array(ab);
+  let o = 0;
+  for (const x of t.samples){ const n = 7 + x.size;   // a 7-byte ADTS header, then the frame as stored
+    out.set([0xFF, 0xF1, p << 6 | sfi << 2 | ch >> 2, (ch & 3) << 6 | n >> 11, n >> 3 & 255, (n & 7) << 5 | 31, 0xFC], o);
+    out.set(src.subarray(x.offset, x.offset + x.size), o + 7); o += n; }
+  const el = t.edts && t.edts.elst && t.edts.elst.entries[0];   // the edit list: the encoder's priming to drop, the length to keep
+  return {adts: out.buffer, raw: t.samples.length * t.samples[0].duration / t.mdia.mdhd.timescale,   // raw: what the frames decode to before any
+    // is dropped (all full length: a short last frame in the file's timing still decodes whole)
+    skip: el && el.media_time > 0 ? el.media_time / t.mdia.mdhd.timescale : 0, seconds: el ? el.segment_duration / mp4.moov.mvhd.timescale : 0}; }
+function cut(b, skip, seconds){   // b from `skip` seconds in (negative: after that much silence), at most `seconds` long (0: no limit)
+  const k = Math.round(skip * b.sampleRate), n = Math.min(b.length - k, seconds ? Math.round(seconds * b.sampleRate) : Infinity), from = Math.max(k, 0), pad = from - k;
+  const c = new AudioBuffer({numberOfChannels: b.numberOfChannels, length: n, sampleRate: b.sampleRate});
+  for (let i = 0; i < b.numberOfChannels; i++) c.copyToChannel(b.getChannelData(i).subarray(from, from + n - pad), i, pad);
+  return c; }
+async function decode(f, name){   // the sound, mono at 48 kHz
   // Decoded at 48 kHz, not at the 32 and 22.05 kHz the models read: the browser's resampler cuts the top of the band
   // (at 0.9 of the new Nyquist), so worker.js resamples with a copy of ffmpeg's, which made all the training audio.
   // 48 kHz files decode exactly; 44.1 kHz ones go up to 48 kHz through the browser's resampler, which keeps every band
   // the models hear but not every bit. Given the same samples the worker writes the native generator's .sm byte for
   // byte; the arrows are sensitive to the last bit of the sound, so a file whose decode differs from ffmpeg's (most
   // 44.1 kHz files, MP3s, AAC's last few ms) gets equally good but different arrows. A video's sound decodes the same way.
-  let w; try { w = mono(await decodeAt(await f.arrayBuffer(), 48000)); }
-  catch (e) { throw new Error(isVideoFile(f.type, s.file) ? "Can't read this video: try MP4" : "Can't read this file"); }
-  const len = await lengthOf(f);   // (a video's picture may run a little longer than its sound: only a big shortfall counts)
-  if (len && w.length / 48000 < 0.9 * len) throw new Error(`Read ${Math.round(w.length / 48000)} of ${Math.round(len)} s: try Chrome`);
+  return mono(await soundOf(f, name, 48000)); }
+async function analyse(s, f, show, sound){   // decode in the page (or take the decode already started), then the worker finds the levels the song carries
+  show({stage: 'decode', done: 0, total: 0});
+  const w = await (sound || decode(f, s.file));
   const a = s.asked || s;   // listening again uses the title it first had, so the stored .sm stays the same
   return ask({type: 'analyse', id: s.id, wav: w, rate: 48000, title: a.title, artist: a.artist, music: s.music}, show, [w.buffer]); }
 const again = new Map();   // id -> the analysis being redone, shared by every write that found it missing
@@ -302,14 +336,18 @@ async function makeSong(f, o = {}){   // -> the saved song, its levels known and
   const fn = guess(f.name);
   $('title').value = o.title || fn.title; $('artist').value = o.artist || fn.artist; $('work').hidden = false;
   $('fname').textContent = `${f.name} · ${(f.size / 1e6).toFixed(1)} MB`; $('ptext').className = ''; listening({stage: 'decode', done: 0, total: 0});
+  const sound = decode(f, f.name); sound.catch(() => {});   // decodes while the worker reads the tags
   try {
+    // the file's own title and artist beat the ones guessed from its name, but not ones typed meanwhile
+    const t = await ask({type: 'tags', id: 'tags' + TM.t0, file: f}, listening).catch(() => ({}));   // (listening: the worker may still be loading)
+    for (const k of ['title', 'artist']) if (t[k] && !o[k] && $(k).value == fn[k]) $(k).value = t[k];
     const video = await hasPicture(f) ? ((f.name.match(/\.(\w+)$/) || [, 'mp4'])[1].toLowerCase()).replace(/^m4v$/, 'mp4') : '';
     if (isVideoFile(f.type, f.name) && !video) $('fname').textContent += ' · no picture';
     const title = clean($('title').value) || 'Untitled', artist = clean($('artist').value) || 'Unknown artist', safe = safeName(title);
     const s = {id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), title, artist, asked: {title, artist}, file: f.name, video,
                music: safe + (/\.og[ga]$/i.test(f.name) && !/OpusHead/.test(new TextDecoder('latin1').decode(await f.slice(0, 80).arrayBuffer())) ? '.ogg' : '.wav'), levels: null, sm: '', chart: null, info: {}, complete: false, created: Date.now()};
     TM.id = s.id;
-    const r = await serial(() => analyse(s, f, listening));
+    const r = await serial(() => analyse(s, f, listening, sound));
     TM.levels = performance.now();
     if (!r.levels.length) throw new Error('No steps found');
     // a title typed while it listened is the song's title (the .sm is renamed on the way out)
@@ -458,7 +496,7 @@ async function open(id, level){   // the player on this song, at `level` or the 
   if (D && D.charts.length) pick(D.charts.reduce((a, b) => Math.abs(b.meter - want) < Math.abs(a.meter - want) ? b : a)); else { diffButtons(); loadMsg = ''; }
   showVideo(null);
   try { const f = await audioOf(id); if (tok != openTok) return id; if (s.video) showVideo(f);
-    ac = ac || new AudioContext(); const b = await ac.decodeAudioData(await f.arrayBuffer()); if (tok == openTok) buf = b; }
+    ac = ac || new AudioContext(); const b = await soundOf(f, s.file, ac.sampleRate); if (tok == openTok) buf = b; }
   catch (e) { if (tok == openTok) loadMsg = "Can't play audio"; }
   return id; }
 function judge(name, color, points, keepsCombo, col){ counts[name]++; flash = {name, color, t: performance.now()};

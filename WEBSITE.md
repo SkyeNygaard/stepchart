@@ -14,7 +14,8 @@ python src/vendor_web.py       # Pyodide, ONNX Runtime Web, MP4Box.js, the wheel
 Both write generated files only. `vendor_web.py` copies the Python files as of the last commit (and writes that commit
 into `web/py/manifest.json`); `vendor_web.py --working` copies them as they are, to try an uncommitted change locally.
 The deploy refuses while any file under `web/` that git tracks is uncommitted, or any untracked file sits there:
-everything under `web/` is published.
+everything under `web/` is published. Git tracks `web/models/meta.json`, the generator's settings as exported from
+`runs/meta.json` (which git does not hold), so new settings reach the site only once committed.
 
 ## Run it locally, with the same headers as Cloudflare
 

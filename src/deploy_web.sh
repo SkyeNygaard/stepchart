@@ -3,7 +3,8 @@
 # Cloudflare Pages (project "stepchart", https://stepchart.pages.dev). Cloudflare cannot build the site itself: the models
 # come from checkpoints that exist only here. Only files whose contents changed are uploaded again.
 # What it publishes matches a commit: the Python comes from the last commit (vendor_web.py, which writes that commit into
-# py/manifest.json), and it stops if any file of the page itself is uncommitted.
+# py/manifest.json), and it stops if any file of the page itself is uncommitted - including web/models/meta.json, the
+# generator's settings as exported from runs/meta.json (which git does not hold), so a change of settings is committed too.
 #   sh src/deploy_web.sh
 set -e
 cd "$(dirname "$0")/.."

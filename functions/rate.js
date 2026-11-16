@@ -1,0 +1,15 @@
+// The site's only server code: POST /rate keeps one rating from the player (web/app.js, "rating") as one entry in the
+// key-value space RATINGS (wrangler.toml). It stores what the page sent plus the time - no address, no cookie.
+// Only this site's own page may post, and only a small JSON body: the address is public.
+const no = status => new Response(null, { status });
+
+export async function onRequestPost({ request, env }) {
+  if (request.headers.get('Origin') !== new URL(request.url).origin) return no(403);
+  if (!(+request.headers.get('Content-Length') <= 400000)) return no(413);       // (no length given: refused too)
+  let b;
+  try { b = JSON.parse(await request.text()); } catch (e) { return no(400); }
+  if (!b || typeof b != 'object' || Array.isArray(b) || ![1, 2, 3].includes(b.rating) || typeof b.sm != 'string') return no(400);
+  const when = new Date().toISOString();
+  await env.RATINGS.put(`r/${when}/${crypto.randomUUID().slice(0, 8)}`, JSON.stringify({ ...b, when }));
+  return Response.json({ ok: true });
+}

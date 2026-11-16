@@ -93,6 +93,10 @@
  #stitle{font:italic 900 19px/1.15 system-ui;text-transform:uppercase;overflow-wrap:anywhere}
  #diffs{display:flex;flex-wrap:wrap;gap:5px} #diffs .lvb{min-width:38px;height:36px} #diffs .lvb b{font-size:18px}
  .keys{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;font-size:11px;color:var(--dim);text-transform:uppercase;letter-spacing:.06em}
+ /* rating this chart */
+ #rate{display:flex;flex-direction:column;gap:7px;border-top:1px solid var(--line);padding-top:10px}
+ #rate .row{flex-wrap:nowrap;gap:5px} #rate .row button{flex:auto;padding:9px 2px;white-space:nowrap} #tags{display:flex;flex-wrap:wrap;gap:4px} #tags button{padding:5px 7px;font-size:11px}
+ #tags button.on{background:var(--acc);border-color:var(--acc);color:#120800} #note{width:100%;box-sizing:border-box;font-size:13px}
  /* dialogs */
  dialog{background:var(--panel);color:var(--text);border:1px solid var(--line);border-top:4px solid var(--acc);border-radius:0;padding:18px 20px;width:min(460px,calc(100vw - 32px))}
  dialog::backdrop{background:rgba(0,0,0,.6)}
@@ -118,7 +122,7 @@
     <span class="arrows" aria-hidden="true"><svg style="--r:90deg;color:#f0485e"><use href="#ar"/></svg><svg style="--r:0deg;color:#4a84f0"><use href="#ar"/></svg><svg style="--r:180deg;color:#f0c43a"><use href="#ar"/></svg><svg style="--r:-90deg;color:#3fd07e"><use href="#ar"/></svg></span>
     <b class="hv">Drop audio or video</b><span class="btn">Choose file</span>
     <small>MP3 OGG WAV FLAC M4A MP4 MOV WEBM</small></label>
-   <p class="note">Nothing is uploaded · <a href="LICENSES.txt" style="color:inherit">Licences</a></p>
+   <p class="note">Your music is never uploaded · <a href="LICENSES.txt" style="color:inherit">Licences</a></p>
    <div id="work" hidden>
     <p id="fname"></p>
     <label><span class="hv">Title</span><input id="title" autocomplete="off"></label>
@@ -139,6 +143,13 @@
   <div id="diffs"></div><p id="lmsg" class="msg"></p>
   <div class="row"><button id="b-opt2">Options</button><button id="b-pads2">Controls</button><button id="dl" title="Unzip into ITGmania/Songs/&lt;pack&gt;/">Download</button></div>
   <p class="keys"><kbd>Space</kbd>Play <kbd>R</kbd>Restart <kbd id="keyhint"></kbd></p>
+  <div id="rate">
+   <span class="dim small">How was this chart?</span>
+   <div class="row"><button data-r="1">Not for me</button><button data-r="2">OK</button><button data-r="3">Fun</button></div>
+   <div id="tags"></div>
+   <input id="note" placeholder="Anything else? (optional)" autocomplete="off" maxlength="500" aria-label="Note with your rating">
+   <p class="dim small" id="rmsg"></p>
+  </div>
  </div>
 </div>
 

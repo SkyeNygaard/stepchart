@@ -1,8 +1,9 @@
 # The website
 
 A static site that makes dance charts from the visitor's own audio or video file, entirely in their browser: Python
-(Pyodide) runs the generator and ONNX Runtime Web runs its networks on the CPU in WebAssembly. Nothing is uploaded; the
-site only serves its own files. Cloudflare Pages hosts it (free plan, static files only).
+(Pyodide) runs the generator and ONNX Runtime Web runs its networks on the CPU in WebAssembly. The music is never uploaded; the
+only thing a visitor can send is a rating of a chart (see "Ratings" at the end), kept by the site's one function.
+Cloudflare Pages hosts it (free plan).
 
 ## Build
 
@@ -66,3 +67,43 @@ names the bar-rhythm network (`"bars"`), which the native generator then uses. M
 worker, 8 threads, a 2-minute song, back to back): levels shown after 14 s with the chooser, 70 s with the bar network.
 Both paths are exact in the browser (the .sm matches the native generator's byte for byte given the same settings), so
 switching is only the flag in `src/deploy_web.sh` once the bar network is fast enough here.
+
+## Generator changes waiting for the next export (written 2026-11-16 by the chart-model session)
+
+Nothing below is committed, so the site does not have it. When it is committed, the export needs:
+
+- **A new Python file**, `src/holdlen.py` (numpy only), imported at the top of `src/arrows.py`.
+- **A new model file**, `runs/h1.npz` (0.5 MB of plain arrays): freeze lengths. `generate.arrow_charts` loads it with
+  `np.load(f"runs/{meta['hold_model']}.npz")` and passes it as `arrow_steps(hold_model=...)`. With it, `arrow_steps`
+  never yields the `"dur"` network call.
+- **`runs/meta.json`**: new `hold_model`, `arrow_style_q`; `jack_bias` 0.0, `down_jump` 0.3; `hold_fit`,
+  `hold_fit_easy`, `hold_temp` gone. From the evening before: `placer` v3e, `bars` b5, `stamina`, and `DYNAMICS = 2.0`
+  in `generate.py`.
+- **`generate.style_shares`** draws each chart's share of jumps and freezes from `default_rng([seed, crc32(title), ...])`:
+  the browser and the local tool agree only if the title string is the same.
+
+Why: README, Results 16-18.
+
+- 2026-11-16 morning: `src/bars.py` gained `cached()` and asks for a half-bar's two versions in one call;
+  `src/generate.py` gained `fast_runner()` (used by `make()` only). Neither is reached by the site, which ships
+  without the bar-rhythm model; listed so a diff of the shared files is not a surprise.
+
+## Ratings from the site's player (2026-11-16)
+
+Under the level buttons in the player: "How was this chart?" (Not for me / OK / Fun), eight tags, a note. A click posts
+to `/rate`, the site's only server code (`functions/rate.js`, a Pages Function; `wrangler.toml` binds the key-value space
+`RATINGS`, title "stepchart-ratings"). One entry per rating, key `r/<time>/<8 characters>`.
+
+- **Sent** (`ratingOf` in `web/app.js`): rating, tags, note; title, artist, length, tempo, the levels the song carries;
+  the level played and that level's part of the `.sm`; how the play went (per cent, judgements, longest combo, seconds
+  heard, average ms late; nothing if no step was pressed); the player's options; which chart writer the page runs (the
+  commit in `py/manifest.json`, the plain settings and the weights' hashes from `models/meta.json`); a random name for
+  the browser (kept in its local storage, so one person's ratings can be told from another's); a SHA-256 of the audio
+  file. **Never the audio.** The line under the buttons says so.
+- **Not stored:** address, cookies, browser or device details.
+- **Refused:** posts from any other site's page, bodies over 400 kB, anything that is not a rating with a chart.
+- **Read them:** `sh src/ratings_pull.sh` -> `songs/ratings_web.jsonl` (not in git).
+- **Try it locally:** `npx wrangler pages dev web` from the repository root (ratings go to `.wrangler/`, not to Cloudflare).
+- `wrangler.toml` now decides the project's settings instead of the dashboard. Its date is the newest the pinned
+  wrangler can run locally (2026-10-30); the dashboard had 2026-11-14.
+- The local app's own ratings (`songs/ratings.jsonl`, `src/app.py`) are separate and unchanged.

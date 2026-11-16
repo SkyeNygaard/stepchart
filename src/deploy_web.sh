@@ -11,6 +11,7 @@ cd "$(dirname "$0")/.."
 .venv/bin/python -W ignore src/export_onnx.py --without-bars   # the networks -> web/models (checks they match PyTorch;
                                                      # stops if not). Without the bar-rhythm network: 5x faster here
 .venv/bin/python -B -W ignore src/vendor_web.py      # runtime, wheels, Python copies, LICENSES.txt -> web/
-if ! git diff --quiet HEAD -- web || [ -n "$(git ls-files --others --exclude-standard web)" ]; then
-  git status --short -- web; echo "commit these first (or delete them): everything in web/ is published"; exit 1; fi
+P="web functions wrangler.toml"                      # the page, its one server function (/rate) and the project's settings
+if ! git diff --quiet HEAD -- $P || [ -n "$(git ls-files --others --exclude-standard $P)" ]; then
+  git status --short -- $P; echo "commit these first (or delete them): all of this is published"; exit 1; fi
 npx --yes wrangler@4.156.0 pages deploy web --project-name stepchart --branch main --commit-dirty=true

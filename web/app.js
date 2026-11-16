@@ -480,7 +480,7 @@ function play(){ if (!buf || src) return; ac.resume();
   if (pausedAt >= buf.duration - 0.05){ pausedAt = 0; reset(); }
   const s = ac.createBufferSource(), when = ac.currentTime + 0.05; s.buffer = buf; s.connect(ac.destination); s.start(when, pausedAt);
   startCtx = when - pausedAt; src = s; $('stage').classList.add('run');
-  s.onended = () => { if (src === s){ src = null; pausedAt = buf.duration; $('stage').classList.remove('run'); syncVideo(true); } };
+  s.onended = () => { if (src === s){ src = null; pausedAt = buf.duration; $('stage').classList.remove('run'); syncVideo(true); $('rate').scrollIntoView({block: 'nearest'}); } };   // (the rating box, on a short screen)
   syncVideo(true); }
 function pause(){ if (!src) return; pausedAt = Math.max(0, Math.min(songTime(), buf.duration)); const s = src; src = null; s.stop(); $('stage').classList.remove('run'); syncVideo(true); }
 function seek(t){ const was = !!src; pause(); pausedAt = Math.max(0, Math.min(+t || 0, buf ? buf.duration : 1e9)); if (cur) reset(); if (was) play(); else syncVideo(true); }
@@ -608,6 +608,40 @@ function syncVideo(force){
   if (learn){ if (performance.now() < learn) return; learn = 0; lead = Math.max(0, Math.min(0.5, lead - drift)); }
   if (force || Math.abs(drift) > 0.04) jump(); }
 
+// ---------------------------------------------------------------- rating: what the visitor thought of this chart -> POST /rate (functions/rate.js)
+// Sent with the rating: the chart as played (its part of the .sm), the song's title, artist, length and tempo, how the play
+// went, the player's options, which chart writer this page runs, a random name for this browser, and a fingerprint (SHA-256)
+// of the audio file so the same song can be recognised. Never the audio.
+const TAGS = ['too sparse', 'too dense', 'off the beat', 'awkward arrows', 'repetitive', 'too many jumps', 'too many holds', 'great patterns'];
+const RNOTE = 'Sends your rating with this chart and the song\u2019s title and artist. Not the audio.';
+$('tags').append(...TAGS.map(t => { const b = document.createElement('button'); b.textContent = t; b.onclick = () => b.classList.toggle('on'); return b; }));
+$('rmsg').textContent = RNOTE;
+const smOf = (sm, meter) => { const [head, ...charts] = sm.split('#NOTES:'), c = charts.find(x => +x.split(':')[3] == meter); return c ? head + '#NOTES:' + c : ''; };   // the .sm with one level's chart
+const hex = async blob => [...new Uint8Array(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer()))].map(x => x.toString(16).padStart(2, '0')).join('');
+let writer = null;   // which chart writer this page runs: the commit its Python is from, the networks, the plain settings
+const writerOf = () => writer || (writer = Promise.all(['py/manifest.json', 'models/meta.json'].map(u => fetch(u).then(r => r.json()))).then(([m, meta]) =>
+  ({commit: m.commit, ...Object.fromEntries(Object.entries(meta).filter(([, v]) => typeof v != 'object')),
+    sources: Object.fromEntries(Object.entries(meta.sources || {}).map(([k, v]) => [k, (v.sha256 || '').slice(0, 12)]))})).catch(() => null));
+function ratingOf(r){   // everything about the chart on screen and how its play went (the fingerprint and the writer are added by rate())
+  const total = N.filter((n, i) => st[i] !== 3).length, mean = errs.length ? errs.reduce((a, b) => a + b, 0) / errs.length : null;
+  return {rating: r, tags: [...$('tags').children].filter(b => b.classList.contains('on')).map(b => b.textContent), note: $('note').value.trim(),
+    title: song.title, artist: song.artist, seconds: buf ? +buf.duration.toFixed(1) : null, bpm: D.bpm, carried: song.levels.map(l => l.level), video: !!song.video,
+    level: cur.meter, difficulty: cur.name, steps: cur.notes.length, sm: smOf(song.sm, cur.meter), info: song.info,
+    played: engaged ? {percent: judged ? +(100 * pts / (3 * judged)).toFixed(1) : null, judged, of: total, counts, max_combo: maxCombo, heard_s: Math.round(Math.max(0, songTime())),
+                       late_ms: mean == null ? null : Math.round(1000 * mean)} : null,
+    options: {...opt}, rater: store.get('rater') || (r => (store.set('rater', r), r))(Math.random().toString(36).slice(2, 10)), page: location.host}; }
+async function rate(r){
+  const s = song, body = ratingOf(r), say = t => { $('rmsg').textContent = t; clearTimeout(say.t); say.t = setTimeout(() => $('rmsg').textContent = RNOTE, 5000); };
+  $('rmsg').textContent = 'Sending';
+  try {
+    if (!s.sha){ s.sha = await audioOf(s.id).then(hex).catch(() => ''); if (s.sha) put(s).catch(() => {}); }   // once per song (the file is read whole)
+    Object.assign(body, {sha256: s.sha || null, writer: await writerOf()});
+    const res = await fetch('rate', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+    if (!res.ok) throw new Error(res.status);
+    [...$('tags').children].forEach(b => b.classList.remove('on')); $('note').value = ''; say('Saved, thank you');
+  } catch (e) { say('Not saved: ' + (navigator.onLine === false ? 'offline' : 'try again later')); } }
+document.querySelectorAll('#rate [data-r]').forEach(b => b.onclick = () => { if (song && cur) rate(+b.dataset.r); });
+
 // ---------------------------------------------------------------- for automation and testing
 function state(){ const on = !vid.hidden && !!vid.src;
   return {screen: $('stage').hidden ? 'home' : 'play', song: song && song.id, title: song && song.title, playing: !!src, t: +songTime().toFixed(3),
@@ -625,6 +659,9 @@ async function check(){   // self-check of the pure helpers: ddr.check() -> 'ok'
   eq(safeName('AC/DC: Thunder?'), 'AC_DC_ Thunder_', 'safe'); eq([safeName('..'), safeName('Hello, Goodbye'), safeName('con'), safeName(' a. ')], ['song', 'Hello_ Goodbye', 'con_', 'a'], 'safe2'); eq(clean(' a;b:c#d\\e '), 'a b c d e', 'clean');
   eq([beatAt(0.5, [1, 1.5, 2]), beatAt(1.25, [1, 1.5, 2]), beatAt(2.5, [1, 1.5, 2])], [-1, 0.5, 3], 'beatAt');
   eq(crc32(new TextEncoder().encode('123456789')), 0xCBF43926, 'crc32');
+  eq([smOf('#TITLE:x;\n#NOTES:\n dance-single:\n :\n Easy:\n 5:\n 0:\n1000\n;\n#NOTES:\n dance-single:\n :\n Hard:\n 12:\n 0:\n0001\n;\n', 12), smOf('#TITLE:x;\n', 3)],
+     ['#TITLE:x;\n#NOTES:\n dance-single:\n :\n Hard:\n 12:\n 0:\n0001\n;\n', ''], 'smOf');
+  eq(await hex(new Blob(['abc'])), 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad', 'hex');
   const big = new Uint8Array(9e6).map((_, i) => i * 7 + (i >> 9));   // more than one 8 MB piece
   const z = readZip(new Uint8Array(await (await zip([['é/a.sm', '#TITLE:x;'], ['é/b.bin', new Blob([new Uint8Array([1, 2, 3])])], ['é/c.bin', new Blob([big])]])).arrayBuffer()));
   eq(z.slice(0, 2).map(f => [f.name, [...f.data]]), [['é/a.sm', [...new TextEncoder().encode('#TITLE:x;')]], ['é/b.bin', [1, 2, 3]]], 'zip');
@@ -637,7 +674,7 @@ async function check(){   // self-check of the pure helpers: ddr.check() -> 'ok'
   eq(Math.round(mono(b)[3] * 1e6), Math.round(0.25 / Math.SQRT2 * 1e6), 'mono');
   const w = new DataView(await wav(b).arrayBuffer()); eq([w.getUint32(24, true), w.getUint16(22, true), w.byteLength, w.getInt16(44, true), w.getInt16(46, true)], [8000, 2, 84, 16384, -8192], 'wav');
   return 'ok'; }
-window.ddr = {makeFromFile, list, open, exportZip, setAuto, state, seek, check, readZip, timing, levels: () => (current() || {}).levels,
+window.ddr = {makeFromFile, list, open, exportZip, setAuto, state, seek, check, readZip, timing, ratingOf, levels: () => (current() || {}).levels,
   write: async lv => { const s = await write(current(), lv); if (song === s){ setChart(s.chart); diffButtons(); } return writtenOf(s); }};
 
 showOpts(); refresh(); frame();

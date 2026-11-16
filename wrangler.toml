@@ -1,0 +1,10 @@
+# Cloudflare Pages settings for the website (project "stepchart"; src/deploy_web.sh uploads web/). With this file present
+# it, not the dashboard, decides these settings. The site is static except for one function: functions/rate.js.
+name = "stepchart"
+pages_build_output_dir = "web"
+compatibility_date = "2026-10-30"   # the newest date the pinned wrangler (4.156.0, src/deploy_web.sh) can run locally; rate.js needs nothing newer
+
+# where ratings from the site's player are kept (one entry per rating; read them with: sh src/ratings_pull.sh)
+[[kv_namespaces]]
+binding = "RATINGS"
+id = "7449c75810514c039021efcb07f5cb52"

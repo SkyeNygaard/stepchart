@@ -95,7 +95,11 @@
  .keys{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;font-size:11px;color:var(--dim);text-transform:uppercase;letter-spacing:.06em}
  /* rating this chart */
  #rate{display:flex;flex-direction:column;gap:7px;border-top:1px solid var(--line);padding-top:10px}
- #rate .row{flex-wrap:nowrap;gap:5px} #rate .row button{flex:auto;padding:9px 2px;white-space:nowrap} #tags{display:flex;flex-wrap:wrap;gap:4px} #tags button{padding:5px 7px;font-size:11px}
+ #stars,#starlab{display:grid;grid-template-columns:repeat(5,1fr)} #stars button{background:none;border:0;padding:0;font-size:30px;line-height:1.1;color:#3d4168}
+ #stars:hover button,#stars button.on{color:var(--acc)} #stars button:hover~button{color:#3d4168}   /* stars light up to the one pointed at */
+ #starlab{margin-top:-5px;font-size:10px;text-transform:uppercase;letter-spacing:.04em;white-space:nowrap} #starlab span{text-align:center}
+ #starlab span:first-child{text-align:left} #starlab span:nth-child(2){grid-column:3} #starlab span:nth-child(3){grid-column:5}
+ #tags{display:flex;flex-wrap:wrap;gap:4px} #tags button{padding:5px 7px;font-size:11px}
  #tags button.on{background:var(--acc);border-color:var(--acc);color:#120800} #note{width:100%;box-sizing:border-box;font-size:13px}
  /* dialogs */
  dialog{background:var(--panel);color:var(--text);border:1px solid var(--line);border-top:4px solid var(--acc);border-radius:0;padding:18px 20px;width:min(460px,calc(100vw - 32px))}
@@ -145,7 +149,8 @@
   <p class="keys"><kbd>Space</kbd>Play <kbd>R</kbd>Restart <kbd id="keyhint"></kbd></p>
   <div id="rate">
    <span class="dim small">How was this chart?</span>
-   <div class="row"><button data-r="1">Not for me</button><button data-r="2">OK</button><button data-r="3">Fun</button></div>
+   <div id="stars" role="group" aria-label="Rate this chart, 1 to 5 stars"><button data-r="1" aria-label="1 star: not for me">★</button><button data-r="2" aria-label="2 stars">★</button><button data-r="3" aria-label="3 stars: OK">★</button><button data-r="4" aria-label="4 stars">★</button><button data-r="5" aria-label="5 stars: fun">★</button></div>
+   <div id="starlab" class="dim" aria-hidden="true"><span>Not for me</span><span>OK</span><span>Fun</span></div>
    <div id="tags"></div>
    <input id="note" placeholder="Anything else? (optional)" autocomplete="off" maxlength="500" aria-label="Note with your rating">
    <p class="dim small" id="rmsg"></p>

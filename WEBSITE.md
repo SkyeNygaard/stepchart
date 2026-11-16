@@ -90,11 +90,13 @@ Why: README, Results 16-18.
 
 ## Ratings from the site's player (2026-11-16)
 
-Under the level buttons in the player: "How was this chart?" (Not for me / OK / Fun), eight tags, a note. A click posts
+Under the level buttons in the player: "How was this chart?", five stars (1 = not for me, 3 = OK, 5 = fun, labelled under
+those three), eight tags, a note. A click on a star posts (tags and note are set before it; a second click is a second
+rating, and the latest per browser, song and level is the one to count)
 to `/rate`, the site's only server code (`functions/rate.js`, a Pages Function; `wrangler.toml` binds the key-value space
 `RATINGS`, title "stepchart-ratings"). One entry per rating, key `r/<time>/<8 characters>`.
 
-- **Sent** (`ratingOf` in `web/app.js`): rating, tags, note; title, artist, length, tempo, the levels the song carries;
+- **Sent** (`ratingOf` in `web/app.js`): rating (1-5, with `scale: 5`), tags, note; title, artist, length, tempo, the levels the song carries;
   the level played and that level's part of the `.sm`; how the play went (per cent, judgements, longest combo, seconds
   heard, average ms late; nothing if no step was pressed); the player's options; which chart writer the page runs (the
   commit in `py/manifest.json`, the plain settings and the weights' hashes from `models/meta.json`); a random name for

@@ -609,11 +609,12 @@ function syncVideo(force){
   if (force || Math.abs(drift) > 0.04) jump(); }
 
 // ---------------------------------------------------------------- rating: what the visitor thought of this chart -> POST /rate (functions/rate.js)
+// One to five stars (1 not for me, 3 OK, 5 fun); a click on a star sends it, with any tags and note set before the click.
 // Sent with the rating: the chart as played (its part of the .sm), the song's title, artist, length and tempo, how the play
 // went, the player's options, which chart writer this page runs, a random name for this browser, and a fingerprint (SHA-256)
 // of the audio file so the same song can be recognised. Never the audio.
 const TAGS = ['too sparse', 'too dense', 'off the beat', 'awkward arrows', 'repetitive', 'too many jumps', 'too many holds', 'great patterns'];
-const RNOTE = 'Sends your rating with this chart and the song\u2019s title and artist. Not the audio.';
+const RNOTE = 'A click on a star sends your rating with this chart and the song\u2019s title and artist. Not the audio.';
 $('tags').append(...TAGS.map(t => { const b = document.createElement('button'); b.textContent = t; b.onclick = () => b.classList.toggle('on'); return b; }));
 $('rmsg').textContent = RNOTE;
 const smOf = (sm, meter) => { const [head, ...charts] = sm.split('#NOTES:'), c = charts.find(x => +x.split(':')[3] == meter); return c ? head + '#NOTES:' + c : ''; };   // the .sm with one level's chart
@@ -624,7 +625,7 @@ const writerOf = () => writer || (writer = Promise.all(['py/manifest.json', 'mod
     sources: Object.fromEntries(Object.entries(meta.sources || {}).map(([k, v]) => [k, (v.sha256 || '').slice(0, 12)]))})).catch(() => null));
 function ratingOf(r){   // everything about the chart on screen and how its play went (the fingerprint and the writer are added by rate())
   const total = N.filter((n, i) => st[i] !== 3).length, mean = errs.length ? errs.reduce((a, b) => a + b, 0) / errs.length : null;
-  return {rating: r, tags: [...$('tags').children].filter(b => b.classList.contains('on')).map(b => b.textContent), note: $('note').value.trim(),
+  return {rating: r, scale: 5, tags: [...$('tags').children].filter(b => b.classList.contains('on')).map(b => b.textContent), note: $('note').value.trim(),
     title: song.title, artist: song.artist, seconds: buf ? +buf.duration.toFixed(1) : null, bpm: D.bpm, carried: song.levels.map(l => l.level), video: !!song.video,
     level: cur.meter, difficulty: cur.name, steps: cur.notes.length, sm: smOf(song.sm, cur.meter), info: song.info,
     played: engaged ? {percent: judged ? +(100 * pts / (3 * judged)).toFixed(1) : null, judged, of: total, counts, max_combo: maxCombo, heard_s: Math.round(Math.max(0, songTime())),
@@ -638,7 +639,8 @@ async function rate(r){
     Object.assign(body, {sha256: s.sha || null, writer: await writerOf()});
     const res = await fetch('rate', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
     if (!res.ok) throw new Error(res.status);
-    [...$('tags').children].forEach(b => b.classList.remove('on')); $('note').value = ''; say('Saved, thank you');
+    [...$('tags').children].forEach(b => b.classList.remove('on')); $('note').value = ''; say(`Saved: ${r} of 5, thank you`);
+    [...$('stars').children].forEach((b, i) => b.classList.toggle('on', i < r)); setTimeout(() => [...$('stars').children].forEach(b => b.classList.remove('on')), 5000);   // the stars given stay lit a moment
   } catch (e) { say('Not saved: ' + (navigator.onLine === false ? 'offline' : 'try again later')); } }
 document.querySelectorAll('#rate [data-r]').forEach(b => b.onclick = () => { if (song && cur) rate(+b.dataset.r); });
 

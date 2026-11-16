@@ -107,7 +107,94 @@ def comb_fit(beats, period):
     return abs(z), (np.angle(z) / (2 * np.pi) * period) % period
 
 
-def tempo_map(beats, downbeats, steady_share=0.6, tol=0.035, shift=GRID_SHIFT, double_below=DOUBLE_BELOW, onset=None):
+def steady_from_audio(z, beats):
+    """A steady grid found from the audio itself, for a song whose tracked beats fit no single grid. (The tracker slipping
+    to the off-beat or to half speed for a stretch looks just like a wandering tempo.) The tempo is first the typical one
+    of the song's 24-second sections, then tuned - together with where the beat falls - to where the song's onsets sit on
+    the grid's quarter- and 8th-note lines best; a round BPM is preferred if it fits as well. z: onset curve in standard
+    deviations. Returns (time of a beat, seconds per beat), or None for a song too short to say."""
+    med = float(np.median(np.diff(beats))); per = []
+    for a in np.arange(beats[0], beats[-1] - 12, 12.0):
+        b = beats[(beats >= a) & (beats < a + 24)]
+        if len(b) >= 12:
+            c = med * np.linspace(0.94, 1.06, 1201); per.append(c[int(np.argmax([comb_fit(b, q)[0] for q in c]))])
+    if len(per) < 3:
+        return None
+    def phase(pp, dt):
+        ph = np.arange(0, pp, dt); sc = [comb_score(z, t, pp) for t in ph]; k = int(np.argmax(sc)); return sc[k], float(ph[k]), float(pp)
+    best = phase(float(np.median(per)), 0.008)
+    for span, n, dt in ((0.01, 201, 0.008), (0.0002, 41, 0.002)):          # coarse, then fine: the tempo to 1 part in 100,000
+        best = max([best] + [phase(pp, dt) for pp in best[2] * (1 + np.linspace(-span, span, n))])
+    for round_to in (1.0, 0.5):
+        cand = round(60 / best[2] / round_to) * round_to
+        if abs(cand - 60 / best[2]) < 0.05 and phase(60 / cand, 0.002)[0] >= 0.98 * best[0]:
+            best = phase(60 / cand, 0.002); break
+    return best[1], best[2]
+
+
+def lateness(z, t0, period, span=16):
+    """Every `span` beats of a steady grid (a beat at t0): [first beat's time, how many seconds the song's clear sound
+    starts sit after the grid's 8th-note lines, how sharply they agree (0..1), how many there are], and the starts
+    themselves (times, weights, angles on the 8th-note circle). z: onset curve in standard deviations."""
+    pk = np.flatnonzero((z[1:-1] > 1.0) & (z[1:-1] >= z[:-2]) & (z[1:-1] > z[2:])) + 1
+    t, w = pk / 100 + 0.005, z[pk].astype(float); ang = 2 * np.pi * (t - t0) / (period / 2); rows = []
+    for a in np.arange(t0 + period * np.ceil(-t0 / period), len(z) / 100, span * period):
+        m = (t >= a) & (t < a + span * period); c = (np.exp(1j * ang[m]) * w[m]).sum() / max(w[m].sum(), 1e-9)
+        rows.append((a, np.angle(c) / (2 * np.pi) * period / 2, abs(c), int(m.sum())))
+    return np.array(rows).reshape(-1, 4), t, w, ang
+
+
+def jump(z, t0, period, least=0.025, clear=0.5, sides=4, edge=0.6):
+    """A steady song whose beat jumps once and stays jumped - an edit, a sample dropped in between two sections: one song
+    sat 45 ms late for its last 90 s, half the width of a "perfect" hit, and every step there came early. Looks at
+    lateness() per 16 beats: if the clear stretches before some point and after it each agree among themselves and
+    differ by `least` seconds or more (and by three times their own scatter), returns (time of the jump, how late the
+    starts sit before it, how late after it; seconds, + is late); else None. The time is where the starts stop fitting
+    the old place and begin to fit the new.
+    Both sides must sit within `edge` of the way from an 8th-note line to the 16th beside it: starts near the 16th may
+    be a rhythm on the 16ths and not a late clock, and moving such a side puts every beat on an off-16th.
+    On the 5,096 stored songs (research/scratch/jump_edge.py; measure: the human chart's steps within 20 ms of our
+    lines, easiest chart on 8th-note lines) it fires on 20 at 0.6: 0.65 -> 0.85, 16 better, 3 a little worse (all
+    jumps of about 30 ms). With no limit it fires on 48, 41 better, but two songs lose every beat; the first of those
+    comes in at 0.7. Before 11-16 noon the part after the jump was moved by the whole difference whichever side the
+    grid fitted: 48 songs, the fit of the busiest chart WORSE on average (0.70 -> 0.67), ten of them ruined.
+    ponytail: one jump a song (the largest), and none that lands a side near the 16th; split each side again if songs
+    with two turn up."""
+    rows, t, w, ang = lateness(z, t0, period); ok = (rows[:, 2] >= clear) & (rows[:, 3] >= 8); best = None
+    for s in range(1, len(rows)):
+        a, b = rows[:s][ok[:s], 1], rows[s:][ok[s:], 1]
+        if len(a) >= sides and len(b) >= sides:
+            d = np.median(b) - np.median(a); scatter = max(np.median(np.abs(a - np.median(a))), np.median(np.abs(b - np.median(b)))) + 0.005
+            if abs(d) >= least and abs(d) >= 3 * scatter and max(abs(np.median(a)), abs(np.median(b))) <= edge * period / 4 and (best is None or abs(d) / scatter > best[0]):
+                best = (abs(d) / scatter, np.median(a), np.median(b))
+    if best is None:
+        return None
+    fa, fb = (w * np.cos(ang - 2 * np.pi * m / (period / 2)) for m in best[1:])      # how well each start fits the old place, the new
+    j = int(np.argmax(np.concatenate([[0], np.cumsum(fa)]) + np.concatenate([np.cumsum(fb[::-1])[::-1], [0]])))
+    return float(t[min(j, len(t) - 1)]), float(best[1]), float(best[2])
+
+
+def jumped(grid, z, t0, period, info):
+    """The steady grid, with one stretched (or squeezed) beat where the song's beat jumps (jump()), if it does; each
+    side then sits on its own sound starts (the grid as given is a compromise between the two, or fits one of them)."""
+    j = jump(z, t0, period)
+    if j is None:
+        return grid, info
+    k = float(np.floor(grid.beat_at(j[0]))) - 1; b0, b1 = grid.b[0], grid.b[-1]
+    if not b0 < k < b1 - 1:
+        return grid, info
+    ta, tb = grid.t[0], grid.t[-1]
+    return (Grid([b0, k, k + 1, b1], [ta + j[1], float(grid.time_at(k)) + j[1], float(grid.time_at(k + 1)) + j[2], tb + j[2]]),
+            dict(info, jump={"beat": k, "seconds": round(float(grid.time_at(k)), 2), "ms": round(1000 * (j[2] - j[1])), "before_ms": round(1000 * j[1])}))
+
+
+def on_sixteenths(z, grid):
+    """Share of the song's clear sound starts that lie within 15 ms of one of the grid's 16th-note lines."""
+    pk = np.flatnonzero((z[1:-1] > 1.0) & (z[1:-1] >= z[:-2]) & (z[1:-1] > z[2:])) / 100 + 0.01
+    return float(np.mean(np.abs(grid.time_at(np.round(grid.beat_at(pk) * 4) / 4) - pk) < 0.015)) if len(pk) else 0.0
+
+
+def tempo_map(beats, downbeats, steady_share=0.6, tol=0.035, shift=GRID_SHIFT, double_below=DOUBLE_BELOW, onset=None, margin=0.0):
     """beats, downbeats: times in seconds from the beat tracker. Returns (Grid, info dict).
     shift: constant (seconds) added to the grid, to line the tracker's idea of 'the beat' up with step charts.
     double_below: if the tracked tempo is slower than this many BPM, chart at twice the tempo (step charts rarely go that slow).
@@ -149,7 +236,8 @@ def tempo_map(beats, downbeats, steady_share=0.6, tol=0.035, shift=GRID_SHIFT, d
             phase = 0
         t0 = t_line + (k0 - (4 - phase) % 4) * period           # time of chart beat 0 (a bar start at or before the first beat)
         last = float(k.max() - k0) + 12
-        return Grid([0.0, last], [t0, t0 + last * period]), {"steady": True, "bpm": round(60 / period, 3), "on_grid_share": float(on_grid.mean()), "bar_phase": phase}
+        g, info = Grid([0.0, last], [t0, t0 + last * period]), {"steady": True, "bpm": round(60 / period, 3), "on_grid_share": float(on_grid.mean()), "bar_phase": phase}
+        return (g, info) if onset is None else jumped(g, (o - o.mean()) / (o.std() + 1e-6), t0, period, info)
     # unsteady tempo: number the beats as tracked and pin the grid to the tracked beat at every bar start
     k = np.concatenate([[0], np.cumsum(np.maximum(np.round(d / coarse), 1))])
     if 60 / coarse < double_below:
@@ -167,6 +255,21 @@ def tempo_map(beats, downbeats, steady_share=0.6, tol=0.035, shift=GRID_SHIFT, d
     if ab[0] > 0:                                              # extend back to beat 0 at the first bar's tempo
         at = np.concatenate([[at[0] - ab[0] * (at[1] - at[0]) / (ab[1] - ab[0])], at]); ab = np.concatenate([[0.0], ab])
     g = Grid(ab, at)
+    if onset is not None:
+        # Second opinion from the audio: if the song's own sounds sit on a steady grid at least as well as on the grid
+        # pinned to the tracked beats, the tempo did not wander - the tracker did.
+        o = np.asarray(onset, dtype=np.float32); z = (o - o.mean()) / (o.std() + 1e-6)
+        cand = steady_from_audio(z, beats)
+        if cand:
+            t_line, period = cand
+            if 60 / period < double_below:
+                period /= 2
+            if on_sixteenths(z, Grid([0.0, 4.0], [t_line, t_line + 4 * period])) >= on_sixteenths(z, g) + margin:
+                kk = np.round((beats - t_line) / period); k0 = kk.min()
+                ph = int(np.bincount((np.round((downbeats - t_line) / period) - k0).astype(int) % 4, minlength=4).argmax()) if len(downbeats) else 0
+                t0 = t_line + (k0 - (4 - ph) % 4) * period; last = float(kk.max() - k0) + 12
+                return jumped(Grid([0.0, last], [t0, t0 + last * period]), z, t0, period,
+                              {"steady": True, "bpm": round(60 / period, 3), "on_grid_share": float(on_grid.mean()), "bar_phase": ph, "steady_from": "audio"})
     return g, {"steady": False, "bpm": round(60 / coarse, 3), "on_grid_share": float(on_grid.mean()), "bar_phase": phase, "tempo_changes": len(g.bpms) - 1}
 
 
@@ -261,6 +364,21 @@ def demo():
     gs, infos = tempo_map(slipped, beats[1::4], shift=0.0, double_below=0.0)
     assert infos["steady"] and abs(infos["bpm"] - 128) < 1e-9 and abs(float(gs.time_at(3.0)) - 0.31) < 0.004, infos
     assert abs(float(g.time_at(3.0)) - 0.31) < 0.004, g.time_at(3.0)        # tracked beat 0 is chart beat 3
+    # a steady song whose beat jumps 40 ms late at beat 121 and stays there; and one that does not
+    def clicks(late_from=None, n=240, period=60 / 128, t0=0.31, late=0.04, early=0.0):
+        z = np.zeros(int((t0 + n * period + 2) * 100), np.float32)
+        for k in range(2 * n):
+            z[int(round((t0 + k * period / 2 + (late if late_from is not None and k / 2 >= late_from else early)) * 100))] = 6.0 if k % 2 == 0 else 3.0
+        return z
+    jj = jump(clicks(121), 0.31, 60 / 128)
+    assert jj is not None and abs(jj[2] - jj[1] - 0.04) < 0.008 and abs(jj[0] - (0.31 + 121 * 60 / 128)) < 1.0, jj
+    assert jump(clicks(), 0.31, 60 / 128) is None
+    assert jump(clicks(121, late=60 / 128 / 4), 0.31, 60 / 128) is None           # a 16th later: a rhythm, not a late clock
+    steady = Grid([0.0, 240.0], [0.31, 0.31 + 240 * 60 / 128]); at = lambda b: 0.31 + b * 60 / 128
+    gj, ij = jumped(steady, clicks(121), 0.31, 60 / 128, {})
+    assert abs(float(gj.time_at(200.0)) - (at(200) + 0.04)) < 0.008 and abs(float(gj.time_at(60.0)) - at(60)) < 0.008 and len(gj.bpms) == 3, (ij, gj.bpms)
+    gj, ij = jumped(steady, clicks(60, late=0.0, early=-0.04), 0.31, 60 / 128, {})   # the grid fits the later, longer part: the opening moves, not the rest
+    assert abs(float(gj.time_at(200.0)) - at(200)) < 0.008 and abs(float(gj.time_at(20.0)) - (at(20) - 0.04)) < 0.008, (ij, gj.bpms)
     # unsteady song: tempo drifts from 100 to 110 BPM
     ibi = 60 / np.linspace(100, 110, 160)
     beats2 = 0.5 + np.concatenate([[0], np.cumsum(ibi)])

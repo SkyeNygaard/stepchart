@@ -8,3 +8,4 @@ compatibility_date = "2026-10-30"   # the newest date the pinned wrangler (4.156
 [[kv_namespaces]]
 binding = "RATINGS"
 id = "7449c75810514c039021efcb07f5cb52"
+remote = true   # a local copy of the site (wrangler pages dev) writes ratings to the same real store, marked page "localhost:..."

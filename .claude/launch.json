@@ -28,6 +28,16 @@
         "127.0.0.1"
       ],
       "port": 8824
+    },
+    {
+      "name": "song-previews",
+      "runtimeExecutable": ".venv/bin/python",
+      "runtimeArgs": [
+        "src/app.py",
+        "--port",
+        "8811"
+      ],
+      "port": 8811
     }
   ]
 }

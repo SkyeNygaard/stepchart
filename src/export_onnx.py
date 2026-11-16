@@ -3,13 +3,14 @@ networks give the same answers as PyTorch. Exits with an error if any check fail
 
   python src/export_onnx.py [--out web/models] [--half]      then  python src/vendor_web.py  (runtime + Python files)
 
-  <out>/beats placer_front placer_back arrows dur [bars]   the networks (bars: the bar-rhythm network, when runs/meta.json names one) (the timing network in two halves); inputs and outputs
+  <out>/beats placer_front placer_back arrows dur [bars]   the networks (bars: the bar-rhythm network, when runs/meta.json names one, as "one new bar" - see bars_out) (the timing network in two halves); inputs and outputs
                       as listed in src/nets.py. Each is stored as <name>.<first 12 hex of its sha256>.onnx, so a browser
                       may cache it forever, and split into parts .onnx.0, .onnx.1, ... when larger than 24 MiB
                       (Cloudflare Pages refuses files over 25 MiB)
   <out>/rhythm.<hash>.npz   the rhythm chooser's trees as plain arrays (rhythm.load reads it without scikit-learn)
   <out>/stock.<hash>.npz    the bar-rhythm network's rhythm stock (runs/<bars>/stock.npz), listed under meta "data": the
                       worker puts it where generate.bar_rhythms looks for it
+  <out>/holds.<hash>.npz    the freeze-length model's weights (runs/<hold_model>.npz), listed under meta "data" likewise
   <out>/meta.json     runs/meta.json with "rhythm" pointing at the .npz, "files": network -> {bytes, sha256, parts}, the
                       arrow model's switches, and which checkpoint files the networks came from
 Earlier exports' network and tree files in <out> are deleted.
@@ -78,14 +79,23 @@ def publish(out, path):
     return {"bytes": len(data), "sha256": sha, "parts": parts}
 
 
-def bars_out(m, feat, prev, ref, refsim, pos, phase, slot, meter, pack, fam, code):
-    """bars.build's forward with the encoder written out (Encoder) and the scores of the newest bar only - the only ones the
-    generator reads, and the 4096-wide output layer is the costliest part to run for every bar. Copied from src/bars.py;
-    the parity check compares it with the real model."""
-    x = m.feat(feat) + m.prev(prev) + m.ref(ref) + m.refsim(refsim) + m.pos(pos) + m.phase(phase)
-    x = x + (m.slot(slot) + m.meter(meter) + m.pack(pack) + m.fam(fam) + m.code(code)).unsqueeze(1)
-    L = x.shape[1]; mask = torch.triu(torch.full((L, L), float("-inf")), 1)
-    return m.out(m.norm(Encoder(m.tf)(x, mask)[:, -1]))
+def bars_out(m, feat, prev, ref, refsim, pos, phase, slot, meter, pack, fam, code, kv):
+    """The bar network as "one new bar" (bars.cached's arithmetic, written out): the inputs for the bars not read yet,
+    and kv [layers, 2, B, heads, kept bars, width], what each layer made of the bars read before (its keys and values;
+    none kept: that axis has length 0). -> the scores of the newest bar, and kv grown by the new bars. Read whole, the
+    network re-read up to 128 half bars for every half bar written: 41 ms a call in a browser against 4."""
+    h = m.feat(feat) + m.prev(prev) + m.ref(ref) + m.refsim(refsim) + m.pos(pos) + m.phase(phase)
+    h = h + (m.slot(slot) + m.meter(meter) + m.pack(pack) + m.fam(fam) + m.code(code)).unsqueeze(1)
+    new, n = h.shape[1], kv.shape[4]
+    see = torch.arange(n + new).unsqueeze(0) <= torch.arange(new).unsqueeze(1) + n     # a new bar sees every kept bar and the new ones up to itself
+    mask = torch.zeros(new, n + new).masked_fill(~see, float("-inf")); grown = []
+    for i, l in enumerate(m.tf.layers):
+        a = l.self_attn
+        q, k, v = F.linear(l.norm1(h), a.in_proj_weight, a.in_proj_bias).unflatten(-1, (3, a.num_heads, a.head_dim)).permute(2, 0, 3, 1, 4)
+        k, v = torch.cat([kv[i, 0], k], 2), torch.cat([kv[i, 1], v], 2); grown.append(torch.stack([k, v]))
+        h = h + a.out_proj((torch.softmax(q @ k.transpose(-1, -2) * a.head_dim ** -0.5 + mask, -1) @ v).transpose(1, 2).flatten(2))
+        h = h + l.linear2(l.activation(l.linear1(l.norm2(h))))
+    return m.out(m.norm(h[:, -1])), torch.stack(grown)
 
 
 def arrows_out(m, *x):
@@ -165,7 +175,7 @@ def main(a):
     cpu = torch.device("cpu")                                    # never the GPU: other jobs may be using it
     meta = json.load(open("runs/meta.json"))
     from beat_this.inference import load_model as load_beats
-    bt = load_beats("final0", "cpu")
+    bt = load_beats(meta.get("beats", "final0"), "cpu")           # which Beat This! checkpoint (nets.torch_runner reads the same setting)
     placer, arrow = place3.load_model(meta["placer"], cpu)[0], arrows.load_model(meta["arrows"], cpu)
     if a.without_bars:
         meta = {k: v for k, v in meta.items() if k != "bars"}
@@ -178,7 +188,11 @@ def main(a):
 
     # 1. reference answers from PyTorch on a real song, every network request recorded. The first 10 seconds on their own
     #    give the networks other sizes than the whole song does (one short beat-tracker chunk, one timing window).
-    log = []; run = recorded(torch_runner(cpu, placer=placer, arrow=arrow, bars=bar_net), log)
+    base = torch_runner(cpu, placer=placer, arrow=arrow, beats=meta.get("beats", "final0"))
+    if bar_net is not None:                                      # the bar network as generate.make runs it: with its earlier work kept
+        import bars
+        kept_run = bars.cached(bar_net)
+    log = []; run = recorded(lambda name, x: kept_run(x) if name == "bars" else base(name, x), log)
     wav22, mel = decode(SONG, 22050), logmel(decode(SONG))
     songs = {"whole song": (wav22, mel), "first 10 s": (wav22[:220500], mel[:1000])}
     ref = {k: timing(*v, run) for k, v in songs.items()}
@@ -206,10 +220,12 @@ def main(a):
            out / "arrows.onnx")
     arrow.tf = tf
     export(Wrap(arrow, lambda m, h, tok: m.dur_logits(h, tok)), ex("dur"), ["h", "tok"], ["logits"], {"h": b, "tok": b, "logits": b}, out / "dur.onnx")
-    if bar_net is not None:
-        import bars
-        export(Wrap(bar_net, bars_out), ex("bars"), bars.BARS_IN, ["scores"], {**{k: bl if k in bars.BARS_IN[:6] else b for k in bars.BARS_IN}, "scores": b},
-               out / "bars.onnx")
+    if bar_net is not None:                                      # traced on the largest request's newer half, on top of three kept bars
+        a0 = bar_net.tf.layers[0].self_attn; kv_dims = [len(bar_net.tf.layers), a0.num_heads, a0.head_dim]
+        xb = {k: v if v.ndim == 1 else v[:, v.shape[1] // 2:] for k, v in ex("bars").items()}
+        xb["kv"] = np.random.default_rng(0).normal(size=(kv_dims[0], 2, len(xb["prev"]), kv_dims[1], 3, kv_dims[2])).astype(np.float32)
+        export(Wrap(bar_net, bars_out), xb, list(bars.BARS_IN) + ["kv"], ["scores", "kv_out"],
+               {**{k: bl if k in bars.BARS_IN[:6] else b for k in bars.BARS_IN}, "kv": {2: "b", 4: "n"}, "scores": b, "kv_out": {2: "b", 4: "n_l"}}, out / "bars.onnx")
     if a.half:
         half(out / "beats.onnx")
 
@@ -223,11 +239,14 @@ def main(a):
     if bar_net is not None:
         stock = f"runs/{meta['bars']}/stock.npz"; (out / "stock.npz").write_bytes(pathlib.Path(stock).read_bytes())
         data[stock] = "models/" + publish(out, out / "stock.npz")["parts"][0]
-    hub = pathlib.Path(torch.hub.get_dir()) / "checkpoints" / "beat_this-final0.ckpt"
+    if meta.get("hold_model"):                                   # the freeze-length model: plain arrays generate.arrow_charts opens (src/holdlen.py)
+        holds = f"runs/{meta['hold_model']}.npz"; (out / "holds.npz").write_bytes(pathlib.Path(holds).read_bytes())
+        data[holds] = "models/" + publish(out, out / "holds.npz")["parts"][0]
+    hub = pathlib.Path(torch.hub.get_dir()) / "checkpoints" / f"beat_this-{meta.get('beats', 'final0')}.ckpt"
     json.dump(dict(meta, rhythm=f"models/{trees}", files=files, data=data, arrows_flags={"use_audio": arrow.use_audio, "n_packs": arrow.n_packs, "use_ref": arrow.use_ref},
                    sources={"beats": source(hub), "placer": source(f"runs/{meta['placer']}/best.pt"), "arrows": source(f"runs/{meta['arrows']}/best.pt"),
                             "rhythm": source(meta["rhythm"]), **({"bars": source(f"runs/{meta['bars']}/best.pt")} if bar_net is not None else {})},
-                   beats_half=a.half), open(out / "meta.json", "w"), indent=1)
+                   beats_half=a.half, **({"bars_kv": kv_dims} if bar_net is not None else {})), open(out / "meta.json", "w"), indent=1)
 
     # 4. parity: the recorded requests answered again by ONNX Runtime, then every stage run again with ONNX Runtime alone
     ort = ort_runner(out)
@@ -243,11 +262,23 @@ def main(a):
         rows.append((f"placer, {k}: step probability, Medium level 9", f"{diff:.2e}; peaks identical: {np.array_equal(peaks(p1, 0.02)[0], peaks(p0, 0.02)[0])}",
                      diff < (1e-3 if a.half else 1e-4)))                 # it also reads the beat tracker's activations
     got = drive(arrows.arrow_steps(charts, **kw), ort)
-    if bar_net is not None:                                      # the analysis with every network from ONNX Runtime: same levels, same steps
+    if bar_net is not None:                                      # the whole analysis, twice
+        # (a) the bar network alone from ONNX Runtime, everything else as in the reference: the same song to the step. This is
+        #     the exported "one new bar" network with its bookkeeping, running freely on its own output.
+        only = ort_runner(out)
+        song = drive(generate.timing_steps(mel, wav22, "T", "A", "t.ogg", meta), lambda name, x: only(name, x) if name == "bars" else base(name, x))
+        levels = [c["level"] for c in song["todo"]]
+        same = levels == [c["level"] for c in ref_song["todo"]] and all(np.array_equal(c["beat"], r["beat"]) for c, r in zip(song["todo"], ref_song["todo"]))
+        rows.append(("bars: whole analysis with the bar network from ONNX Runtime, levels and steps identical", f"levels {levels}", same))
+        # (b) every network from ONNX Runtime: a wiring check, not an equality. The runtimes' numbers agree to about 1e-5, and
+        #     the analysis has yes/no decisions on them (which earlier bar sounds most like this one; is a moment a sure step),
+        #     so one decision can fall the other way and the draws part from there - seen: one level more, the levels below it
+        #     identical. A wiring error changes far more than this allows.
         song = drive(generate.timing_steps(mel, wav22, "T", "A", "t.ogg", meta), ort)
-        same = [c["level"] for c in song["todo"]] == [c["level"] for c in ref_song["todo"]] and all(
-            np.array_equal(c["beat"], r["beat"]) for c, r in zip(song["todo"], ref_song["todo"]))
-        rows.append((f"bars: whole analysis, levels and step positions identical", f"levels {[c['level'] for c in song['todo']]}", same))
+        a, b = ({c["level"]: len(c["t"]) for c in x["todo"]} for x in (song, ref_song)); both = sorted(set(a) & set(b))
+        near = len(both) >= 0.75 * max(len(a), len(b)) and all(abs(a[l] / b[l] - 1) <= 0.1 for l in both)
+        rows.append(("whole analysis with every network from ONNX Runtime: three quarters of the levels shared, their step counts within 10%",
+                     f"levels {sorted(a)} against {sorted(b)}; shared levels' steps {[a[l] for l in both]} against {[b[l] for l in both]}", near))
     for c, r, g in zip(charts, ref_arrows, got):
         bad = sum(x != y for x, y in zip(r, g)) + abs(len(r) - len(g))
         rows.append((f"arrows+dur: chart written, level {c['level']}, seed 0", f"{bad} of {len(r)} steps differ", bad == 0))

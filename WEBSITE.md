@@ -1,5 +1,17 @@
 # The website
 
+> **In progress, 2026-11-16 afternoon (chart-model session; a message to the website session was held undelivered, so
+> it is written here).** Skye asked for the final chart writer to run fast in the browser, all levels, no
+> level-by-level display. Changed together and uncommitted: `src/generate.py`, `bars.py`, `nets.py`, `webgen.py`,
+> `export_onnx.py`, `vendor_web.py`, `calibrate.py`, `runs/meta.json` (small beat tracker `beats=small0`, four rhythm
+> drafts, bar network `b5` exported as "one new bar" with kept work: `meta.bars_kv`, the worker's `x.keep`),
+> `web/worker.js`, and a new `web/placer.js` (a second worker for the timing network, off unless
+> `worker.js?beside=1`). **`DEPLOY_HOLD.txt` at the top of the repository stops `src/deploy_web.sh` until this is
+> consistent; please do not commit `web/worker.js`, `web/placer.js` or `src/` for me.** I do not touch
+> `web/index.html`, `web/app.js`, `web/og.png`, `web/fonts`. I export into a scratch copy of the site (port 8826), not
+> into `web/`. If the restyle changes the worker's messages or the `window.ddr` hooks (`makeFromFile`, `timing`,
+> `state`), my timing tests need to know. Measurements and reasons: `NOTEBOOK.md`, "Speed in the browser".
+
 A static site that makes dance charts from the visitor's own audio or video file, entirely in their browser: Python
 (Pyodide) runs the generator and ONNX Runtime Web runs its networks on the CPU in WebAssembly. The music is never uploaded; the
 only thing a visitor can send is a rating of a chart (see "Ratings" at the end), kept by the site's one function.

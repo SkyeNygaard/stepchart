@@ -514,13 +514,13 @@ function arrow(x, y, rot, cols, alpha){ g.save(); g.translate(x, y); g.rotate(ro
   g.lineJoin = 'round'; g.lineWidth = 3.5; g.strokeStyle = '#0d0f14'; g.stroke(); g.lineWidth = 1.2; g.strokeStyle = 'rgba(255,255,255,.75)'; g.stroke(); g.restore(); }
 function receptor(c, y, lit){ g.save(); g.translate(COLS[c], y); g.rotate(ROT[c]); const k = lit ? 0.93 : 1; g.scale(k, k); shape();
   g.fillStyle = lit ? 'rgba(255,255,255,.22)' : 'rgba(255,255,255,.06)'; g.fill(); g.lineJoin = 'round'; g.lineWidth = 2.5; g.strokeStyle = lit ? '#ffffff' : '#8a92a8'; g.stroke(); g.restore(); }
-// canvas text in the page's type (heavy italic capitals) with a dark edge, so it reads over any video
-function text(s, y, size, color, alpha, x = 0, align = 'center'){ g.save(); g.globalAlpha = alpha == null ? 1 : alpha; g.font = `italic 900 ${size}px system-ui`; g.textAlign = align;
+// canvas text in the page's type (heavy capitals) with a dark edge, so it reads over any video
+function text(s, y, size, color, alpha, x = 0, align = 'center'){ g.save(); g.globalAlpha = alpha == null ? 1 : alpha; g.font = `700 ${size}px "Chakra Petch", system-ui`; g.textAlign = align;
   g.lineJoin = 'round'; g.lineWidth = size / 5; g.strokeStyle = 'rgba(0,0,0,.8)'; g.strokeText(s, x, y); g.fillStyle = color; g.fillText(s, x, y); g.restore(); }
-function keycap(s, cx, y, size = 12){ g.save(); g.font = `800 ${size}px system-ui`; const w = Math.max(2.2 * size, g.measureText(s).width + 1.2 * size), h = 1.9 * size;
+function keycap(s, cx, y, size = 12){ g.save(); g.font = `700 ${size}px "Chakra Petch", system-ui`; const w = Math.max(2.2 * size, g.measureText(s).width + 1.2 * size), h = 1.9 * size;
   g.fillStyle = '#181a2b'; g.strokeStyle = '#3d4168'; g.lineWidth = 1.5; g.beginPath(); g.roundRect(cx - w / 2, y - 0.75 * h, w, h, 4); g.fill(); g.stroke();
   g.fillStyle = '#fff'; g.textAlign = 'center'; g.fillText(s, cx, y); g.restore(); }
-const GRADEC = {AAA: '#3fe0ff', AA: '#ffd21f', A: '#3dff7a', B: '#6aa5ff', C: '#ff8a1f', D: '#ff5470'};
+const GRADEC = {AAA: '#3fe0ff', AA: '#ffd21f', A: '#3dff7a', B: '#6aa5ff', C: '#c0c0c0', D: '#ff5470'};
 function frame(){
   requestAnimationFrame(frame);
   pollPads();
@@ -570,14 +570,14 @@ function frame(){
   if (engaged && combo >= 4){ text(combo, 288, 28, '#ffffff', 0.92); text('COMBO', 304, 11, '#8a8fb4', 0.92); }
   // song progress, score, pause and results screens: drawn without Mini
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
-  if (buf){ g.fillStyle = 'rgba(255,255,255,.08)'; g.fillRect(0, 0, W, 3); g.fillStyle = '#ff8a1f'; g.fillRect(0, 0, W * Math.max(0, Math.min(1, raw / buf.duration)), 3); }
+  if (buf){ g.fillStyle = 'rgba(255,255,255,.08)'; g.fillRect(0, 0, W, 3); g.fillStyle = '#ffffff'; g.fillRect(0, 0, W * Math.max(0, Math.min(1, raw / buf.duration)), 3); }
   field(k0);
   if (engaged && judged && !ended) text((100 * pts / (3 * judged)).toFixed(1) + '%', 28, 20, '#ffffff', 0.9, -128, 'left');
   if (!src && !ended){ g.fillStyle = 'rgba(6,6,12,.8)'; g.fillRect(-200, 204, 400, 84);
     if (!buf || raw > 0.5) text(!buf ? loadMsg.toUpperCase() : 'PAUSED', 246, 26, '#ffffff'); else keycap('SPACE', 0, 246, 16);
     text(auto ? 'AUTO' : $('keyhint').textContent, 276, 13, '#8a8fb4'); }
   if (ended && !engaged){ keycap('R', -64, 260); text('RETRY', 260, 12, '#8a8fb4', 1, -46, 'left'); keycap('ESC', 30, 260); text('BACK', 260, 12, '#8a8fb4', 1, 52, 'left'); }
-  if (ended && engaged){ g.fillStyle = 'rgba(6,6,12,.94)'; g.fillRect(-160, 36, 320, 408); g.fillStyle = '#ff8a1f'; g.fillRect(-160, 36, 320, 4);
+  if (ended && engaged){ g.fillStyle = 'rgba(6,6,12,.94)'; g.fillRect(-160, 36, 320, 408); g.fillStyle = '#ffffff'; g.fillRect(-160, 36, 320, 4);
     const total = N.filter((n, i) => st[i] !== 3).length, pct = 100 * pts / (3 * Math.max(total, 1));
     const grade = pct >= 99 ? 'AAA' : pct >= 95 ? 'AA' : pct >= 89 ? 'A' : pct >= 80 ? 'B' : pct >= 65 ? 'C' : 'D';
     g.save(); g.shadowColor = GRADEC[grade]; g.shadowBlur = 24; text(grade, 112, 62, GRADEC[grade]); g.restore(); text(pct.toFixed(1) + '%', 150, 28, '#ffffff');
@@ -614,7 +614,7 @@ function syncVideo(force){
 // went, the player's options, which chart writer this page runs, a random name for this browser, and a fingerprint (SHA-256)
 // of the audio file so the same song can be recognised. Never the audio.
 const TAGS = ['too sparse', 'too dense', 'off the beat', 'awkward arrows', 'repetitive', 'too many jumps', 'too many holds', 'great patterns'];
-const RNOTE = 'A click on a star sends your rating with this chart and the song\u2019s title and artist. Not the audio.';
+const RNOTE = 'A click on a star sends your rating with this chart and the song\u2019s title and artist.';
 $('tags').append(...TAGS.map(t => { const b = document.createElement('button'); b.textContent = t; b.onclick = () => b.classList.toggle('on'); return b; }));
 $('rmsg').textContent = RNOTE;
 const smOf = (sm, meter) => { const [head, ...charts] = sm.split('#NOTES:'), c = charts.find(x => +x.split(':')[3] == meter); return c ? head + '#NOTES:' + c : ''; };   // the .sm with one level's chart

@@ -14,17 +14,18 @@ a:hover{text-decoration:underline}td,th{padding:6px 14px 6px 0;text-align:left;b
 #drop{border:2px dashed #3a4052;border-radius:12px;padding:28px;text-align:center;color:#9aa0b0;cursor:pointer;margin:18px 0}
 #drop.over{border-color:#3b6cf6;color:#e8e8ee;background:#161a26}#status{min-height:1.5em;color:#ffd23f}</style>
 <h1>Song → dance chart</h1>
-<div id='drop'>Drop songs here (mp3, m4a, flac, wav, ogg) or click to choose.<br><small>Each takes a minute or two (a chart is written for every level, 1 to 19); then it opens ready to play.</small></div>
+<div id='drop'>Drop songs here (mp3, m4a, flac, wav, ogg) or click to choose.<br><small>Each takes a few minutes (the whole song is used as it is, and a chart is written for every level it can carry); then it opens ready to play.</small></div>
+<p><label>Rhythm: <select id='rhythm'><option value='bars'>varied: one bar at a time, in a style drawn for the song</option><option value='steps'>steady: step by step, closer to what most charters would write</option><option value='both'>both versions, side by side</option></select></label></p>
 <input id='pick' type='file' accept='audio/*' multiple hidden><div id='status'></div>
 <p>Click a song to play it with the arrow keys. On the play page, “click on every beat” lets you hear whether the tempo grid is on the music.</p>
-<table><tr><th>song</th><th>artist</th><th>tempo found</th><th>length</th><th>levels</th></tr>__ROWS__</table>
+<table><tr><th>song</th><th>artist</th><th>tempo found</th><th>length</th><th>levels</th><th>charting style</th></tr>__ROWS__</table>
 <script>
 const drop = document.getElementById('drop'), pick = document.getElementById('pick'), status = document.getElementById('status');
 if (!location.protocol.startsWith('http')) { drop.innerHTML = 'To add songs by dropping them here, start the app:<br><code>.venv/bin/python src/app.py</code> and open http://localhost:8811'; }
 else {
   async function add(files){ let last = null;
     for (const f of files){ status.textContent = 'Listening to ' + f.name + ' and writing its charts…';
-      const r = await fetch('/add', {method: 'POST', headers: {'X-Filename': encodeURIComponent(f.name)}, body: f}); const j = await r.json();
+      const r = await fetch('/add', {method: 'POST', headers: {'X-Filename': encodeURIComponent(f.name), 'X-Rhythm': document.getElementById('rhythm').value}, body: f}); const j = await r.json();
       if (j.error){ status.textContent = f.name + ': ' + j.error; return; } last = j; }
     if (last) location.href = files.length == 1 ? last.play : '/'; }
   drop.onclick = () => pick.click(); pick.onchange = () => add([...pick.files]);
@@ -32,6 +33,9 @@ else {
   drop.ondrop = e => { e.preventDefault(); drop.classList.remove('over'); add([...e.dataTransfer.files]); };
 }
 </script>"""
+
+
+STYLE = ["", "changeable", "steady and sparse", "lots of rests", "steady and busy", "sixteenth-heavy", "many rhythms, off-beats", "middle of the road", "outlier"]   # src/bars.py style codes
 
 
 def index_html(songs="songs"):
@@ -44,7 +48,7 @@ def index_html(songs="songs"):
         lv = [c["level"] for c in r["charts"]]
         levels = f"{min(lv)} to {max(lv)} ({len(lv)} charts)" if len(lv) > 6 else " · ".join(map(str, lv))
         rows.append(f"<tr><td><a href='{html.escape(name, quote=True)}/play.html'>{html.escape(r.get('title', name))}</a></td><td>{html.escape(r.get('artist', ''))}</td>"
-                    f"<td>{tempo}</td><td>{r['seconds'] / 60:.1f} min</td><td>{levels}</td></tr>")
+                    f"<td>{tempo}</td><td>{r['seconds'] / 60:.1f} min</td><td>{levels}</td><td>{STYLE[r['style_code']] if r.get('style_code') else 'steady (step by step)'}</td></tr>")
     return PAGE.replace("__ROWS__", "".join(rows))
 
 
@@ -61,11 +65,11 @@ if __name__ == "__main__":
         jobs = ([(p, None, None) for p in sorted(src.rglob("*")) if p.suffix.lower() in AUDIO] if src.is_dir() else
                 [((l.split("\t") + ["", ""])[:3]) for l in src.read_text().splitlines() if l.strip()])
         meta = json.load(open("runs/meta.json"))
-        dev = torch.device(sys.argv[2] if len(sys.argv) > 2 else "mps")
+        dev = torch.device(sys.argv[2] if len(sys.argv) > 2 else "mps"); rhythm = sys.argv[3] if len(sys.argv) > 3 else None   # "steps": the step-by-step versions
         models = (load_placer(meta["placer"], dev)[0], load_arrows(meta["arrows"], dev))
         for path, title, artist in jobs:
             try:
-                info = make(path, title=title or None, artist=artist or None, meta=meta, models=models, dev=dev)
+                info = make(path, title=title or None, artist=artist or None, meta=meta, models=models, dev=dev, rhythm=rhythm)
                 print(f"{info['title'][:34]:34s} | {info['bpm']:g} BPM {'steady' if info['steady'] else 'wanders'} | "
                       + " ".join(f"{c['difficulty'][:3]} {c['level']} ({c['steps']})" for c in info["charts"])
                       + f" | sync {info['charts'][-1]['sync_shift_ms']:+d} ms" if info["charts"] else " | no charts", flush=True)

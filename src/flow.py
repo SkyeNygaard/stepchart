@@ -81,25 +81,28 @@ def feet(t, state):
 def repeats(beat, state, aud=None):
     """Bars (4 beats) with at least 3 steps, each compared with an earlier bar that has exactly the same rhythm: are the
     arrows identical, or the left-right mirror image?
-    Without aud: the nearest such bar 1, 2, 4 or 8 bars back. Returns (bars compared, identical, mirrored).
+    Without aud: the nearest such bar 1, 2, 4 or 8 bars back. Returns (bars compared, identical, mirrored, of them bars with
+    a jump or freeze, of those with the jumps and freezes on the same steps as in the earlier bar - whatever the panels).
     With aud ([steps, k], a description of the sound at each step): the earlier bar, at least 2 bars back, that sounds
     most like it. Returns a list of (how alike they sound, -1..1; identical; mirrored), one per bar compared."""
     bars = {}
     for i, (b, s) in enumerate(zip(beat, state)):
         if (s > 0).any():
-            bars.setdefault(int(np.floor(b / 4 + 1e-6)), []).append((int(round((b % 4) * 48)) % 192, tuple(int(v > 0) for v in s), i))
+            bars.setdefault(int(np.floor(b / 4 + 1e-6)), []).append((int(round((b % 4) * 48)) % 192, tuple(int(v > 0) for v in s), i, (min(int((s > 0).sum()), 2), bool((s == 2).any()))))
     flip = lambda a: (a[3], a[1], a[2], a[0])                    # left and right swapped, up and down kept
     rhythm, arrows = (lambda rows: [r[0] for r in rows]), (lambda rows: [r[1] for r in rows])
     verdict = lambda old, new: (arrows(old) == arrows(new), [flip(x) for x in arrows(old)] == arrows(new) and arrows(old) != arrows(new))
     if aud is None:
-        n = same = mirror = 0
+        n = same = mirror = marked = shape = 0; kinds = lambda rows: [r[3] for r in rows]
         for i, rows in bars.items():
             for back in (1, 2, 4, 8) if len(rows) >= 3 else ():
                 other = bars.get(i - back)
                 if other and rhythm(other) == rhythm(rows):
                     v = verdict(other, rows); n += 1; same += v[0]; mirror += v[1]
+                    if any(k != (1, False) for k in kinds(rows)):
+                        marked += 1; shape += kinds(other) == kinds(rows)
                     break
-        return n, same, mirror
+        return n, same, mirror, marked, shape
     from arrows import reference_steps
     ref, sim = reference_steps(np.asarray(beat), aud)
     out = []
@@ -160,7 +163,7 @@ def texture(t, beat, state):
 
 
 def critique(t, beat, state, aud=None):
-    f = feet(t, state); n, same, mirror = repeats(beat, state)
+    f = feet(t, state); n, same, mirror, marked, shape = repeats(beat, state)
     by_sound = {}
     for sim, same_a, mirror_a in (repeats(beat, state, aud) if aud is not None else []):
         by_sound.setdefault("sounds like an earlier bar" if sim >= 0.7 else "sounds unlike any earlier bar" if sim < 0.3 else "in between", []).append((same_a, mirror_a))
@@ -171,9 +174,28 @@ def critique(t, beat, state, aud=None):
             "left foot's share of steps, %": per100("left"),
             "repeated-rhythm bars with identical arrows, %": 100 * same / n if n else np.nan,
             "repeated-rhythm bars with mirrored arrows, %": 100 * mirror / n if n else np.nan,
+            "repeated-rhythm bars: jumps and freezes on the same steps, %": 100 * shape / marked if marked else np.nan,
             "bars that repeat an earlier bar's rhythm": n, **texture(t, beat, state),
             **{f"bar {k}: {what} arrows, %": 100 * np.mean([v[i] for v in vs]) for k, vs in sorted(by_sound.items()) for i, what in ((0, "identical"), (1, "mirrored"))},
             **{f"bar {k}: bars per chart": len(vs) for k, vs in sorted(by_sound.items())}}
+
+
+def music_fit(t, events, arc, win=10):
+    """How a chart sits on its song - the part of quality the other measures cannot see, because they never hear it.
+    t: step times in seconds; events [frames]: something audibly starts here (generate.audible); arc [frames]: the
+    song's intensity (generate.intensity). Returns the share of steps on a sound start, how closely the number of steps
+    per `win` seconds follows the intensity (-1..1), and how much that number varies (std / mean)."""
+    t = np.unique(np.asarray(t, float)); fr = np.clip(np.round(t * 100).astype(int), 0, len(events) - 1)
+    a, b = int(t[0] // win), int(t[-1] // win) + 1
+    n = np.array([((t >= k * win) & (t < (k + 1) * win)).sum() for k in range(a, b)], float)
+    i = np.array([arc[k * win * 100:(k + 1) * win * 100].mean() if k * win * 100 < len(arc) else np.nan for k in range(a, b)]); ok = ~np.isnan(i)
+    link = float(np.corrcoef(n[ok], i[ok])[0, 1]) if ok.sum() >= 5 and n[ok].std() > 0 and i[ok].std() > 0 else np.nan
+    run = cur = 0                                               # stamina in seconds, so a chart on a half-tempo grid is not misread (generate.stamina)
+    for f in np.diff(t) < 0.17:
+        cur = cur + 1 if f else 0; run = max(run, cur)
+    return {"steps on an audible sound start, %": 100 * float(events[fr].mean()), "steps per 10 s follow the song's intensity (-1..1)": link,
+            "steps per 10 s: spread (std / mean)": float(n.std() / max(n.mean(), 1e-6)),
+            "longest run of steps under 0.17 s apart, steps": run + 1 if run else 0, "most steps in any 8 s": int((np.searchsorted(t, t + 8.0, "left") - np.arange(len(t))).max())}
 
 
 def from_notes(d, c):
@@ -196,7 +218,7 @@ def demo():
     assert feet(*seq([0, 1, 3, 0], gap=0.6))["double"] == 0                                           # slow enough to reposition
     assert feet(*seq([2, 2, 2]))["jack"] == 2
     beat = np.array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11.0]); st = np.array([one(p) for p in [0, 1, 2, 3, 0, 1, 2, 3, 3, 1, 2, 0]])
-    assert repeats(beat, st) == (2, 1, 1), repeats(beat, st)
+    assert repeats(beat, st)[:3] == (2, 1, 1), repeats(beat, st)
     from arrows import reference_steps                           # bar 3 repeats bar 0's rhythm and sound; bar 1 has another rhythm
     rng = np.random.default_rng(0); A, B = rng.normal(size=(4, 5)), rng.normal(size=(4, 5))
     ref, sim = reference_steps(np.array([0, 1, 2, 3, 4, 6, 8, 9, 10, 11, 12, 13, 14, 15.0]), np.concatenate([A, rng.normal(size=(2, 5)), B, A + 0.01]))
@@ -210,6 +232,10 @@ def demo():
     d = {"beats": [[round(0.5 * k + 0.0004, 3), 0] for k in range(20)]}       # a chart read back from a file: steps on every beat of bars 1 and 2
     t, b, st = from_notes(d, {"notes": [[round(0.5 * k + 0.0001, 4), 0, 4, 0] for k in range(4, 12)]})
     assert b.tolist() == list(range(4, 12)) and repeats(b, st)[0] == 1, b    # the second bar repeats the first: exactly one repeat
+    ev = np.zeros(6000, bool); ev[::50] = True; arc = np.r_[np.full(3000, -1.0), np.full(3000, 1.0)]       # a minute of song: quiet half, loud half
+    m = music_fit(np.r_[np.arange(0, 30, 2.0), np.arange(30, 60, 0.5)], ev, arc); assert m["steps on an audible sound start, %"] == 100 and m["steps per 10 s follow the song's intensity (-1..1)"] > 0.99
+    assert music_fit(np.arange(0, 60, 0.5) + 0.03, ev, arc)["steps on an audible sound start, %"] == 0     # every step 30 ms late: none on a sound
+    m = music_fit(np.r_[0, 1, 2, 2.1, 2.2, 2.3, 5, 20], ev, arc); assert m["longest run of steps under 0.17 s apart, steps"] == 4 and m["most steps in any 8 s"] == 7
     print("flow.py self-check passed")
 
 

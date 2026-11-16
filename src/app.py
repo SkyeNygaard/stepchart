@@ -108,7 +108,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             with LOCK:
                 from generate import make
                 meta, mods, dev = models()
-                info = make(up / name, meta=meta, models=mods, dev=dev)
+                want = self.headers.get("X-Rhythm", "bars")         # which rhythm model: "bars", "steps" or "both" (the page's choice)
+                for r in (["steps", "bars"] if want == "both" else [want if want in ("bars", "steps") else "bars"]):
+                    info = make(up / name, meta=meta, models=mods, dev=dev, rhythm=r)
                 write_index()
             self.reply(200, json.dumps({"title": info["title"], "play": "/" + urllib.parse.quote(pathlib.Path(info["folder"]).name) + "/play.html"}))
         except Exception as e:

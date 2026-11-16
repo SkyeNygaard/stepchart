@@ -30,7 +30,7 @@ MP4BOX_FILES = ["mp4box.all.mjs", "styp-BV5G3FS-.mjs", "rolldown-runtime-CNh9ExC
 PYPI = {"simfile": "2.1.1", "msdparser": "2.0.0", "fs": "2.4.16", "appdirs": "1.4.4",   # fs's own setuptools is not needed (webgen)
         "tinytag": "2.3.2"}   # a song's title and artist from its tags (MIT; mutagen would do too, but is GPL)
 PY_FILES = ["prep.py", "beats.py", "chart.py", "rhythm.py", "place.py", "place3.py", "packs.py", "arrows.py", "generate.py", "nets.py",
-            "preview.py", "webgen.py", "torch_stub.py", "cuts.py", "bars.py"]
+            "preview.py", "webgen.py", "torch_stub.py", "cuts.py", "bars.py", "holdlen.py"]
 # licence texts of what the site redistributes that come neither in a wheel nor in this Python environment
 NOTICES = {f"Pyodide {PYODIDE} (Mozilla Public License 2.0; source: https://github.com/pyodide/pyodide)": f"https://raw.githubusercontent.com/pyodide/pyodide/{PYODIDE}/LICENSE",
            f"ONNX Runtime Web {ORT}": f"https://raw.githubusercontent.com/microsoft/onnxruntime/v{ORT}/LICENSE",

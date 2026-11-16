@@ -1,0 +1,7 @@
+2026-11-16, 3:45 pm, chart-model session (speed work Skye asked for: "make everything run faster ... quick in browser").
+src/generate.py, bars.py, nets.py, webgen.py, export_onnx.py, vendor_web.py, calibrate.py, web/worker.js, web/placer.js
+and runs/meta.json are changed together and NOT committed. A deploy now would publish Friday's committed Python with
+today's settings and a worker that expects today's export. Please do not commit web/worker.js, web/placer.js or src/
+for me, and do not delete this file, until the chart-model session (or Skye) says the speed work is consistent.
+Restyling web/index.html, web/app.js, web/og.png, web/fonts is unaffected - those files are not mine.
+Details: NOTEBOOK.md, section "Speed in the browser"; WEBSITE.md, top.

@@ -84,6 +84,18 @@ def js_trees(walk):
     rhythm.load = js_load
 
 
+KEPT = {}            # what the bar network has read so far (bars.unread's notes; the kept work itself stays in the worker)
+STEP = pathlib.Path("models/meta.json").exists() and "bars_kv" in json.load(open("models/meta.json"))   # exported as "one new bar"
+
+
+def bars_unread(x):
+    """A "bars" request (the whole window so far) -> its unread part, with "keep": how many bars of kept work the worker
+    builds it on (0: afresh)."""
+    from bars import unread
+    lo, n = unread(KEPT, x)
+    return {**{k: v if v.ndim == 1 else v[:, lo:] for k, v in x.items()}, "keep": np.array([n], np.int64)}
+
+
 async def drive(gen, run, clock, on_request=lambda name, x: None):
     """nets.drive, awaiting run(name, inputs) -> Promise of [[dims, Float32Array], ...] (src/nets.py's output order);
     inputs go as {input name: [onnx type ("float32" | "int64"), Float32Array | BigInt64Array, dims]}, an ort.Tensor's
@@ -100,6 +112,8 @@ async def drive(gen, run, clock, on_request=lambda name, x: None):
             lap("python: " + BETWEEN.get((prev, name), "arrows" if name == "dur" else name))
             clock[name + " requests"] = clock.get(name + " requests", 0) + 1
             on_request(name, x)
+            if name == "bars" and STEP:
+                x = bars_unread(x)
             out = await run(name, to_js({k: (str(v.dtype), np.ascontiguousarray(v).ravel(), list(v.shape)) for k, v in x.items()},
                                         dict_converter=Object.fromEntries))
             out = [np.frombuffer(d.to_bytes(), np.float32).reshape(dims.to_py()) for dims, d in out]
@@ -117,7 +131,7 @@ async def analyse(id, wav, rate, title, artist, music, run, progress):
     progress(stage, done, total, text): stages resample, spectrogram, beats, placer (done/total = levels), rhythm; total
     0 = not known. Returns JSON {"levels": [{level, slot, difficulty, steps, steps_per_second}], "info"}: the levels this
     song carries, easiest first (difficulty = the StepMania name of slot 0-4: Beginner ... Challenge)."""
-    SONG.clear()
+    SONG.clear(); KEPT.clear()
     clock, t0 = {}, time.perf_counter()
     progress("resample", 0, 1, "reading the sound")
     w = np.frombuffer(wav.to_bytes(), np.float32)

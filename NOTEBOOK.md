@@ -1,0 +1,2239 @@
+# Research notebook — ddr-chart-gen
+
+A compact ledger of what has been tried in this project and what happened, extracted from `README.md` as it stood
+on 2026-11-15 (work from 2026-11-12 to 2026-11-15). The README stays the full record; this is the index to it.
+Work done after that snapshot is in "Since the README snapshot" at the end of the ledger; ideas not yet tried are in
+the Frontier at the bottom. Literature notes are in `research/`.
+
+## How to use this notebook
+
+- One row per idea tried, grouped by area. Before running anything new, search here first, then add a row for it
+  *before* the run: the idea, how it will be tested, and what result would count as success.
+- Verdicts: **Adopted** (in the current generator, or a finding that still stands), **Rejected** (tried and
+  dropped, or checked and found not worth building), **Open** (not settled or not built), **Superseded** (worked at
+  the time, later replaced).
+- Numbers are copied from the README as written. The last column says where: R1–R15 = "Results" sections 1–15,
+  HIW = "How it works", Data, DNW = "What did not work", KL = "Known limits".
+- Dates are 2026-MM-DD shortened to MM-DD. "n.d." = the README gives no date; "≤" / "≥" = on or before / on or after.
+- **[README disagrees]** marks a place where two parts of the README give different numbers; both are listed.
+
+## Glossary
+
+- **Step, chart, level** — a step is one arrow to hit; a chart is all the steps for one song at one level; levels
+  run 1 (easiest) to 19. The older five difficulty names are Beginner, Easy, Medium, Hard, Challenge.
+  **B-M** = Beginner to Medium, **E-M** = Easy to Medium, **H-C** = Hard and Challenge.
+- **Jump / freeze (hold)** — a jump is two panels at once; a freeze is a panel held down for a while.
+- **Bar, quarter / 8th / 16th notes, triplet, swing** — a bar is four beats. Quarter notes sit on the beat, 8ths
+  halve it, 16ths quarter it. Triplet and swung positions fall between the 16ths. The bar models divide a bar into
+  16 positions (b1) or 48 (b2, b3).
+- **Tempo grid, BPM** — the beat lines the chart is laid on; BPM is beats per minute. A **beat tracker** is the
+  ready-made tool that finds the beats.
+- **Timing model (v1, v2, v3, v3q)** — the model that says, every 10 ms, how likely a step is. v3 is in use; v3q
+  was a retrained v3 that was not kept. A **sure moment** is one where it gives a step a 50%+ chance.
+- **Step-by-step chooser ("the chooser")** — the first rhythm model: decides one step at a time, remembering the
+  steps it already chose. Still available as `--rhythm steps`.
+- **Bar model (b1, b2, b3)** — the second rhythm model: picks a whole bar's rhythm from a **stock** of rhythms
+  human charts use. b3 is in use.
+- **Style code** — a number 1–8 saying which of eight ways of charting a song follows.
+- **Draw setting** — how freely the bar model picks: 1.0 draws from what it learned, lower values stick to the
+  likeliest rhythms.
+- **Density dial** — the bar model writes several drafts and keeps the one whose step count is most typical of the level.
+- **`bars_sure`** — how sure the timing model must be before a step is allowed where no sound starts.
+- **Arrow model (a1–a4)** — the model that decides which panels the steps go on. a4 is in use.
+- **Echo rules** — arrow rules for repeated music: *mirror* (write a repeated bar as its left-right mirror image),
+  *echo* (bring the earlier bar's arrows back), `echo_shape` (bring back only where the jumps and freezes were).
+- **Overlap (also "agreement", "score")** — how well a chart matches the human chart of the same song: each step
+  is matched to at most one human step within 20 ms; 1.0 is a perfect copy, and it is high only if few steps are
+  extra and few are missed.
+- **Two-humans ceiling** — two different human charts of the same song and difficulty overlap at only about 0.70.
+- **The judge** — a predictor trained to tell our whole charts from human charts of the same songs. 0.5 = cannot
+  tell them apart, 1.0 = always can; lower is better for us. The **rhythm judge** uses only the rhythm measures.
+- **The critic** — the program that measures a chart: works out which foot takes each step and counts awkward
+  moves, repeats, runs, rests and so on.
+- **Favourites** — the share of a chart's bars filled by its four most-used bar rhythms (high = samey).
+- **Choices per step** — the arrow model's uncertainty, as the number of equally likely options it amounts to.
+- **On a sound / audible event** — a step where the music's loudness clearly rises within 20 ms.
+  A **stretch level** is a level where under 75% of steps are on a sound.
+- **Benchmark / official / pop** — 172 frozen test songs (610 charts); the official charts among them (506 charts);
+  65 pop test songs (241 charts). **The 62 test songs** = the whole-pipeline test (233 charts, official arcade).
+- **Validation vs test songs** — both are held out from training; validation songs are used to choose settings,
+  test songs are never used to choose anything.
+- **The library** — the 37 songs never seen in any form (27 from Skye's collection, 10 Creative Commons).
+- **Separated instruments** — the song split by a tool (Demucs) into drums, bass, vocals and "other".
+- **Dynamics** — an intensity curve (how loud the song's parts are against the song's own average) that makes
+  intense sections denser and mellow ones sparser. **Vocal-led stretch** — a passage where the drums drop out and
+  the singer carries the song.
+- **Link** — a number from −1 to +1 saying how closely two things rise and fall together (0 = unrelated).
+- **SD** — standard deviation, the typical size of a quantity's ups and downs; "0.58 SD stronger" means stronger
+  by a bit over half of that typical swing.
+- **Wobble** — how much a number changes when the same run is repeated or the songs are split differently.
+- **Boosted trees** — a standard, well-tested kind of predictor built from many small yes/no rules.
+- **Bundle** — several changes switched on and measured together, so their effects cannot be told apart.
+
+## Where things stand (2026-11-16, 7:15 am)
+
+**The pipeline** (settings are in `runs/meta.json`):
+
+1. Tempo grid: beat tracker, one steady tempo, grid slid up to 40 ms onto the audio; tempo doubled below 80 BPM;
+   songs that look "wandering" get a steady grid searched in the audio. (HIW 1, R14)
+2. Timing model **v3e** (v3 trained on with drums turned down in half the examples), told the level and a game
+   release; new songs are told "mid-song" throughout, with a 2 s gap before the first arrow. (HIW 2, R13, R16)
+3. Rhythm: half-bar model **b5** (two choices per bar from 719 half-bar rhythms; 48 positions per bar, eight style
+   codes at strength 1.5, draw 1.0, density dial on, `bars_sure` 5%, dynamics 2.0, stamina budget, vocal-following
+   when instruments are separated). It runs through `bars.cached` on the CPU: only the newest half-bar goes through
+   the network (24 s for a 4-minute song; 62 s before 11-16). `"bars": "b3"` brings the whole-bar model back.
+   Alternative `--rhythm steps`: the chooser, with vocal-following, dynamics off. (HIW 3, R13–R16)
+4. Arrow model **a4**: one dial (`jump_bias` 0.1; the same-panel penalty is off since R18), mirror rule 5%,
+   `echo_shape` 0.12 / 0.5, `inst_bias`, `down_jump` 0.3, `echo_copy` 0. Each chart is asked for its own share of
+   jumps and freezes, drawn from the human spread with a part shared by the song's levels (`arrow_style_q`,
+   `generate.style_shares`). Freeze lengths come from their own network **h1** (`src/holdlen.py`, human freezes
+   only). Every chart's random draws - arrows and rhythm - are seeded by `[seed, hash of the title, level]` (until
+   11-16 8 am: the song's seed, 0, for every chart of every song). Songs are charted whole; cutting is off.
+   (HIW 4, R9, R11, R14, R16-R19)
+
+Earlier settings are kept: `runs/meta_r15.json` (before the evening of 11-15: v3, b3, no budget, plain freeze draw)
+`runs/meta_r16.json` (11-15 midnight: dynamics 1.0 and freezes at `hold_temp` 0.5), and `runs/meta_r17.json`
+(11-16, 2:30 am: freezes re-weighted with `hold_fit`, every chart asked for the average share of jumps and freezes,
+same-panel penalty 0.3). The test charts of each are in `runs/eval_r16`, `eval_hfit2`, `eval_h1`, `eval_h1s`,
+`eval_h1sj` (adopted).
+
+**Headline numbers:**
+
+- Overlap, timing model alone: 0.775 official / 0.781 benchmark / 0.776 pop. Two human charts of one song: about
+  0.70 (97 pairs). The model is past that ceiling, so this score "has stopped being informative". (R1)
+- Overlap, whole pipeline, 54 test songs (62 asked for; 54 have levels to compare): 0.769 with the chooser (R4),
+  0.704 with b3 (R15), **0.706 as adopted now** (R19: every song on its own random draws; 0.713-0.714 for the runs that all shared one sequence - one sample against another, the spread between samples is not yet measured). The score cannot tell "one charter's chart" from "worse".
+- Old judge, same songs: **0.663 now** (R19, each chart on its own random draws; 0.697 before); 0.794 for the R15
+  settings on the same 39 measures; 0.905 for the chooser. Two runs of one setting differ by up to about 0.03.
+  Path: 0.905 → 0.844 (b1) → 0.775 (b2) → 0.811 (R14 bundle) → 0.802 (b3) → 0.794 → 0.759 (R16) → 0.743 (dynamics
+  2.0) → 0.739 (freeze weights) → 0.756 (h1 alone) → 0.707 (a character per song) → 0.697 (dials reset). Wobble 0.01–0.015. It is a fingerprint detector (it rates random arrows as human), so read it as
+  "how recognisable", not "how good".
+- **Critic networks** (R17; `src/critic.py`): a critic that never saw one of our charts ranks the human chart above
+  ours of the same test song and level **60%** of the time (57% before charts got a character per song; 54% with
+  h1 alone). The fingerprint critics, trained on our charts alone: round 1 knew us by freeze lengths (0.871 on
+  validation charts), round 2 after the re-weighting still did (0.887), and the round-2 critic on test charts
+  with h1 is at 65% (87% before). **Round 3, trained against the h1 charts: 0.573** on validation charts - for
+  our two models on human bar lines there is little left for this critic to find (R18). It says nothing about whole
+  charts (0.47 on them). **A critic trained on whole pipeline charts: 0.764 on the 54 test songs** (R19) - and
+  what it had found was every chart being drawn from one random sequence (fixed; its second round is the fair
+  figure).
+- Share of steps that are jumps, average and spread across the 233 test charts: 0.077, 0.051 (human 0.076, 0.058;
+  spread 0.032 until R18); freezes 0.059, 0.042 (0.052, 0.051). Fast same-panel repeats per 100 steps, hard /
+  easier: 3.49 / 0.92 (3.03 / 0.85). (R18)
+- Same songs, ours (human): H-C 16th notes 15.3% (13.1%); favourites 47.5% (46.5%); triplet or swung steps 2.4%
+  (2.7%); a typical hard chart's longest fast run, in seconds-based steps, 17 (12); steps on a sound 93.0% (94.2%);
+  steps per 10 s follow the song's intensity +0.73 (+0.77); freezes with another step inside, levels 6-9 / 10-13 /
+  14+: 16 / 22 / 29% (21 / 21 / 27%). (R16, R17)
+- Tempo grid: same tempo as the human chart on 91% of 117 steady test songs, fully usable 87%; pop 85% / 83%. (R2)
+- Arrows: a4 narrows each step to 2.8 equally likely choices and matches the human's arrows 60.2% of the time. (R3)
+- Library, 37 full songs (R15): bar model hardest level 10 / 13 / 18 (lowest / typical / highest), 11.1 charts per
+  song, top chart's steps on a sound typically 80%, 30% of songs with a stretch level, 22% with long stretches of
+  sound but no steps, density follows intensity at +0.70. Chooser: 9 / 14 / 19, 13.1 charts, 93%.
+- Fun: not measured. One person has played and commented; no blind play test; nothing played on a pad. (KL)
+- Caveat: test-song numbers are made with the "only where something sounds" rules off and DDR-style intros on,
+  a slightly different configuration from what a new song gets. (R4, R12, R13)
+
+## Ledger
+
+### Tempo grid
+
+| date | idea | how it was tested | result | verdict | README |
+|---|---|---|---|---|---|
+| n.d. | Fit a straight line through numbered beats to get the tempo | steady-tempo songs (count not given) | Fully usable grid for only 57% of songs: one missed beat shifts every later beat number | Rejected | DNW |
+| n.d. | "Circular" fit: one steady tempo, tolerant of missed beats and off-beat slips; prefer a round BPM | 117 test songs whose human chart has one steady tempo | Same tempo as the human chart (within 2%) 91%; double or half 7%; of same-tempo songs, bars start where the human's do 97%; fully usable as-is 87% | Adopted | HIW 1, R2 |
+| n.d. | Slide the grid by up to 40 ms onto the song's own sound starts | same 117 songs | Beat lines within 10 ms of the human grid: 75% → 95% of same-tempo songs | Adopted | HIW 1, R2 |
+| n.d. | Check the slide is not flattering itself (the human grids were corrected with the same curve) | the 97 songs that needed no sync correction | "Unchanged (96%)" **[README disagrees: its table says 95%]** | Adopted (check passed) | R2 |
+| ≥11-13 | Same grid check on pop songs | 53 pop test songs | Same tempo 85%; beat lines within 10 ms 100%; bars right 91%; fully usable 83% | Adopted (pop baseline) | R2 |
+| ≥11-13 | Move the "chart at double tempo below N BPM" rule from 100 to 80, for pop's sake | DDR-style and pop songs | "Costs DDR-style agreement 0.6 points and gains pop 4.8" (Data). R2 gives the 117-song table as 93% / 5% / 89% before and 91% / 7% / 87% after **[README disagrees: 0.6 vs 2 points, sets not stated]** | Adopted | Data, R2 |
+| n.d. | If under 60% of tracked beats fit any steady grid, call the tempo wandering and pin the grid bar by bar | no test reported at the time | A tracker slipping to the off-beat or half speed looks the same: 317 of 5,096 songs flagged, 103 of them with a steady human tempo | Superseded (refined 11-14) | HIW 1, R14 |
+| 11-14 | For "wandering" songs, search for a steady grid in the audio itself (`chart.steady_from_audio`) | all 5,096 songs with tracked beats; the 317 flagged | Steady-human group (103): 63 made steady, human steps on our 16th lines 61% → 95%, none worse by 5+ points. Tempo-change group (214): 56 made steady, 62% → 84%, 2% worse. Megaman 3 Remix 197.8 wandering → 200.0 steady: 17 charts instead of 7 | Adopted | R14 |
+| 11-14 | Run the same audio search on songs already called steady | 955 songs | 10.6% have a grid the human's steps miss; the search fixes 8% of those (the rest are half/double-tempo and triplet charts) | Rejected | R14 |
+| 11-15 | Read slow songs at twice the tracked tempo (`double_below` 105 instead of 80) | 54 official and 195 pop songs tracked at 80–110 BPM; 7 of Skye's slow songs | Official charters double 36 of 54, pop charters 15 of 195. Tempo agreement 91.8% → 94.1% official, 81.9% → 74.1% pop. More and harder charts on 6 of 7 songs (Wet Dreamz: 8 → 12 charts, top level 11 → 16, steps on a sound 75% → 61%) | Open (left off: taste, not played) | R15 |
+
+### Timing model (where steps go)
+
+Triples of numbers are official / benchmark / pop. Five numbers in a row are Beginner / Easy / Medium / Hard / Challenge.
+
+| date | idea | how it was tested | result | verdict | README |
+|---|---|---|---|---|---|
+| 11-12 | Baseline: step wherever the music gets louder (no learning) | 602 of the 610 benchmark charts | Overlap 0.52 (pop 0.48); 0.26 / 0.44 / 0.58 / 0.65 / 0.69 | Rejected (baseline) | R1 |
+| 11-12 | Baseline: Dance Dance Convolution (2017), published weights | same 602 charts | 0.59 (pop 0.54); 0.35 / 0.54 / 0.63 / 0.69 / 0.75. Its training packs are in our test set, which can only flatter it | Rejected (baseline) | R1 |
+| 11-12 | Timing model v1 | 602 charts, 170 songs | 0.75; 0.70 / 0.76 / 0.74 / 0.75 / 0.79. Started stepping 2 s into a song; human charts wait about 8 s | Superseded by v2 | R1, DNW |
+| 11-12 | v2: tell the model how far it is from the song's start and end (plus 140 more songs, steadier checkpoint rule) | same | 0.76; 0.72 / 0.77 / 0.75 / 0.77 / 0.80. Beats the 2017 model on 95% of test songs, +0.15 per song (+0.13 to +0.16 when test songs are redrawn at random). The three changes were not separated | Superseded by v3 | R1, DNW |
+| 11-13 | v3: tell the model the level number and the game release; add pop packs; running average of weights | 172 benchmark songs (610 charts), 506 official charts, 65 pop songs (241 charts) | Told difficulty only 0.768 / 0.771 / 0.766; told level and release 0.775 / 0.781 / 0.776 (v2: 0.757 / 0.759 / 0.758). By difficulty 0.729 / 0.786 / 0.786 / 0.784 / 0.825. Changes not separated | Adopted | R1 |
+| 11-13 | Is the level number worth telling? | same | Worth one point (0.771 → 0.781) | Adopted | R1 |
+| 11-13 | Also tell it the human chart's own steps per second | same | 0.775 / 0.781 / 0.777: worth nothing, the level already says how busy the chart is | Rejected | R1 |
+| ≤11-13 | Pick each chart's number of steps from the model's own confidence (per-chart cut-off) | v2 on validation; v3 on the three groups | v2: +0.003. v3: 0.780 / 0.786 / 0.781. Kept as a scoring device; the generator uses the per-level density rule | Rejected (for the generator) | R1, DNW |
+| n.d. | One confidence cut-off for all steps | not stated | Medium charts came out almost all quarter notes (the model is surest about on-beat steps) | Rejected | DNW |
+| ≤11-13 | Three cut-offs per difficulty (on-beat, off-beat, finer), set on validation songs | whole pipeline, 62 test songs | 0.735 (the generator of the morning of 11-13) | Superseded by the chooser | DNW, R4 |
+| ≤11-13 | Easier levels rank the harder level's steps by "confidence ÷ that rhythm kind's cut-off" | whole pipeline, 62 test songs | Favoured off-beat steps: Easy charts 13% 8th notes (human 5%), started 1.3 s late | Rejected | R4, DNW |
+| ≤11-13 | Average v1 and v2 | saved v2 outputs, validation first | 0.760 → 0.754–0.759: worse, v1 is simply the weaker model | Rejected | DNW |
+| ≤11-13 | Let similar-sounding bars of a song vote on each other | same | +0.000: the model already treats alike bars alike | Rejected | DNW |
+| ≤11-13 | Listen to 41 or 82 s at a time instead of 20 | same | 0.807 either way on validation | Rejected | DNW |
+| ≤11-13 | Answer-in-plain-sight test: tell v2 each chart's true density | same | 0.78–0.80: the lever is information, not cleverer decisions on the same predictions | Adopted (the reason for v3) | DNW |
+| 11-13 | Loosen the matching tolerance from 20 ms to 50 ms | benchmark | Adds only 0.003–0.007: the misses are choices, not sloppy timing | Adopted (finding) | R1 |
+| 11-13 | v3q: 4,000 more training rounds favouring better-made charts (quality weights, one level scale, bad packs out) | same three groups | 0.775 → 0.778, 0.781 → 0.784, 0.776 → 0.776; with the per-chart cut-off 0.780 → 0.781, 0.786 → 0.786, 0.781 → 0.780. Below the half-point bar set before the run | Rejected (stays on v3) | Data, DNW |
+
+### What the model hears (audio inputs)
+
+| date | idea | how it was tested | result | verdict | README |
+|---|---|---|---|---|---|
+| 11-13 | Small add-on network: v3's output plus one of five richer sound descriptions | fitted on two thirds of the validation songs, scored on the rest. Descriptions: percussive/tonal split, beat tracker's internal state, a speech recogniser, separated instruments, pitch-aware spectrogram | Overlap 0.784 with none, 0.772–0.780 with any one: worse, but it over-fits on 325 songs, so inconclusive on its own | Rejected | R6a |
+| 11-13 | Heavily restrained add-on: one weighted sum per description, at v3's candidate positions | same | Prediction error cut by 0.8% (speech), 0.6% (beat tracker state), 0.1% (pitch), 0.0% (percussive/tonal); overlap did not move, on DDR or pop | Rejected | R6a, DNW |
+| 11-13 | Is v3 deaf to vocals? Which separated instrument do steps sit on? | 325 validation songs separated; 322 official B-M charts; 259,000 human steps | Steps on a drums / bass / other / vocals sound: human 89 / 57 / 47 / 60%, v3 89 / 57 / 47 / 59% (fan pop 87 / 65 / 54 / 55 vs 88 / 66 / 53 / 56). v3 misses 12.5% (B-M), 10.2% (H-C) of human steps; misses on a voice with no drum are 1.4% and 1.6% of all steps: the most perfect vocal hearing could gain | Rejected (on dance-game songs it steps on what humans step on) | R6b, DNW |
+| 11-13 | What do the human steps v3 misses sit on? | same | H-C: 29–41% sit on nothing (fill-in notes inside fast runs). Easier levels: two thirds have a drum hit right there, so v3 heard it and chose not to step. What it lacks is memory of its own steps | Adopted (finding; led to the chooser) | R6b |
+| 11-13 | `--follow vocals` / `--follow drums`: favour steps where that instrument starts a sound | "No Role Modelz", top levels | Steps on a voice sound 47% → 59–64% (vocals); on a drum hit 68% → 86–87% (drums). Not judged for fun; weaker with the bar model | Adopted (option) | R6d, KL |
+| n.d. | Count any separated instrument starting a sound as "something audible" | all beat and half-beat positions | 87% of all positions qualify, so the check catches nothing. The check uses the mixed sound only | Rejected | DNW |
+| 11-13 | Does the timing model follow one instrument per section, as charting guides ask? | 891 validation charts, 10 s stretches | Main instrument, human: drums 83 / bass 7 / other 6 / vocals 4% at B-M (61 / 14 / 14 / 11 H-C); model 84 / 7 / 5 / 4 (63 / 15 / 13 / 9). Same instrument as the human in 89% of stretches (82% H-C) | Adopted (finding: nothing to add) | R8 |
+| 11-14 | Per-section instrument following | 30 validation songs | A chart's most vs least vocal 8-bar section: human 18 points apart, ours 15: no gap to close | Rejected (not built) | R14 |
+| 11-15 | Diagnosis: what does the timing model hear when the drums drop out? | "King Kunta" 2:05–2:25 vs an ordinary passage; sure moments per 5 s at level 12 | Whole song 10–15 ordinary, 3–6 in the passage; drums alone 8–12, 0–1; vocal alone 0–1, 1–5; everything but drums 0–2, 3–5. It is a drum follower, all but deaf to a bare vocal | Adopted (finding) | R15, KL |
+| 11-15 | Hand the timing model the vocal alone | same song | 0–5 sure moments per 5 s | Rejected | R15, DNW |
+| 11-15 | Add a percussive tick on every vocal syllable to fool it | same song | 0.8 → 1.4 sure moments a second with ticks four times the song's loudness; the rest of the song has 2.4 | Rejected | R15, DNW |
+
+### Rhythm (step-by-step chooser, bar model, styles, linking levels, density)
+
+| date | idea | how it was tested | result | verdict | README |
+|---|---|---|---|---|---|
+| 11-13 | Test first: would knowing earlier steps help? (predictor handed the human's true earlier steps) | 475,370 candidate positions, 894 human charts, 243 validation songs; fitted on 4/5 of the songs, scored on 1/5, five times | Error vs v3 alone, then overlap. Told v3's own earlier opinions: 0.0%, 0.785. Human step counts in the last 2 and 8 s: −8.1%, 0.801. Human stepped 4, 8, 16 beats ago: −8.1%, 0.806. ½, 1, 2 beats ago: −11.8%, 0.806. All plus gap since the last step: −20.4%, 0.828 | Adopted (led to the chooser) | R7 |
+| 11-13 | Chooser, first attempt: small neural network fitted only on the human's history | benchmark, running on its own decisions | 0.755 / 0.763 / 0.754 against 0.775 / 0.780 / 0.776 without it: its own small mistakes fed back and compounded | Rejected | R7, DNW |
+| 11-13 | Boosted trees instead of the small network | left-out validation songs | Error 0.326 vs 0.334–0.343 for the network. Without history features the network was worse than confidence alone (0.487–0.500 vs 0.453); trees were not (0.453) | Adopted | R7, DNW |
+| 11-13 | Also fit the chooser on charts it wrote itself (two more rounds) | validation, then the three test groups | Validation 0.766 → 0.783 → 0.783. Test 0.778 / 0.784 / 0.780. Rhythm reuse when a bar sounds like an earlier one: B-M human 15.0%, timing alone 14.0%, chooser 17.3%; H-C 10.5% / 7.2% / 9.2% | Adopted (now `--rhythm steps`) | R7 |
+| 11-13 | Chooser replaces the cut-off scheme in the whole pipeline | 62 test songs, 233 charts | 0.737 → 0.769 (+0.032; timing-only gain +0.004). Easy charts' 8th notes 13% → 6% (human 5%); start 1.3 s late → 0.7 s early | Adopted | R4 |
+| 11-13 | Write each step at the coarsest note value within 18 ms, instead of snapping all to straight 16ths | one hip-hop track at level 12; 62 test songs | Old snapping moved steps up to 40 ms on swung songs: steps on an audible event 93% before snapping, 71% after. Whole pipeline 0.735 → 0.737 | Adopted | DNW, R4 |
+| 11-13 | Rhythm look-back at "the same spot in the most alike-sounding earlier bar" | timing-only score | Down 0.002. Built against a gap that was a measuring error | Rejected | DNW, R8 |
+| 11-13 | Tidy-up pass: alike-sounding bars share a rhythm (first try) | whole pipeline | 0.772 → 0.758. Built against the same false gap | Rejected | DNW |
+| 11-13 | Bar-by-bar rhythm model (first proposal) | not built | Dropped when the corrected repeat count came in **[README disagrees: DNW lists it as dropped; R12 builds and adopts it the next day, for a different reason]** | Superseded | DNW, R12 |
+| 11-13 | Tell the chooser how long its current unbroken run has lasted | whole pipeline | 0.769 → 0.772, but runs stayed twice as long as human (112 steps vs 62) and rests as rare | Rejected | DNW |
+| 11-14 | Tidy pass again: alike-sounding bars share a rhythm if within 2 steps / within 4 steps and looser | validation songs; judge is the mean over six splits. Before: judge 0.886 (0.881 with the echo rules), agreement 0.779 | Judge 0.872 / 0.866, agreement 0.765 / 0.753. The only variant the judge prefers, by about its wobble; Hard charts then lean on favourites 61% vs human 48% | Rejected | R11 |
+| 11-14 | Neighbouring bars lean opposite ways | same | Judge 0.916, agreement 0.770 | Rejected | R11, DNW |
+| 11-14 | Section moods: each 8 bars a little busier or sparser (gentle / strong) | same | Judge 0.923 / 0.943, agreement 0.767 / 0.734 | Rejected | R11, DNW |
+| 11-14 | Choose the rhythm by weighted chance per step | same; also timing-only on the benchmark | Judge 0.928, agreement 0.751. Timing-only: agreement fell towards 0.70 (0.80 → 0.73 at H-C), longest runs 135 → 60 steps (human 90); but bars that repeat a rhythm 21 → 13 and easy levels pulled off the beat | Rejected | R11, DNW |
+| 11-14 | Chance as a habit per position in the bar, song-wide | same | Judge 0.935, agreement 0.712 | Rejected | R11, DNW |
+| 11-14 | Habits and moods per 8-bar section | same | Judge 0.970, agreement 0.721 | Rejected | R11, DNW |
+| 11-14 | Finding: do a few bar rhythms cover most bars in human charts? | official charts | The 32 most common bar rhythms cover 98% of Easy bars, 76% of Medium, 52% of Hard | Adopted (motivated the bar model) | R11 |
+| 11-14 | Bar model b1: pick a whole bar's rhythm from a stock of 4,095 human bar rhythms (16 positions) | alone: 739 validation charts; pipeline: 62 test songs | Alone: agreement 0.712, rhythm judge 0.714 (timing model's consensus 0.776, 0.861); bar-to-bar change in step count 1.10 (human 1.04). Test: judge 0.905 → 0.844 (rhythm judge 0.869 → 0.738), overlap 0.769 → 0.711, bar-to-bar change 0.83 → 1.08 (human 1.18), longest run of 8ths or faster 44 → 37 (24) | Superseded by b2 | R12 |
+| 11-14 | Style codes: group human charts into eight styles, tell the model, draw one per song | the same 80 charts written in each style; 739 validation charts | Styles differ: a bar repeats the one before 26% (style 1) to 52% (style 2); step-count change 0.74 to 1.24; different rhythms 22 to 37 per 100 bars. Told the human chart's own style: agreement 0.720, rhythm judge 0.693. Not yet played | Adopted | R12, KL |
+| 11-14 | Keep the best training round (bar models over-fit quickly) | validation | b1 best after 2,000 of 8,000 rounds: 53% of bars exactly the human's rhythm, 8.8 equally likely choices per bar. b2 best after 2,000 (10.4 choices). b3 best at 2,500 (9.1) | Adopted | R12, R13, R15 |
+| 11-14 | Every harder level must contain all of the easier level's steps | validation, whole pipeline (baseline judge 0.884, rhythm judge 0.858) | Judge 0.888, rhythm judge 0.828; Hard and Challenge collapse onto a few rhythms (20–26 different per 100 bars; human 39–41) | Rejected | R12, DNW |
+| 11-14 | Density dial variants: flat bonus per step / ask for other levels / none | same | Judge 0.888 / 0.900 / 0.887, rhythm judge 0.83: the dial was not the cause. The flat bonus "did nothing useful"; asking for other levels is the dial in use | Rejected (flat bonus) | R12, DNW |
+| 11-14 | Write each level independently | same | Judge 0.860, rhythm judge 0.713; only 86% of an easier chart's steps reappear in the next harder one (human 92%) | Rejected | R12 |
+| 11-14 | Reward 0.5 per step kept from the easier level | same; then 62 test songs | Judge 0.852, rhythm judge 0.749; 91% reappear (test 90.8%, human 92.2%; old generator 99.8%). Later found to push hard charts into solid runs of 16ths | Superseded (fair reward, then b3) | R12, R14, DNW |
+| 11-14 | Let the bar model fill the whole first bar | validation run | Charts start 1.6 s early | Rejected | DNW |
+| 11-14 | Do triplets and swing matter? | 902,000 human bars; sound starts in the 37 library songs | Bars needing triplet or swung positions: 0 / 0.2 / 1.6 / 3.5 / 6.8% (Beginner…Challenge); finer still 0 / 0 / 0.1 / 0.5 / 2.2%. Library sound starts: 33% on the beat, 24% off-beat 8th, 14% other 16ths, 6% triplet positions, 24% elsewhere. One plainly swung song got no off-beat steps at all from b1 | Adopted (led to b2) | R13 |
+| 11-14 | b2: 48 positions per bar (adds triplets and swing); each position reads only the sound nearest to it | alone: 788 validation charts; pipeline: 62 test songs | Stock of 6,048 rhythms holds 96.1% of validation bars but 47% of triplet bars. Alone: overlap 0.705, judge 0.753 (b1 measured the same way: 0.706, 0.767); steps between the 16ths 0.88% (human 1.33%), 36% of them where a human has one; 12% of straight charts get a stray one. Test: judge 0.775 (rhythm judge 0.698), overlap 0.705, triplet steps 0.6% (human 1.08%) | Superseded by b3 | R13 |
+| 11-14 | Draw setting below 1 (stick closer to the likeliest rhythms): 0.9 / 0.8 / 0.6 | alone: 788 validation charts; 0.9 also on the 62 test songs | Alone, judge 0.711 / 0.800 / 0.927 (1.0: 0.753), overlap 0.714 / 0.725 / 0.734. Whole pipeline at 0.9: judge 0.830 vs 0.775 at 1.0, favourites 82.9% vs 76.9% (human 70.5%): samey | Rejected (1.0 kept) | R13 |
+| 11-14 | Finding: how does b2 do on triplet-heavy charts? | 41 charts where the human uses triplets in 5%+ of steps | Overlap 0.650 vs b1's 0.654; b2 writes about two triplets for every three a human writes, and a third land where the human put one | Adopted (finding) | R13 |
+| 11-14 | Keep both rhythm models (bar model by default, chooser via `--rhythm steps`) | the 37 library songs, uncut, each written twice | Bar model vs chooser: hardest level 8 / 13 / 19 vs 9 / 14 / 19; charts per song 11.0 vs 13.0; top chart's steps on a sound 81% typical, 48% lowest vs 93%, 86%; songs with a stretch level 32% vs 0%; songs with 5%+ of steps off the 16ths 8% vs 68% | Adopted | R13 |
+| 11-14 | Finding: four-bar phrase patterns; is a phrase planner needed? | library charts vs human charts | Easy–Medium, ABAB / next group identical: human 12.2% / 15.9%, ours 12.6% / 16.9%: not needed. H-C, AAAA / ABAB: human 5.3% / 4.2%, ours 16.9% / 0.5%: hard charts over-repeat | Rejected (planner not built) | R14 |
+| 11-14 | Finding: where do the long runs of 16ths come from? | 30 validation songs, like for like | Longest run of 16ths at H-C: human 8.5, ours 38.6; the bar model alone 6.0 vs 5.4, so the generator around the model causes it | Adopted (finding) | R14 |
+| 11-14 | `bars_keep_fair`: credit only steps kept beyond chance for a bar that full | 62 test songs, with the whole bundle on | Before → after (human): longest run of 16ths H-C 25.7 → 12.1 (13.9), up to Medium 3.8 → 1.7 (1.4). Later (R15): it had cut a typical hard chart to 4% 16th notes where a human one has 13.5% | Superseded by b3 | R14, R15, DNW |
+| 11-14 | Fair reward at strength 1.0 | 30 validation songs | Runs fixed, but more samey: judge 0.784 → 0.808 | Rejected | R14 |
+| 11-14 | `bars_own`: a difficulty only gets bar rhythms humans use at that difficulty or easier | in the bundle | Stock sizes 65 / 324 / 1,073 / 3,744 / all 6,048; no number of its own | Adopted | R14 |
+| 11-14 | `bars_guide`: make the style code count more (1.5 / 2 / 3) | bar model alone | Spread between the styles' "bar repeats the one before": 0.117 / 0.155 / 0.214; human charts grouped by style 0.149 | Adopted at 1.5 | R14 |
+| 11-14 | The R14 changes as one bundle (rhythm and arrow changes together) | judge on 100 validation and 62 test songs, same code, identical measures | Validation 0.836 → 0.821 (rhythm changes) → 0.811 (+ arrow changes) → 0.808 (+ no exact copies). Test 0.788 → 0.811 (wobble 0.01–0.015): no clear answer from the judge | Adopted (judgement call, against the rule set beforehand) | R14 |
+| 11-14 | The same bundle: side effects and costs | 62 test songs, before → after (human) | Jumps squeezed into fast runs 19.8% → 15.5% (15.2%); crossed-leg steps up to Medium 1.36 → 0.91 (0.98). Costs: hard charts 5% short of steps (1.02 → 0.95 per human step), their overlap 0.728 → 0.719, favourites 57.6% → 59.5% (46.5%), triplet steps 1.13% → 0.98% (2.72%) | Adopted (costs accepted) | R14 |
+| 11-14 | Switch off the draft-picking dial (the density dial) | not stated | Charts 12% short of steps | Rejected | R14 |
+| 11-15 | Check first: is the bar model alone already human-like at hard levels? | bar model on the human chart's own bar lines | Hard: 9.2% 16th notes (human 9.3%), favourites 51% (52%); Challenge 21.0% (21.3%), 46% (48%). Inside the generator the same model gave 59% favourites: the hand-made link between levels was the cause | Adopted (finding) | R15 |
+| 11-15 | b3: show the bar model the next easier chart, so it learns how levels build on each other | 62 test songs, 233 charts, same code for every row | b3 vs b2 with fair reward (human): judge 0.802 vs 0.811; overlap 0.705 vs 0.710; H-C 16th notes 12.7% vs 9.1% (13.1%), typical chart 10.5% vs 5.1% (12.3%); favourites 52.6% vs 59.5% (46.5%); steps per human step 1.01 vs 0.95; easier steps kept 90.6% vs 89.6% (92.2%). Met the rules fixed before the run | Adopted | R15 |
+| 11-15 | Finding: does b3 use the easier chart it is shown? | human chart sets | Narrows a bar to 9.1 candidate rhythms (b2: 10.4). Shown the human's easier chart it keeps 85–92% of its steps (human sets 89–95%; not shown it 77–85%) | Adopted (finding) | R15 |
+| 11-15 | b3 without the density dial | same 62 test songs | Judge 0.821, overlap 0.692 (−0.013, past the 0.01 limit), H-C 16ths 11.3% (typical 7.9%), steps per human step 0.92 | Rejected (dial stays) | R15 |
+| 11-15 | Finding: what does the density dial do with b3? | one Easy chart, eight neighbouring levels | Nearly the same step count each time (159, 154, 165, 140, 159, 166, 161, 161): it picks among eight draws of one chart, at eight times the bar-model work. Still 1.01 vs 0.92 steps per human step at Hard | Adopted (kept) | R15 |
+| 11-15 | Direct density dial: shift the timing model's confidence until the step count fits | not built | Would do the same with fewer passes | Open | R15 |
+| 11-15 | Scare: b3's Medium charts have too few quarter notes? | 30 validation songs; then b3 alone; then 62 test songs | 65% vs human 74% on the 30 songs. Alone: 77% (human 76%). Causes: the generator writes in one recent release's style (its human Medium charts: 63% vs 75% elsewhere), and thirty songs are few. Test: 67.6% vs 68.2% (b2 with its reward 74.0%); Medium favourites 70.8% → 65.5% (58.3%), overlap 0.708 → 0.693 | Rejected (not a fault) | R15 |
+| 11-15 | Side effect: longest fast run with b3, the dial and dynamics together | 62 test songs | A typical hard chart's longest run of fast notes: 10 steps against the human 5 (5 with the old reward) | Open | R15, KL |
+
+### Arrows (panels, jumps, freezes, repetition)
+
+Pairs separated by "then" are E-M then H-C unless the row says otherwise.
+
+| date | idea | how it was tested | result | verdict | README |
+|---|---|---|---|---|---|
+| n.d. | Baselines: guess by overall frequency / from the previous step only | 1,088 test charts, 319,718 steps | 6.8 / 5.9 equally likely choices per step | Rejected (baselines) | R3 |
+| ≤11-12 | a1: arrow model that sees only the rhythm, never hears the music | original 610 test charts, 196,496 steps | 3.0 choices per step, 57.7% exact. Sometimes ran away into wall-to-wall jumps or holds | Superseded | R3, DNW |
+| ≤11-13 | a2: also hears each step (a 30-number description), so jumps land on accents | same 610 charts; accent check on 80 test charts | 3.0 choices, 57.6% (3.3 and 55.4% on the 1,088 charts). How much louder the attack is at jump steps (logarithmic loudness scale): human +0.07 (in just 56% of charts), a1 +0.06, a2 +0.055. The premise was weak: "the idea was wrong, not the implementation" | Superseded | R3, DNW |
+| ≤11-13 | Nudge of +0.2 towards two-panel choices (jumps were 5% of steps vs 7% human on generated rhythms) | validation songs end to end; first batch of Skye's songs | Matched the average jump rate, but most two-panel choices include a hold, so it fed holds too: 17 of 185 charts ran away to 40% jumps or 30% holds | Rejected (in that form) | DNW |
+| ≤11-13 | a3: tell the model the pack, the level and the intended share of jumps and holds; a guard rewrites extreme charts | 1,088 test charts | 3.0 choices, 58.1% exact. Trained with quality weights from the start | Superseded by a4 | R3, Data, DNW |
+| 11-13 | a4: show the arrows written the last time the music sounded like this; add the fan-made mixes | 1,088 test charts; critic on 120 official charts | 2.8 choices, 60.2% exact. H-C: arrows return for a repeated bar 16% (human 17%, a3 6%); with the new input blanked 2%, so the gain is the input, not the extra data. a3 only saw its last 96 steps (about 20 s). Whole pipeline 0.769 → 0.769 when a4, its dials and a start rule were added together | Adopted | R3, R4, R8 |
+| 11-13 | Finding: identical vs mirrored returns, on human rhythms | 120 held-out official charts | Human / a3 / a4. Identical: 9.3 / 12.3 / 10.1% then 6.3 / 2.1 / 7.2%. Mirrored: 11.5 / 6.7 / 10.9% then 10.4 / 3.7 / 9.0%. Humans do this in about a fifth of such bars, more often mirrored | Adopted (finding) | R8 |
+| 11-13 | Two a4 dials set on validation charts: penalty on quick same-panel repeats, nudge towards jumps | critic, 120 official charts | Quick same-panel repeats per 100 steps: 1.3 then 2.9 with the dials, 1.7 then 4.7 without (human 0.7 then 3.0) | Adopted | R8, HIW 4 |
+| n.d. | Bug: holds that never ended (the hold's end overwritten by a new arrow on the same tick) | found by reading the chart files back strictly | Writer now ends a hold a 16th before the next note on its panel; a panel being released counts as busy | Adopted (fix) | DNW |
+| n.d. | Hard cap on steps inside a hold | 46,563 holds from official charts | 79% have no other step inside; 99% have at most 0 / 2 / 3 / 4 / 4 (Beginner…Challenge). Before: 8–11 beat holds started mid-stream | Adopted | DNW |
+| n.d. | Hard rules: never step on a held panel; never need more than two feet | none reported | No number | Adopted | HIW 4 |
+| 11-13 | Does foot flow match official charts with no rule for it? | critic, 120 official charts, arrows written for the same step positions | Human / a3 / a4 per 100 steps: forced same-foot-twice 0.0 / 0.0 / 0.0 then 0.5 / 0.4 / 0.4; crossed legs 0.8 / 0.8 / 0.9 then 4.0 / 3.3 / 3.2; twisted backwards 0 everywhere; jumps squeezed between fast neighbours 0.5 / 1.5 / 1.5% then 12.9 / 12.8 / 13.3% of jumps; jumps 7.5 / 6.8 / 7.0% then 8.5 / 7.5 / 8.0% of steps | Adopted (finding: matches) | R8 |
+| 11-13 | Foot flow and arrow returns in whole generated charts (B-M then H-C) | 62 test songs | Arrows return for an alike-sounding bar 13% vs human 29%, then 10% vs 19% (3% with a3); why is "not yet known". Quick same-panel repeats 0.8 then 4.2 (human 0.9, 3.0); crossed legs 1.1 then 6.7 (1.0, 5.0); forced same-foot-twice 0.1 then 0.7 (0.0, 0.7) | Open | R8, R10 |
+| 11-13 | Do jumps sit on stronger hits? (separated drums) | 419 H-C charts; B-M charts | H-C: drum attack at jumps 0.58 SD stronger than at single steps (in 81% of charts), but 0.16 among on-the-beat steps only (61%). B-M: +0.04 (51%). Jumps are mostly just on the beat | Rejected (not pursued) | R6c, R8 |
+| 11-13 | Do holds sit on sustained notes? | same | Holds start where the drums thin out: drum loudness over the next 0.4 s is a quarter SD lower than after taps, in 70–75% of charts. Small | Rejected (not pursued) | R6c |
+| 11-13 | Low sounds to the left, high sounds to the right? | 844 test charts | The arrow moves the matching way 50.3% of the time (official), 50.0% (fan-made), wobble ±0.7% | Rejected (not a convention) | R8 |
+| 11-13 | Finding: can the song predict how jump- or freeze-heavy its chart is? | 1,200 official songs, not seen in fitting; 62 test songs | Only 7–10%; the rest is the charter's style. Chart-to-chart spread in the share of jumps / freezes (points), human → ours: 6.1 / 5.1 → 3.3 / 2.8 (B-M), 4.9 / 5.0 → 3.8 / 2.0 (H-C) | Open | R10, KL |
+| 11-14 | Mirror rule: a bar repeating a recent bar's rhythm is written as its mirror image, 5% chance | validation songs | Judge 0.886 → 0.877; agreement 0.779 unchanged | Adopted | R11 |
+| 11-14 | Returning-section echo: bring the earlier bar's arrows back, 7% chance | validation, then 62 test songs (B-M then H-C) | Validation judge 0.881, agreement 0.779. Test, human / before / after: repeated-rhythm bars mirrored 21 / 9 / 16% then 11 / 4 / 9%; returning arrows identical 13 / 6 / 10% then 7 / 2 / 7%, mirrored 16 / 7 / 15% then 13 / 8 / 14%. Cost: crossed legs at H-C 6.7 → 7.6 per 100 (human 5.0). Test judge 0.910 → 0.905, agreement 0.769 both | Adopted; exact copies later switched off (`echo_copy` 0) | R11, R14 |
+| 11-14 | Each song leans jump-heavy or freeze-heavy (drawn once per song) | validation songs | Judge 0.881, agreement 0.779: no change | Rejected | R11 |
+| 11-14 | Finding: does a repeated rhythm bring its jumps and freezes back on the same steps? | 30 validation songs | Human 61% / 53%, ours 47% / 45%: a gap at every level | Adopted (led to `echo_shape`) | R14 |
+| 11-14 | `echo_shape`: a repeating bar takes the earlier bar's shape (jump where jump, freeze where freeze); chance 0.12 up to Medium, 0.5 above | 62 test songs (in the bundle) | Jumps and freezes back on the same steps, H-C: 44% → 61% (human 71%) | Adopted | R14 |
+| 11-14 | Finding: do arrows respond to which instrument is sounding? | 30 validation songs | On-beat step on a sung note with no drum hit, freeze / jump: human 16.3% / 7.6%, ours 3.1% / 13.2%. On a drum hit: 4.4% / 13.9% vs 4.9% / 13.2% (fine) | Adopted (led to `inst_bias`) | R14 |
+| 11-14 | `inst_bias`: freezes likelier and jumps rarer where no drum hits; freeze likelier still on a sung note | 62 test songs (in the bundle) | Freezes 3.8% → 4.6% of steps (human 4.9%). Needs the song separated into instruments | Adopted | R14, KL |
+| 11-14 | `down_jump`: put jumps on the first beat of a bar (Hard, Challenge) | same | Bars opening with a jump 10.8% → 15.2% (human 15.0%) | Adopted | R14 |
+| 11-14 | `echo_copy` 0: no more exact copies of a returning bar's arrows (we made them twice as often as humans) | 100 validation songs; 62 test songs | Exact copies on a returning bar 8.2% → 3.7% (human 6.6%). Validation judge 0.811 → 0.808 | Adopted **[README disagrees: HIW 4 still describes the 7% exact copy as current]** | R14, HIW 4 |
+| 11-14 | Write two or three arrow drafts and keep the least awkward | judge | Worse both times; three drafts pushed crossed legs below the human rate | Rejected | R14 |
+| 11-14 | Finding: is the arrow "vocabulary" off? (four single steps in a row as a figure) | 30 validation songs | The two distributions overlap at 0.87–0.88: not a gap | Rejected (nothing to fix) | R14 |
+| 11-15 | Finding: do jumps and freezes follow the song's loudness in human charts? | 770 validation charts, sections of 4 bars | Jumps do not (links within 0.05 of zero, except Easy +0.14). Freezes are about twice as common in mellow sections (Medium 17% vs 7%, Hard 10% vs 4%); ours already do that from level 6 up (16% vs 7%, 13% vs 3%) | Rejected (nothing built) | R15 |
+| 11-15 | Finding: do charts end a busy phrase with a freeze? | same | Human 27–37% of the time; ours 42–54% when the rhythm leaves a rest. The missing hold was a symptom of the missing steps | Rejected (nothing built) | R15 |
+| 11-15 | A vocal note ringing 0.6 s or more with no new syllable asks for a freeze of that length | "King Kunta" | Ten of its twelve levels end the passage with a freeze on the last held note (2:25.3, 0.7 s) | Adopted | R15 |
+| 11-15 | Drop the sung-note freeze pull on vocal-carried lines | "King Kunta" | With the pull: nine freezes in five seconds | Adopted (fix) | R15 |
+
+### Song-level shape (cutting songs, intros, intensity, vocal-following)
+
+| date | idea | how it was tested | result | verdict | README |
+|---|---|---|---|---|---|
+| 11-13 | Learn how human editors cut songs: pair cuts with full recordings and match the audio | 104 candidate pairs → 67 real cuts, 50 with a clean edit list of four pieces or fewer | Median full song 3:31, median cut 1:47. Start within the first 5 / 15 / 30 s: 56 / 78 / 92%; run to the last 10 s: 70%; one / two / three / four pieces: 12 / 44 / 30 / 14%; pieces in the song's own order 98% | Adopted (basis of the recipe) | R9 |
+| 11-13 | Fixed recipes for which part to keep | the 50 human cuts | Share of the human cut's material also kept: last part only 38%; middle only 46%; first part only 64%; opening 80% + ending 20%: 66% (65–67% when chosen on half the songs and tested on the other half); the same on bar lines 66%. A second human cut: 92% (5 pairs, probably not independent) | Adopted (opening + ending) | R9 |
+| 11-13 | A predictor of "did the editor keep this bar" (position, loudness, repeats, section starts) | same, fitted without the song being tested | 67%: with 50 examples it learns nothing beyond the recipe | Rejected | R9 |
+| 11-13 | Cropper on by default: opening, then ending, joined where bars sound alike, 20 ms cross-fade | three full-length songs | Steady tempo, chart exactly in sync, charting takes 11–13 s instead of two minutes. Nobody had listened to the joins | Superseded (switched off, next row) | R9 |
+| 11-14 | Listen to the cropper's output | Skye listened; the cut library | The jump from the first minute to the ending does not sound good; the kept ending is often a spoken or fading outro (last step more than 10 s before the audio ended on 16% of songs). Off by default; `--crop 107` still cuts | Rejected (as default) | R9, KL |
+| 11-13 | Does a chart's shape over the song match human charts? | steps in 12 equal parts of the chart; 596 pairs of human charts | Agreement with the human chart 0.35 (B-M), 0.45 (H-C); two humans agree at 0.38, 0.48. Ours are flatter (spread of the 12 parts 0.16 vs 0.20) | Adopted (finding: almost nothing left to match) | R8 |
+| ≤11-13 | No steps before or after the first and last moment the model is confident at the hardest level | none reported | No number of its own | Adopted | HIW 3 |
+| 11-14 | Late starts: tell the timing model "mid-song" throughout for new songs | four uncut songs, hardest level, first moment it is 50% sure | These Walls 11.5 → 0.0 s; A Tale of 2 Citiez 20.3 → 10.3 s; Alright 17.5 → 15.3 s; i 25.0 → 25.0 s. Before: first step typically 8.1 s after the music, over 10 s late on 35% of songs. After: typically 1.8 s; still over 10 s on 14% (bar model), 5% (chooser) | Adopted (with a 2 s gap before the first arrow) | R13, HIW 2 |
+| 11-14 | Let bar-model charts begin once the timing model is 20% sure (instead of 50%) | songs whose beat enters late | Only added one to four lonely steps per 10 s to such intros | Rejected | R13, R14 |
+| 11-14 | Finding: stretches of 8 s or more with sound but no steps | library | Songs where these cover over 10% of the length: human 9%, bar model 22%, chooser 0%. Then 16% (R14 defaults) → 30% (dynamics before its guards) → 22% | Open | R14, R15, KL |
+| 11-15 | Finding: does the chart follow the song's intensity? | "King Kunta", 10 s at a time | Top chart stayed between 3.0 and 4.9 steps a second whatever the song did; density went down as the vocal got busier (link −0.62). In 2:05–2:25 the top chart fell from about 20 steps per 5 s to 4–12; level 3 had none | Adopted (finding) | R15 |
+| 11-15 | Finding: what do human charts do with loudness? | 770 validation charts, sections of 4 bars | Density follows the mix's loudness (link +0.26 to +0.36); the timing model's own expectation follows it (+0.46 to +0.53); with both known, loudness still adds +0.13 to +0.17. Human charts differ 20–40% more from section to section than the model expects | Adopted (finding) | R15 |
+| 11-15 | Follow the vocal where it carries the song: syllables stand in for drum hits (`generate.vocal_led`) | "King Kunta"; the 37-song library | Steps per 5 s through the passage, level 3: 2, 0, 0, 0 → 8, 6, 8, 6 (ordinary 6–7); top level: 4, 12, 5, 4 → 15, 24, 28, 16 (ordinary 20–27). Thirteen library songs have such a stretch (10 to 68 s each) | Adopted (local app only) | R15 |
+| 11-15 | Leave vocal syllables where they sound instead of moving them to a 16th line | "King Kunta" | Only 23% were nearest to a 16th line (the vocal sits a steady 30 ms behind): bar rhythms and easy levels could not use them | Rejected | R15 |
+| 11-15 | Real-voice gate: follow a separated "vocal" only if its loudness is at least 1.8 | library | Without the gate the rule fired on ten instrumental tracks (leakage at 0.65–1.05 against 2.0–2.6 for a singer or rapper); with it, on none | Adopted | R15 |
+| 11-15 | Dynamics: add an intensity curve to the timing model's opinion (strength 0.5 / 1.0) | 62 test songs; "King Kunta"; library | Test, before the guards: judge 0.799 / 0.801, overlap 0.697 / 0.698 (b3 alone 0.802, 0.705). King Kunta: link between density and intensity about zero → +0.46 / +0.50 / +0.59 / +0.59 at levels 1 / 6 / 10 / 13. Library: typical link +0.70 | Adopted at 1.0 (bar model) | R15 |
+| 11-15 | Two guards: the curve never goes below −1; start, end and "has music" are settled before dynamics | library rebuild; 62 test songs | Without: on one song the last 94 s lost every step; songs with long stretches of sound but no steps 16% → 30%. With: 22%. Test as adopted: judge 0.804, overlap 0.704, H-C 16ths 14.0% (typical 12.3%), favourites 52.4%, easier steps kept 90.4% | Adopted | R15 |
+| 11-15 | Chooser: add vocal-following | 62 test songs | Judge 0.906 → 0.905, overlap 0.770 → 0.766 | Adopted | R15 |
+| 11-15 | Chooser: add dynamics 0.5 / 1.0 as a nudge on its own score | same | Judge 0.917 / 0.927 (wobble 0.005–0.010), overlap 0.766 / 0.764: the stronger the nudge, the easier to tell from human | Rejected (off by default) | R15, HIW 3 |
+| 11-15 | Chooser: extra push inside a vocal-carried stretch | one level-14 chart | Reached 9 steps a second | Rejected | R15 |
+
+### Measuring (benchmarks, the critic, the judge)
+
+| date | idea | how it was tested | result | verdict | README |
+|---|---|---|---|---|---|
+| ≤11-12 | Split by song, not by chart (90 / 5 / 5 by a hash of title and artist); freeze the first 172 test songs as the benchmark | 7,045 songs, 25,323 charts | A song's charts stay together; the same song in two packs counts once. Pop test songs added later and reported separately **[README disagrees: 71 pop test songs in Data, 65 in R1, 53 in R2]** | Adopted | Data |
+| ≤11-12 | Bug: the duplicate check stripped non-English characters before comparing titles | found while measuring human-vs-human agreement | 140 different songs with Japanese titles were dropped as copies. Fixed; the split rule was kept. v1 and a1 were trained before the fix | Adopted (fix) | Data |
+| n.d. | Sync check: slide each chart against its audio, shift its labels, drop songs that never line up | every song | No number given | Adopted | Data |
+| 11-12 | Yardstick: how far do two human charts of the same song and difficulty agree? | 97 pairs found in two packs (best alignment allowed) | 0.70; 0.58 / 0.69 / 0.71 / 0.74 / 0.78 by difficulty. The timing model is past it, so overlap has stopped being informative | Adopted | R1, KL |
+| 11-13 | Grade every pack on three signals taken from the data | 152 packs | Official modern DDR vs the worst packs: sync sharpness 4.5–4.8 vs 2.8–2.9; songs in sync within 10 ms 99–100% vs 0–40%; easier chart's steps reappearing in the harder chart 91–94% vs 27–29% | Adopted | Data |
+| 11-13 | Exclude five "Dance Praise" packs | 148 training songs | In three of them only 27–29% of easier steps reappear; 12–17% of their songs do not line up with their audio | Adopted | Data |
+| 11-13 | Draw training songs in proportion to a quality weight (3.0 down to 0.5) | none of its own | Official modern arcade DDR is 20% of songs but 34% of what the model sees; fan-made pop 22% → 11%. Made no difference to the timing model (v3q) | Adopted (arrow models from a3) | Data |
+| 11-13 | "Gold" group: the official charts among the benchmark songs, reported first | 506 charts | No number of its own | Adopted | Data, R1 |
+| 11-13 | Whole-pipeline test: audio in, chart file out, read back with a standard library | 62 held-out official arcade songs, 233 charts | Overlap 0.769 (0.736 / 0.764 / 0.768 / 0.796 / 0.803); 0.777 on the 174 steady-tempo charts, 0.747 on the 59 with tempo changes or stops. Steps written ×0.93 to ×1.02 of human; first step 7.2–7.6 s vs 8.0–8.2 s | Adopted | R4 |
+| 11-13 | "Audible event" measure: does a step sit on a sound start? | 900 well-made songs | Human charts keep 91–99% of steps on an audible event up to level 12 (about 80% at the top) | Adopted | R5, R12 |
+| 11-13 | Read what chart writers say makes a chart good; check each point | four public charting guides | Nine guidelines, each marked enforced, learned, matched or not modelled | Adopted | R8 |
+| 11-13 | The critic: assign a foot to every step and count what stays awkward | 120 held-out official charts | Numbers are in the Arrows table | Adopted | R8 |
+| 11-13 | Audit: where do whole charts differ in ways a player would notice? (human → ours) | 62 test songs | Matches: note mix, rhythm reuse (23.9 → 21.5 and 29.2 → 28.6 bars per chart), freezes, rests at B-M (19.5 → 19.5 per 100 beats). Differs at H-C: longest run of 8ths or faster 62 → 116 (B-M 6.9 → 11.3); rests of two beats or more 3.2 → 2.0; 16ths 13% → 9% of steps; jumps squeezed between fast neighbours 15% → 33% **[README disagrees: R4 says 25% against 15%]** | Adopted | R10, R4 |
+| 11-14 | The judge: a predictor trained to tell our charts from human ones | validation, 243 charts | 0.886; rhythm measures only 0.854, arrow and foot measures only 0.759; wobble about 0.015. Scrambling one measure: bar-to-bar change in step count costs it 0.179, share of freezes 0.062, number of different bar rhythms 0.056, nothing else over 0.03 | Adopted | R11 |
+| 11-14 | Finding from the judge: how human rhythm differs from ours | same | Human vs ours: bar-to-bar change in steps 1.12 vs 0.88; next bar's count alike 0.23 vs 0.45; bars with exactly as many steps as the one before 39% vs 50%; different bar rhythms per 100 bars 23.6 vs 28.8 | Adopted (led to the bar model) | R11 |
+| 11-14 | Method: rank every critic measure by how well it alone tells ours from human; cheapest killing test first | 30 validation songs, like for like | Produced R14's comparison table. No single measure gives us away now (the best is right about 6 times in 10) | Adopted | R14, KL |
+| 11-13 | Player ratings saved from the play page (`songs/ratings.jsonl`) | none yet | Empty as of R10; one person has played and commented (R15); no blind play test | Open | R10, KL |
+| n.d. | Fix the acceptance rule before each run | v3q; b3; the R14 bundle | v3q missed its half-point bar and was dropped; b3 met its rules; the R14 bundle was adopted against its rule ("only if no worse on the test songs") | Adopted | Data, R14, R15 |
+
+### Product (app, website, levels, labels)
+
+| date | idea | how it was tested | result | verdict | README |
+|---|---|---|---|---|---|
+| n.d. | Local app: drop a song, play it in the browser, sync-check ticks, rating buttons | in use | A minute or two per song; writing all levels of a whole song takes 30–60 s on the GPU | Adopted | top, KL |
+| 11-13 | One level scale: re-level old arcade charts with the 3icecream song table | 1,534 arcade songs; 637 charts re-levelled | The modern number tracks chart density better: link 0.951 against 0.922 for the packs' own numbers | Adopted | Data |
+| 11-13 | Use that table's fractional "tier" inside each level | same | Within a level it does not track how many steps a chart has (link −0.1 to −0.2) | Rejected | Data |
+| 11-13 | Only write the levels a song can honestly carry ("only step where something sounds") | the 37 library songs | Before: every song got 19 levels; on "No Role Modelz" 88% of level-1 steps sat on an audible event but 49% at level 13 and above. After: levels 1–7 at 92–100%. Hardest level: 7–11 for 6 songs, 12–14 for 17, 15–16 for 7, 18–19 for 7 | Adopted | R5, DNW |
+| 11-13 | Label a chart with the level its density really reaches | same | No number of its own | Adopted | HIW 3, DNW |
+| 11-14 | `bars_sure` at 50% (first library build with the bar model) | library | Songs topped out about three levels lower than before the bar model. Voxel Revolution levels 1–14 at 97% of top-chart steps on a sound; No Role Modelz 1–4 at 96%; HUMBLE. 1–6 at 99% | Superseded | R12 |
+| 11-14 | `bars_sure` at 30 / 20 / 10% | three songs, one run each | Levels reached and top chart's steps on a sound. Voxel Revolution 1–15 at 93% / 1–16 at 89% / 1–17 at 84%; No Role Modelz 1–5 at 86% / 1–5 at 85% / 1–7 at 74%; HUMBLE. 1–7 at 94% / 1–7 at 95% / 1–8 at 88%. 20% picked by eye | Superseded by 5% | R12 |
+| 11-14 | Library rebuilt at 20% | 45 song folders, 421 charts | Hardest level 5 to 17, typically 11 (at 50%: 4 to 16; before the bar model: 7 to 19). Steps on a sound 96% (levels 1–6), 95% (7–12), 93% (13 and up); nine charts under 80% | Superseded | R12 |
+| 11-14 | Lean towards more difficulty: `bars_sure` at 20 / 10 / 5 / 2% | four uncut songs with b2 | No Role Modelz 1–7 at 65% / 1–8 at 60% / 1–11 at 48% / 1–12 at 44%; These Walls 1–5 at 86% / 1–7 at 72% / 1–11 at 66% / 1–10 at 57%; HUMBLE. 1–12 at 95% / 1–13 at 88% / 1–13 at 90% / 1–14 at 83%; Voxel Revolution 1–14 at 89% / 1–15 at 86% / 1–16 at 83% / 1–18 at 74%. 5% chosen by eye, on Skye's instruction | Adopted | R13 |
+| 11-14 | Show each level's share of steps on a sound; mark levels under 75% as "a stretch" | play page | No number of its own | Adopted | R13, HIW 3 |
+| 11-14 | Count a chart's level over the seconds that have music, not from its first step to its last | none reported | Before: two charts with nearly the same steps were labelled 6 and 11 | Adopted | R13 |
+| 11-14 | Library after the R14 defaults | 37 songs, uncut, bar model | Hardest level 7 / 12 / 18 (8 / 13 / 19 before); 10.1 charts per song; top chart's steps on a sound typically 86% (81%); 22% of songs with a stretch level (32%); 16% with long stretches of sound but no steps (22%) | Superseded | R14 |
+| 11-15 | Library after the R15 defaults | 37 full-length songs | Bar model: 10 / 13 / 18; 11.1 charts per song; top chart on a sound typically 80%; 30% of songs with a stretch level. Chooser: 9 / 14 / 19; 13.1 charts; 93%. More and harder charts, at the price of more steps where nothing audibly starts | Adopted (current) | R15 |
+| 11-16 | Website: rate a chart from the player (Skye asked for it, to collect ratings while playing). Not for me / OK / Fun, eight tags, a note -> POST `/rate` -> Cloudflare key-value space `RATINGS` | Local copy of the site (`wrangler pages dev`): a click stored a complete rating (2.8 kB for a 50 s song); seven kinds of request to the endpoint, six refused as they should be. Live: page has the box, a test rating stored and read back with `src/ratings_pull.sh`, then deleted | Live at stepchart.pages.dev since 9:42 am (commits `c5f4ce7`, `24f0ece`; only 2 of 53 site files changed). **Five stars since 9:52 am** (`0aaaf7a`; Skye: "5 stars ... labels underneath at 1, 3, 5"): 1 not for me, 3 OK, 5 fun, a click on a star sends it, every rating carries `scale: 5`; the local app's play pages got the same box (88 pages rewritten with `preview.write`, `songs/ratings.jsonl`), and `blindtest.py report` now compares star counts (it had been comparing words the pages never sent, so every pair would have come out a tie). Sends the chart, song details, play data, the version that wrote the chart and a hash of the audio - never the audio (Skye's choice). **The site's chart writer was deliberately left as it was** (Skye's choice): Friday's version, step-by-step rhythm, with the one-random-sequence bug; every rating records the commit and the weights' hashes, so they can be sorted later | Adopted | WEBSITE.md "Ratings" |
+| n.d. | Generated songs (with commercial audio) were committed to git until commit `fcb8250` | none | `songs/` is now ignored; the old commits still hold the audio and must be purged before the folder is pushed anywhere | Open | DNW |
+| n.d. | Decode every song ahead of time in the beat-tracking script | full data set | 29 GB of memory, swap, disk briefly full. Now 24 songs at a time (1.6 GB) | Rejected | DNW |
+| n.d. | Instrument-aware features on the website | none | Separating a song needs a GPU or a minute or two of CPU; the website cannot do it | Open | KL |
+
+### Since the README snapshot (2026-11-15, afternoon and evening)
+
+Not yet in the README. Scripts named without a folder are one-off checks, copied to `research/scratch/` as they were run (they
+expect to be started from the repo root and some still point at the session's temporary folder for saved files); numbers are from this
+session's runs. "Judge" here is the old one (human against our charts) unless it says "damage judge".
+
+| date | idea | how it was tested | result | verdict | where |
+|---|---|---|---|---|---|
+| 11-15 | Creativity dial for rhythm: draw bar rhythms cooler or hotter (0.8 / 1.0 / 1.2) | 30 validation songs, whole pipeline | Hard charts, bars from four favourite rhythms 74.6 / 57.2 / 38.6% (human 47.6); different rhythms per 100 bars 27.3 / 43.5 / 63.4 (39.0); judge 0.793 / 0.723 / 0.858; overlap 0.724 / 0.709 / 0.696 | **Stays at 1.0.** The spread has the wrong shape (too peaked at the top, too long a tail), not the wrong width | `bars_temp` |
+| 11-15 | Creativity dial for arrows (0.8 / 1.0 / 1.2) | same | Judge 0.770 / 0.723 / 0.731; jumps 6.3 / 7.6 / 8.8% of steps (human 8.4); a repeated bar gets identical arrows 7.6 / 4.7 / 2.9% (6.4); jumps inside fast runs 6.0 / 8.1 / 10.1% (5.3) | **Stays at 1.0** | new setting `arrow_temp` |
+| 11-15 | All-at-once rhythm model: fill in hidden bars from both sides, decode a chart in a few passes (discrete "masked" diffusion; same size and inputs as b3; 3,000 rounds, 7 min) | 781 validation charts, model alone on human bar lines, rhythm-only judge | b3 (one bar after another) 0.718. All at once, draw 1.0: 0.904 at 4 passes, 0.894 at 8, 0.875 at 16, 0.869 one bar per pass; repeats too little (bar same as the one before 0.22, human 0.33). Draw 0.8, 8 passes: 0.794, agreement with the human rhythm 0.751 (b3 0.726). Did not over-fit; still improving when stopped | **Open.** Train longer. Candidate for the website: 8 calls instead of about 100 | `runs/b4m`, mask_bars.py |
+| 11-15 | Stress test: is the judge a quality measure? Human charts damaged on purpose, scored by the judge (0 = surely human, 1 = surely generated) | 233 human test charts, nine kinds of damage, judge fitted on other songs | Our charts 0.68; untouched human 0.34; every arrow random **0.03**; arrows only left-right **0.04**; first 4 bars looped **0.18**; bars shuffled 0.42; bars sorted sparse to busy 0.46; 30% of steps removed 0.44; 8 bars filled with 16ths 0.37; 30 ms late 0.34; 25 ms jitter 0.37 | **Finding: the judge detects our generator's fingerprints, not faults.** Do not adopt or reject on it alone | stress.py |
+| 11-15 | A judge trained on damage instead: intact human charts against damaged ones, same measures | same charts, fitted on other songs | Tells each damage from intact charts 0.96-1.00. "Looks damaged" score: human 0.18; ours 0.14 (step by step), 0.22 (b2 + reward), 0.23 (b3), 0.25 (adopted settings), 0.22 (with timing model v3d) | **Second yardstick.** Our charts are structurally sound. Blind to timing and to anything the critic does not measure (it cannot hear the music) | judge2.py |
+| 11-15 | Turn the drums down inside the spectrogram, using the separated parts, instead of re-separating audio | King Kunta, against real drum removal | The two curves agree at 0.93; same count of sure moments | **Adopted as a test tool** | drumless.py |
+| 11-15 | How much does the timing model need the drums? | 54 test songs, 233 charts, as many steps as the human | Overlap 0.790 with drums, 0.786 at half, **0.750** without; vocals removed 0.788. Steps it expects per human step 1.00 -> 0.86 without drums. On King Kunta (hip-hop) sure moments fall from ~14 to ~1 per 5 s | **Finding:** on dance music it finds the places without drums; what collapses, on music where little else marks the beat, is its confidence | drumless.py |
+| 11-15 | Continue training the timing model with drums turned down in half the examples (v3d: 243 separated validation songs, 2,000 rounds, 11 min) | same 54 test songs; King Kunta; whole pipeline; ten library songs | With drums 0.788 (v3 0.790); **without 0.777** (0.750); expects 1.01 steps per human step without drums. King Kunta without drums: 10-15 sure moments per 5 s (v3: 0-3); the vocal passage itself unchanged (4-6). Pipeline: judge 0.801 (0.804), overlap 0.701 (0.704). Library: long step-free stretches shorter on 7 of 10 songs, longer on 1; top level down 1-3 on 5 songs (fewer steps where nothing sounds) | **Passed the first check.** Proper version on 742 training songs (v3e) started 11-15 evening | `runs/v3d`, ft_drums.py |
+| 11-15 | Could a learned "density plan" replace the hand-made dynamics rule? | 209 validation songs, 11,931 four-bar sections, boosted trees on left-out songs | Share of section-to-section density variation explained: timing model's expectation 16.4%; + place in song 17.2; + mix loudness 17.5; + loudness of each part 18.5; + everything 20.4% | **Rejected.** Four fifths of where a human chart gets busy is the charter's choice, not in the audio features | plan_check.py |
+| 11-15 | Is listening in clock time (not resampled to the beat) what costs us triplets? | 464 Medium-to-Challenge validation charts, cached timing-model outputs | Chance the timing model gives a human step: quarter 0.68, 8th 0.54, 16th 0.44, triplet or swung 0.39 (rated 50%+: 81 / 55 / 44 / 39%). In the 42 triplet-heavy charts: 0.43 at triplet steps, 0.47 at their 16ths | **Rejected.** The timing model finds triplets nearly as readily as 16ths; the limit is the rhythm stock (47% of human triplet bars), not the listening | - |
+| 11-15 | Measures that hear the song (`flow.music_fit`): share of steps on a sound start; how closely steps per 10 s follow the song's intensity; spread of steps per 10 s | 233 human test charts; damage test rerun with them | Human charts: 94.2% of steps on a sound start; link with intensity **+0.77**; spread 0.36. With these measures the damage judge also catches "every step 30 ms late" (0.97) and 25 ms jitter (0.98), which nothing saw before | **Adopted** into the test script; gives dynamics a human reference (our library after dynamics: typical link +0.70, spread 0.37) | `src/flow.py`, `src/endtoend.py` |
+| 11-15 | Stamina, measured in seconds: longest run of steps under 0.17 s apart, most steps in any 8 s, per level | 5,300 official human charts (not test) against the library (37 songs, both rhythm models) | Level 12: human typical longest run 4, 95th percentile 25; bar model typical **21**, 90th percentile 90, **44% of charts over the human 95th percentile** (level 11: 41%, level 13: 38%); step-by-step model 6, 3% over. In note values instead of seconds the gap looked even bigger (slow songs' sixteenths counted as fast) | **Building:** a budget while the rhythm is drawn (no run longer, no 8 s busier, than 95% of human charts of the level) and labels by the harder of density and stamina (`stamina` in the settings, `runs/stamina.json`) | `src/bars.py`, `src/generate.py` |
+| 11-15 | Trim the unlikely tail when drawing bar rhythms ("top-p"), drawing hotter to compensate | 386 validation charts, model alone building on its own easier charts, style strength 1.5 | Plain draw: judge 0.663, favourites 73.4% (human 73.4), different rhythms per 100 bars 28.3 (23.6). Likeliest 90%: 0.709; hotter 1.1 + 90%: 0.688; 1.15 + 85%: 0.721; 1.2 + 80%: 0.723; 1.3 + 70%: 0.763 | **Rejected**, code removed. Alone, the model already matches human favourites; the gap seen in the pipeline is made around it | topp.py |
+| 11-15 | A blind play test tool: human chart and ours, same song and level, as "1" and "2" in random order on one play page | self-check only so far | - | **Built, not yet played** | `src/blindtest.py` |
+| 11-15 | Would a bigger stock, or a stock of half bars, cover the triplet and swung bars humans write? | 48,500 validation bars; stocks built from training charts | Whole-bar stock as now (6,049 rhythms): 96.6% of all bars, **47.4%** of triplet / swung bars. Every whole-bar rhythm ever seen (14,013): 97.8%, 60.3%. **Half bars, each seen 3+ times (719): 99.8%, 92.8%** | **Building:** b5, the bar model making two half-bar choices per bar (`data/bars24h`, halfbar.py); training queued | - |
+| 11-15 | Four cheap checks from the craft review: air after a freeze, steps inside a freeze, where rests fall in a four-bar phrase, where jumps go | 500 official songs (human) against the library's bar-model charts (ours) - different songs, so a first look only; by level band 1-5 / 6-9 / 10-13 / 14+ | **Freezes with another step inside:** human 7 / 22 / 22 / 19%, ours 16 / 39 / 43 / 47%. Typical freeze length: human 0.89 / 0.69 / 0.44 / 0.35 s, ours 1.24 / 0.94 / 0.63 / 0.45 s. **Easy levels, freeze followed by a step within 0.15 s:** human 16%, ours 34%. **First step after a rest is a jump:** human 7 / 15 / 19 / 23%, ours 7 / 14 / 11 / 13%. Rests starting in the last bar of a four-bar group: human 22-26% (chance is 25%), so that craft rule does not hold on pads. Jumps on bar starts: alike | **Open:** three candidate gaps (freezes overlap steps twice as often; no air after easy freezes; too few phrase-opening jumps at hard levels). Confirm on the same songs before fixing | craft_checks.py |
+| 11-15 | Is the "freezes overlap steps twice as often" gap in the arrow model itself or in the wiring? The arrow model alone on the human charts' own step times | 160 validation charts, by difficulty (Easy / Medium / Hard and up); processor only, 90 s | **Where** it starts a freeze is right: the next step is typically 2 / 1.5 / 1 beats away, as in the human charts. **How long** is the fault: a freeze runs past the next step 32 / 43 / 49% of the time, human 14 / 18 / 22%. Part of the cause is known: the length head was trained with 10% of each label spread evenly over all 40 lengths (against over-fitting), and drawing from that gives one freeze in ten a near-random length; taking the 10% back out: 27 / 39 / 43%. Drawing the length closer to the likeliest one (`hold_temp`): 0.7 -> 16 / 28 / 30%; **0.5 -> 14 / 22 / 29%**; 0.3 -> 11 / 15 / 24%. Mean length at 0.5: 2.1 / 1.8 / 1.3 beats (human 2.4 / 2.1 / 1.5) | **Model fault, cheap fix.** `hold_temp` is a setting now (default 1.0 = unchanged); 0.5 to be confirmed in the whole pipeline before adoption. The un-smoothing switch was dropped: at 0.5 it changed nothing | hold_check.py, `arrows.arrow_steps` |
+| 11-15 | The measures that hear the song, like for like: our charts against the human chart of the same song and level, with and without dynamics | 54 test songs, 233 charts, whole pipeline (`t2_fin2`, `t2_dyn0`) | Steps on a sound start: human 94.2%, ours 92.9% (hard charts 90.6 / 88.9). **Steps per 10 s follow the song's intensity: human +0.77, ours +0.72 with dynamics, +0.69 without.** Spread of steps per 10 s: 0.36 / 0.36 / 0.36. Overlap 0.704 with, 0.706 without; judge 0.793 / 0.806 (wobble 0.012) | **Finding:** on dance-game music the timing model already follows intensity (the drums are the intensity), and dynamics adds a little at no cost. Its large effect (King Kunta: about 0 -> +0.5) is on music where drums and intensity part ways. Dynamics stays at 1.0: the spread already equals the human one | fit_cmp.py |
+| 11-15 | Which arrow gaps belong to the arrow model itself? Model alone on the human charts' own step times, every critic measure, with and without the generator's arrow settings | 160 validation charts (53 Hard-Challenge), processor only | Hard charts, human / model alone / with settings: **jumps squeezed into fast runs 18.5 / 18.1 / 19.7%** (whole pipeline: 15.2 -> 22.7%); crossed-leg steps 3.1 / 2.9 / 2.9; fast same-panel repeats 3.7 / 5.7 / 3.0; freezes 5.7 / 5.3 / 4.5% of steps; last step is a jump or freeze 87 / 85 / 60% (one chart is 2 points here; larger run pending) | **Finding:** the arrow model is not what squeezes jumps into fast runs; our rhythms have more fast runs for them to land in. No arrow fix for that | alone_arrows.py |
+| 11-15 | Rhythm in half bars (b5): the b3 network choosing two half-bar rhythms per bar from a stock of 719 (b3: one of 6,049 whole bars); 6,000 rounds, 13 min; best at round 3,000 | Alone: 387 validation charts of 103 songs on human bar lines, each level building on the model's own easier chart, style strength 1.5 | Narrows a half bar to 2.82 candidates = **8.0 per bar** (b3 9.06). Rhythm judge **0.684** (b3 0.685). Agreement with the human chart 0.702 (0.709). **Steps on triplet / swung positions 2.05%** (b3 1.27%, human 2.69%); hard charts 3.02% (1.94%). Less repetitive than human: favourites 68.5% (b3 72.1, human 71.9), hard 44.8% (51.4, 50.1); bar same as the one before 0.301 (0.336, 0.334); hard-chart 16ths 17.1% (b3 13.3%) | **Passed alone** (judge equal, more triplets). The generator can use a half-bar stock (`generate.bar_rhythms`: two choices per bar when the stock has 24 positions; whole-bar output checked unchanged, bars_equal.py). Whole-pipeline run queued | halfbar.py, `runs/b5` |
+| 11-15 | Does a chart end on a jump or freeze, as human ones do? (follow-up of the model-alone arrow check, more charts) | 640 validation charts (224 Hard-Challenge), arrow model alone on human step times, processor only | Last step is a jump or freeze, hard charts: human 82%, model alone 74%, with the generator's arrow settings 67% (one standard error is 3 points); easier charts 66 / 60 / 64%. Whole pipeline on test songs: 78% -> 71%. Also hard charts: jumps squeezed into fast runs 13.0 / 14.1 / 13.9% (confirms the smaller run) | **Small real gap**, half from the model and half from our settings. Not fixed yet: a nudge on the final step would do it (Frontier) | alone_arrows.py |
+| 11-15 | Drum-robust timing model, proper version (v3e): v3 trained on for 4,000 rounds on 742 separated training songs, drums turned down inside the spectrogram in half the examples; validation songs untouched (best at round 3,000) | 54 test songs, 233 charts: alone (as many steps as the human), with the drums turned down in the spectrogram AND with the drums really removed (the separator's drum-free audio, `data/hear/drumfree`); King Kunta; whole pipeline | **Alone, with drums: 0.790 (v3 0.790).** Separated parts added back, as a control of the route: 0.789 (0.790). **Drums really removed: 0.761 (v3 0.732)**, steps expected per human step 0.94 (0.77). Stand-in (spectrogram): 0.781 (0.750), 1.01 (0.86) - it flatters both models by about 0.02 and the gain is the same, +0.03. King Kunta, drums really removed, ordinary passages, sure moments per 5 s: 7-9 (v3 0-2; with drums 10-14); the vocal passage itself unchanged (2-5). Pipeline: overlap 0.703 (0.704), judge 0.804 (0.793, wobble 0.012-0.013), steps on a sound 92.8% (92.9), link with intensity +0.70 (+0.72) | **Adopted** (placer v3e). The pre-stated bar "0.770 without drums" was written for the stand-in (0.781: passed); on real removal it is 0.761, half the way from v3 to "with drums". Costs nothing with drums. Not a fix for a vocal that carries the song: `vocal_led` still does that | `runs/v3e`, ft_drums2.py, drumfree.py, drumless.py |
+| 11-15 | The craft checks again on the SAME songs and levels: a kept test run against the human charts of those songs | 54 test songs, 233 charts, timing model v3e, by level band 1-5 / 6-9 / 10-13 / 14+ | **Freezes with another step inside: human 0 / 21 / 21 / 27%, ours 6 / 34 / 44 / 49%. Typical freeze: human 0.83 / 0.84 / 0.47 / 0.38 s, ours 1.20 / 0.89 / 0.63 / 0.45 s. Levels 1-5, a step within 0.15 s of the freeze's end: human 4%, ours 33%** (typical air 0.67 s against 0.44 s). First step after a rest is a jump: human 5 / 13 / 16 / 14%, ours 7 / 16 / 17 / 19% - no gap. Jumps on bar starts, freezes before and after rests, rests per 100 beats: alike | **Two gaps confirmed, both about freeze length; the third (phrase-opening jumps) was an artefact of comparing different songs.** Fix under test: `hold_temp` 0.5 | craft_checks.py same, `runs/craft_same_v3e.txt` |
+| 11-15 | `hold_temp` 0.5 in the whole pipeline (freeze lengths drawn closer to the likeliest one) | 54 test songs, same songs and levels as the human charts, timing model v3e, with and without | Freezes with another step inside, levels 1-5 / 6-9 / 10-13 / 14+: 6 / 34 / 44 / 49% -> **3 / 13 / 24 / 31%** (human 0 / 21 / 21 / 27%). Typical freeze: 1.20 / 0.89 / 0.63 / 0.45 s -> 1.00 / 0.71 / 0.44 / 0.39 s (human 0.83 / 0.84 / 0.47 / 0.38). Levels 1-5, a step within 0.15 s of the freeze's end: 33% -> 19% (human 4%); typical air 0.44 -> 0.65 s (human 0.67). Judge 0.804 -> 0.797 (wobble 0.011-0.014), overlap 0.703 both | **Adopted.** Left over: easy charts still end one freeze in five right on the next step (the cap cuts an over-long freeze back to exactly the next step; a human leaves a beat of air) | `runs/craft_same_v3e_hold.txt` |
+| 11-15 | Stamina budget in the whole pipeline: the bar model may not write a longer run of fast steps, or more steps in 8 s, than 95% of human charts of the level (`stamina` in the settings) | 54 test songs, with and without (`t2_stam`, `t2_fin3`), measured in seconds against the human chart of the same song and level. Rule set before the clean run: adopt if Medium and Hard move a fifth of the way to human, judge within two wobbles, overlap within 0.005 | Longest run of steps under 0.17 s apart, mean: **Medium 12.5 -> 9.0 (human 7.6); Hard-Challenge 50.5 -> 44.8 (human 32.1)**, typical hard chart 23 -> 20 (human 12). Hard charts whose longest fast run is over twice the human's: 28% -> 25%. Longest run of 8ths or faster, hard: 91.6 -> 78.2 beats-based steps (human 62.5). Jumps squeezed into fast runs 22.7 -> 21.1% (human 15.2). Cost: hard charts' favourites 52.4 -> 54.4% (human 46.5); judge 0.794 -> 0.810 (wobble 0.012), rhythm-only judge 0.697 -> 0.685; overlap 0.704 -> 0.706 | **Adopted**: it trims the extremes (Medium now near human). It does not make the typical hard chart's fast runs human: that is the bar model's habit, not a tail | fit_cmp.py, `runs/stamina.json` |
+| 11-15 | The half-bar rhythm model b5 in the whole pipeline, against b3 (same settings otherwise: timing model v3, no stamina budget) | 54 test songs, 233 charts (`t2_b5`, `t2_fin3`) | Overlap 0.704 -> **0.707** (Beginner 0.707 -> 0.694, Medium 0.696 -> 0.706, Hard 0.703 -> 0.716). Judge 0.794 -> 0.783 (wobble 0.012); **rhythm measures only 0.697 -> 0.630**. Hard charts: four favourite rhythms fill 52.4 -> **46.9%** of bars (human 46.5); longest fast run in seconds, mean 50.5 -> **37.3** (human 32.1), typical 23 -> 19 (12); longest run of 8ths or faster 91.6 -> 69.4 (62.5); jumps squeezed into fast runs 22.7 -> 17.8% (15.2). Worse: 16th notes 14.0 -> 16.0% (13.1); steps inside runs of 5+ fast steps 12.4 -> 14.5% (9.2); bars repeating an earlier bar's rhythm 24.7 -> 22.8% (29.2). **Triplet and swung steps, the reason it was built: 1.7 -> 1.8% (human 2.7) - the gain it had alone did not carry over.** Beginner step count 0.91 -> 0.99 of the human's. **Three times slower** (25 min against 8 for the run): two choices per bar and twice the look-back | **Adopted** (`bars` b5): better on the whole, for other reasons than planned. `"bars": "b3"` in `runs/meta.json` reverts it | `src/halfbar.py`, `runs/b5` |
+| 11-15 | **All four adopted changes together** (timing model v3e, rhythm b5, `hold_temp` 0.5, stamina budget), as written into `runs/meta.json` (the settings before are `runs/meta_r15.json`) | 54 test songs, 233 charts, charts kept; against the settings before tonight (`t2_fin3`). Check set beforehand: overlap 0.70 or better and each separate gain still there | **Overlap 0.704 -> 0.714** (Beginner 0.707 -> 0.715, Easy 0.702 -> 0.717, Medium 0.696 -> 0.700, Hard 0.703 -> 0.721, Challenge 0.723 -> 0.718). **Judge 0.794 -> 0.759** (wobble 0.011); rhythm measures only 0.697 -> 0.626, arrow measures only 0.737 -> 0.713. Hard charts: favourites 52.4 -> 48.5% (human 46.5); triplet or swung steps 1.7 -> **2.3%** (2.7); longest fast run in seconds, mean 50.5 -> 38.3 (32.1), typical 23 -> 17 (12), over twice the human's 28% -> 14%; jumps squeezed into fast runs 22.7 -> 19.1% (15.2). Medium longest fast run 12.5 -> 9.2 (7.6). Freezes with a step inside 4 / 15 / 20 / 29% (human 0 / 21 / 21 / 27). Steps on a sound 93.2% (94.2); link with intensity +0.70 (+0.77). Not better: steps inside runs of 5+ fast steps 12.4 -> 16.1% (9.2); 16th notes 14.8% (13.1); easy freezes ending on the next step 28% (4%). 15 minutes for the run (b3: 8) | **Holds; best so far on overlap and on the judge.** This is `runs/endtoend_test.json` now. The arrows are now the easier giveaway (0.713 against 0.626 for rhythm) | `t2_r16`, `runs/craft_same_r16.txt` |
+| 11-15 | Quality and variety as two numbers, the standard pair for generative models: share of our charts **inside** the range of human charts, share of the human range we **cover** (balls to each human chart's 3rd nearest human chart, 8 main directions of the standardised critic measures, per difficulty group) | 54 test songs; songs split in two 20 times: reference = human charts of one half; "ours" and "human" both from the other half | Human charts of other songs: inside 0.98, cover 0.95. **Ours as adopted (r16): inside 0.96, cover 0.94.** Settings before tonight: 0.95 / 0.93; b3 + reward (yesterday): 0.95 / 0.92. **Step-by-step chooser: inside 0.93, cover 0.78** (Beginner-Easy 0.62) | **New yardstick, nearly saturated**: on summary measures our charts sit inside the human range and span it. It separates the chooser clearly (little variety) but cannot rank the bar models. Whatever still tells ours from human is finer than these measures | spread.py |
+| 11-15 | A fourth review, by a helper agent: adversarial training and critics for discrete sequences, yardsticks that do not turn into fingerprint detectors, "trained on human input, run on its own output", and speed for small step-by-step models in a browser | web reading; every claim tagged read / recalled | `research/adversarial_and_speed.md`. What changes our plan: (1) training a generator against a critic has lost to ordinary training with a sharper draw in every careful comparison on discrete data (Caccia 2020; Semeniuta 2018) - so the critic steers and selects, it does not retrain the generator unless it first beats that baseline over the whole quality-against-variety curve; (2) a critic shown only its own generator's output scores 88-92% at home and 59-65% on another generator (Bakhtin 2019): it learns the fake's habits - our damaged and wrong-audio fakes are what can make it a judge; (3) choosing among 8 finished drafts is too weak (the paper that made it work drew 10,000); comparing drafts every few bars and continuing from the best is the fit for our eight drafts; (4) a stage fed an earlier stage's output when it was trained on real input is the *large* kind of mismatch (an image pipeline got worse than no pipeline until the input was noised in training) - our harder levels are fed our own easier chart; (5) for tiny per-step networks in a browser the graphics-card path is probably slower than the CPU path, a one-layer step-by-step part with the rest run once is the standard speed-up, and all-at-once models need a step-by-step teacher. Unverified items are listed at its end | Plan adjusted (see the overnight notes below): hold-outs for the critic, steering instead of ranking, a direct measurement of what seeing its own easier chart costs | `research/adversarial_and_speed.md` |
+| 11-15 | The library rebuilt with tonight's four changes, against this afternoon's (Skye's own music; bar-model versions) | 34 full songs, the same statistics script before and after | Hardest level per song, lowest / typical / highest: 10 / 13 / 18 -> **12 / 15 / 19**; charts per song 11.2 -> 12.6; songs with a "stretch" level (under 75% of steps on a sound) 26% -> 15%; songs with over a tenth of their length in sound-but-no-steps stretches 22% -> 14%; top chart's steps on a sound, typical 82% -> 80%. **Density follows intensity: top level +0.70 -> +0.73, middle level +0.70 -> +0.66; contrast between 10 s windows (std / mean) 0.37 -> 0.29.** King Kunta: 12 charts to level 13 -> 10 to level 14; middle-level link +0.56 -> **+0.33**, top +0.54 -> +0.60, contrast 0.20 -> 0.17; the flagged passage 2:05-2:25 is still busier than its surroundings at levels 3-11 (level 8: 14, 19, 21, 17 per 5 s against 11-14) and about level with them at the top (18, 29, 25, 21 against 24-28); the freeze on the held note at 2:25 is on 8 of 10 levels. The intro is fuller than this afternoon (top level 12-22 steps per 5 s in the first 25 s) | **Mixed, and it matters for Skye's request:** more and harder charts and fewer dead stretches, but the charts are flatter - less difference between quiet and loud parts, which is the thing Skye asked for. Which change did it, and whether stronger dynamics restores it, is being measured (contrast.py) | lib15.py, dead.py, passage.py; `lib_before16_*`, `lib_after16_*` in the scratch folder |
+| 11-16 | Speed: one draft per level instead of eight. `bars_dial` none (the model's own idea of the level) and direct (the timing model's opinion shifted until it expects the typical step count) | 54 test songs, tonight's settings otherwise. Rule set before: adopt if overlap and judge hold within their wobble and the step count stays within 3% of human | Time for the whole run: 15 min -> **7.4 min (none), 7.3 min (direct)** - so eight drafts are about half of all the time. Overlap 0.714 -> 0.709 / 0.710. Judge 0.759 -> 0.777 / 0.795 (wobble 0.011-0.016). Steps written per human step, Beginner to Challenge: eight drafts 1.01 / 0.98 / 1.00 / 1.01 / 0.99; none 0.96 / 0.95 / 0.98 / 1.00 / 1.03; direct 0.97 / 0.94 / 0.95 / 0.95 / 0.97 | **Neither adopted.** "none" misses the rule narrowly (too few steps at the easy levels, judge 1-2 wobbles worse); "direct" as built undershoots at every level and is clearly easier to tell from human - shifting the timing model's opinion is not how the model sets its density. Eight drafts stay; they are also what steering by a critic needs. Not tried: three or four drafts | `t2_dnone`, `t2_ddirect`, `generate.bar_rhythms` |
+| 11-16 | Did tonight's changes flatten the charts of Skye's own songs, and which one? Four songs (King Kunta, Alright, Wet Dreamz, This Year) charted seven ways under one title, so the style drawn is the same; then every library song before against after | Per setting, typical of the four songs: how closely steps per 10 s follow the song's intensity at a middle and at the top chart, and how much steps per 10 s vary (std / mean) at each. Then 34 library songs | **Tonight's settings: +0.70, +0.78; 0.29, 0.29. This afternoon's: +0.71, +0.71; 0.21, 0.21.** Tonight but timing model v3: +0.66, +0.77; 0.22, 0.29. But no stamina budget: +0.70, +0.82; 0.29, 0.23. But rhythm b3: +0.61, +0.75; 0.18, 0.21. **Dynamics 1.5: +0.72, +0.79; 0.23, 0.32. Dynamics 2.0: +0.82, +0.86; 0.32, 0.33.** King Kunta alone, tonight's settings, moved from +0.33 / +0.60 / 0.17 (titled "King Kunta", style 6) to +0.64 / +0.68 / 0.29 (titled "x") - one song's numbers swing that much with the style drawn. Library, per song: contrast down on 22 of 34 songs, typically by 0.05; by 0.09 on the 13 songs that had sound-but-no-steps stretches before and by 0.03 on the rest; the top chart being compared is typically two levels harder than before; top-level link up on 12 songs and down on 7 | **Not flatter, like for like: none of the four changes lowers the contrast, and tonight's settings have more of it than this afternoon's.** The library-wide drop (0.37 -> 0.29) was mostly two artefacts: empty stretches inflate "contrast", and tonight's top chart is a harder level than this afternoon's. Stronger dynamics does tighten the link with intensity; tested on the 54 test songs next (queue18c) | contrast.py |
+| 11-16 | **Critic networks** (`src/critic.py`): 2M weights; three convolutions over a bar's 48 positions then a transformer over 16 bars; sees per position the four panels (tap / freeze start / held) and the audio (loudness rise, "something starts", the song's intensity), not the timing model's opinion. Six trained, 5,000 rounds each (4-5 min on the GPU), each with something held out. Fakes: `b5` / `b3` = those rhythm models + the arrow model a4 alone on the human bar lines (2,729 training charts); eight kinds of deliberate damage; another song's audio | 788 validation charts; "human ranked above the fake" (0.5 = cannot tell). **bold** = a kind that critic never saw in training. And tonight's kept test run (179 charts, whole pipeline) | **c_gen** (our b5 charts only - the plain adversarial discriminator): b5 0.88, **b3 0.86**; **random arrows 0.52, shuffled bars 0.63, four-bar loop 0.44, a sixteenth late 0.19, thinned 0.56, wrong song 0.52**; test run 0.85. **c_dmg** (damage and wrong audio only): arrows 0.82, shuffle 0.87, loop 0.79, late 1.00, wrong part of the song 0.82, thinned 0.98, thickened 0.99, jumps added 0.92, wrong song 0.88; **b5 0.60, b3 0.59; test run 0.57** (Beginner-Easy 0.56, Medium 0.65, Hard-Challenge 0.54). **c_all** (b5 + damage + wrong audio): b5 0.77, arrows 0.68, shuffle 0.79, late 1.00, thinned 0.93, wrong song 0.82; **loop 0.56, jumps added 0.58, b3 0.72**; test run 0.67. Rhythm only: **cr_all** b5 0.67, shuffle 0.85, late 1.00, thinned 0.91, wrong song 0.90, **loop 0.72, b3 0.65**; **cr_dmg** (never saw ours) loop 0.86, shuffle 0.90, wrong song 0.93, **b5 0.59, b3 0.63**. A first version that read each bar as one flat vector told random arrows from real ones only 0.67-0.90 | **Three findings.** (1) A critic trained on our charts alone is a fingerprint detector, as the old judge was: it cannot see random arrows and prefers a chart a sixteenth late to the human one. (2) A critic that never saw our charts puts tonight's pipeline at 0.57 - close to human on everything it was taught to look for; with the arrows visible our own-charts critic reaches 0.85-0.88 against 0.67 for rhythm alone, so the arrows carry most of our fingerprint. (3) No critic generalises to a kind of damage it was not shown (0.56-0.58): it is a set of known-fault detectors, not a judge of quality. `c_dmg` / `cr_dmg` are the referees from here on | `runs/c_*`, `runs/cr_*`, `data/critic/` |
+| 11-16 | **Using the rhythm critic** (cr_all): keep its favourite of 8 finished drafts; or steer - compare the 8 drafts every 4 bars on their last 16 bars, drop the weak, copy the strong (`critic.referee`, `bars.rhythm_steps(resample=...)`) | 387 validation charts, b5 alone on human bar lines. Yardsticks the critic never saw: hand-measure rhythm judge, agreement with the human rhythm, steps on audible positions, how the charts are put together, and two referee critics (cr_b trained apart; cr_dmg never shown our charts) | Draft 0 (as now): judge 0.665, agreement 0.709, on audible positions 89.6% (human 90.0%), favourites 68.4% / hard 43.4% (human 71.9 / 50.1), different rhythms per 100 bars 31.4 (24.1), steps per bar 4.20 (4.39), triplet or swung steps 2.07% (2.69); referees rank the human above it 0.63 / 0.58. **Favourite of 8: agreement 0.725-0.732, favourites 71-74% / 48-51%, different rhythms 26-29, steps per bar 4.36-4.50, audible 90.7-90.8%; judge 0.613 or 0.696 depending on which easier chart the drafts were built on (so: noise about 0.04); triplets 1.9-2.0%; referees 0.33-0.39.** Favourite of the first 4: agreement 0.725, judge 0.651, referees 0.42. **Least liked of 8 (control): judge 0.71-0.78, agreement 0.68-0.69, referees 0.74-0.88.** **Steered: agreement 0.730, favourites 72.6 / 50.4, different rhythms 27.4, triplets 1.94%, judge 0.654; referees 0.19 / 0.26; a random surviving draft is as good as the favourite; 6.5 of 8 final drafts still differ** | **Selection works and the control confirms the critic's direction is real:** +0.02 agreement with the human chart, repetition at human values. **Steering adds nothing over selection on agreement and drives the critics' score far past human charts** (referees prefer our drafts to human ones four times in five): "more typical than human", and a few triplets lost. Part of what the critic likes is simply more steps (the model alone under-writes: 4.20 a bar against 4.39), which the generator's density dial already fixes. So: test **selection** in the whole pipeline; steering stays unadopted | rerank.py, `data/critic/val_drafts.pkl`, `val_smc_cr_all.pkl` |
+| 11-16 | "Dynamics" (how strongly the song's intensity curve is added to the timing model's opinion) at 1.5 and 2.0 instead of 1.0 | 54 test songs, tonight's settings otherwise, against the human chart of the same song and level. Rule set before: adopt the strength nearest the human link with overlap within 0.005, judge within two wobbles, spread no more than 0.04 over human | Steps per 10 s follow the song's intensity, human +0.77: **1.0 -> +0.70, 1.5 -> +0.72, 2.0 -> +0.73** (Beginner-Easy 0.65 / 0.67 / 0.69, human 0.75; Medium 0.72 / 0.72 / 0.74, human 0.79; Hard-Challenge 0.77 / 0.79 / 0.78, human 0.78). Overlap 0.714 / 0.718 / 0.715. Judge 0.759 / 0.747 / 0.743 (wobble 0.010-0.013). Spread of steps per 10 s 0.37 / 0.37 / 0.38 (human 0.36). Steps on a sound 93.2 / 93.2 / 93.0%. Steps per human step 1.00-1.04. On four of Skye's songs (contrast.py): link at a middle and the top chart +0.70, +0.78 -> +0.72, +0.79 -> **+0.82, +0.86** | **Adopted: dynamics 2.0** (`DYNAMICS` in `src/generate.py`). Small on dance-game music, where the timing model already follows the intensity; larger on Skye's songs; nothing else moves. Beyond 2.0 was not tried | `t2_dyn15`, `t2_dyn20` |
+| 11-16 | The rhythm critic choosing among the generator's eight drafts, whole pipeline: crit4 = its favourite of the four closest to the typical step count; crit8 = of all eight | 54 test songs, tonight's settings otherwise (dynamics 1.0). Rule set before (overnight notes) | Overlap 0.714 -> **0.718 / 0.718**. Old judge 0.759 -> 0.772 / 0.764 (wobble 0.012); rhythm measures only 0.626 -> 0.635 / 0.632. Steps per human step 0.98-1.01 -> 0.99-1.02 / 0.99-1.05. Referee that never saw our charts (c_dmg), human ranked above ours: 0.57 -> **0.45 / 0.46** (it now prefers ours). Hard charts: favourites 48.5 -> 49.7 / 49.8% (human 46.5); different rhythms per 100 bars 46.7 -> 46.0 / 45.5 (40.3); 16th notes 14.8 -> 13.1 / 12.5% (13.1); triplet or swung steps 2.3 -> 2.4 / 2.1% (2.7). Inside / covered: 0.96 / 0.93 both | **Not adopted.** A wash: overlap up by about its own noise, the old judge slightly worse, favourites a little further from human (the rule said no measure may move away), and the referee tipping to "prefers ours" is the over-typical sign seen in the steering test. The critic's liking for more steps is what helped alone, and the density dial already supplies that | `t2_crit4`, `t2_crit8`, `runs/eval_crit*`; `bars_critic` stays in the code, off |
+| 11-16 | **What does the fingerprint critic recognise our charts by?** c_gen rescored on the same human and our charts with one thing removed from both | 400 validation charts (b5 + a4 alone on human bar lines), processor only | As they are: human ranked above ours **0.871**. **Freezes turned into taps: 0.538.** Jumps cut to one panel: 0.872. Arrows scrambled (which also removes freezes): 0.539. Audio silenced: 0.871. **Freeze starts kept, lengths hidden: 0.544; every freeze made half a beat long: 0.538.** Not the cause: "every chart of ours has the average share of jumps and freezes" (link between the score and how unusual a chart's shares are: +0.09). The lengths themselves: exactly one beat - human 37.6%, ours 46.6%; half a beat 13.5 / 7.2%; a quarter beat 5.5 / 0.7%; a freeze ends exactly on the next step 49% / 39%, before it 36% / 44%, past it 15% / 16% | **The fingerprint is the freeze LENGTHS and nothing else the critic can see.** Tonight's `hold_temp` 0.5 fixed "freezes run past the next step" by drawing the likeliest length, and that made them recognisably samey. (Also: our charts' jump and freeze shares vary half as much from chart to chart as human ones - std 0.02-0.04 against 0.05-0.08 - which the critic does not use) | keyed.py |
+| 11-16 | Freeze lengths re-weighted instead of sharpened (`hold_fit` in `arrows.arrow_steps`): a plain draw, with the chance of the length that ends exactly on the next step multiplied by `on` and of those that run past it by `past` | 200 validation charts, arrow model alone on human step times, against the human freezes of the same charts; "distance" = half the summed difference between our mix of (length, before / on / past) and the human one | Ends before / on / past the next step; freezes of a quarter, half, one, two beats; mean beats. **Human 31 / 51 / 19%; 5.3, 12.2, 37.3, 12.0%; 1.74.** Sharpened 0.5 (in use): 38 / 38 / 24; 0.8, 10.6, 45.9, 12.9; 1.58; distance 0.195. Plain draw: 33 / 25 / 42; 2.1, 7.9, 27.5, 14.3; 2.15; distance 0.302. **Plain, on x2, past x0.45: 35 / 48 / 18; 2.6, 13.5, 35.0, 13.7; 1.74; distance 0.163.** On x2, past x0.3: 35 / 51 / 14; distance 0.143. On x1.7, past x0.4: 36 / 46 / 18; 0.172. On x3, past x0.3: 30 / 59 / 12; 0.159. Sharpened 0.75 with x2, x0.4: 32 / 54 / 13; 0.147 (the weighted settings are within noise of each other) | **Candidate: plain draw, on x2, past x0.45** (matches the three rates and the mean length). Whole-pipeline test running (queue22b). *Adopt if* freezes with a step inside and typical lengths are at least as close to human as now, overlap and judge are within noise of the current settings, and the fingerprint critic's hold on the pipeline's charts (0.85) loosens while the referee (0.57) is not worse | hold_fit.py |
+| 11-16 | The re-weighted freeze lengths in the whole pipeline (`hold_temp` 1.0, `hold_fit` [2, 0.45]) | 54 test songs, charts kept, against the settings in use (dynamics 2.0, `hold_temp` 0.5); freezes against the human charts of the same songs and levels (levels 1-5 / 6-9 / 10-13 / 14+) | Overlap 0.715 -> 0.714; old judge 0.743 -> 0.744; arrow measures only 0.726 -> 0.694. **The fingerprint critic on the pipeline's charts: 0.85 -> 0.76**; the critic trained on everything 0.67 -> 0.63; the referee that never saw ours 0.57 -> 0.57. Freezes with a step inside: 4 / 15 / 20 / 29% -> 5 / 16 / 22 / 29% (human 0 / 21 / 21 / 27). Typical freeze: 1.20 / 0.67 / 0.43 / 0.39 s -> 1.24 / 0.75 / 0.45 / 0.39 s (human 0.83 / 0.84 / 0.47 / 0.38). A step within 0.15 s of the freeze's end: 28 / 44 / 62 / 69% -> **39** / 55 / 66 / 72% (human **4** / 50 / 77 / 76) | **Passes the rule from level 6 up; worse at levels 1-5**, where human charts leave a beat of air after a freeze and "ends exactly on the next step" is the wrong thing to favour. Next run: the same with separate weights at levels 1-5 (on x0.3, past x0.15; `hold_fit_easy`) | `t2_hfit`, `runs/eval_hfit` |
+| 11-16 | The same with separate weights at levels 1-5 (`hold_fit_easy` [0.3, 0.15]: human easy charts leave air after a freeze) | 54 test songs, charts kept | Levels 1-5: a step within 0.15 s of the freeze's end 39% -> **18%** (human 4%; with `hold_temp` 0.5: 28%); typical air 0.41 -> 0.65 s (human 0.67); typical freeze 1.24 -> 1.02 s (human 0.83). Levels 6 up unchanged from the row above. Overlap 0.714; old judge 0.739 (0.743 before the freeze change); fingerprint critic 0.79 (0.85 before), critic trained on everything 0.64 (0.67), referee 0.57 (0.57) | **Adopted: `hold_fit` [2, 0.45], `hold_fit_easy` [0.3, 0.15]; `hold_temp` is gone from the settings** (previous settings: `runs/meta_r16.json`). This is `runs/endtoend_test.json` now. Left at levels 1-5: 18% against 4% - a Beginner freeze drawn too long is cut back to end exactly on the next step | `t2_hfit2`, `runs/eval_hfit2` |
+| 11-15 | Three literature reviews (chart generation incl. Guitar Hero; models and methods; what charters say) | web reading by helper agents; claims tagged read / recalled | See `research/lit_chart_generation.md`, `research/models_and_methods.md`, `research/craft_what_makes_a_good_chart.md` (principles across games, Harmonix's rules for deriving easier levels, twelve cheap checks) | Ideas folded into the Frontier below | `research/` |
+
+### Overnight 11-15 to 11-16: what was started, and what each result would mean
+
+Written before the results (they go into the table above as they land). Skye's brief: a new evaluator inspired by
+generative adversarial networks, charts that look human, more measures, better models, and speed.
+
+- **A critic network** (`src/critic.py`): reads the chart itself, 16 bars at a time, with the song's loudness rise and
+  sound starts per position; human against three kinds of fake (our models alone on the human bar lines; human charts
+  damaged on purpose; a human chart over another song's audio). *Checks:* (1) trained on damage only, does it rate our
+  charts as fake? (2) trained on our charts only, does it catch damage - or is it a fingerprint detector like the old
+  judge? (3) trained on everything, how recognisable are b5 + a4 alone?
+- **Using it** (rerank.py): the half-bar model writes 8 drafts of each validation chart; keep the critic's favourite.
+  *Counts as a gain only if* the kept drafts are harder to tell from human on yardsticks the critic never saw (the
+  hand-measure rhythm judge, agreement with the human rhythm, a second critic trained apart) and the critic's least
+  liked drafts come out worse. Then the same choice inside the generator's density dial, on the test songs.
+- **Speed** (`bars_dial` none / direct, `generate.bar_rhythms`): one draft per level instead of eight; "direct" shifts
+  the timing model's opinion until it expects the typical step count. *Adopt if* overlap and the judge hold within
+  their wobble and the step count stays within 3% of human. Note the conflict: keeping the critic's favourite needs
+  several drafts.
+- **A rhythm model that hears the instruments** (b6.py): per position, how sharply drums, bass, other and vocals each
+  start a sound. Only 1,689 of 13,738 training charts have separated audio (one song in eight was separated), so
+  the clean test is two models trained on those charts alone, with and without the features. *A gain of 2% or more
+  in "choices per half bar" on validation* says separate the rest (about 11 h) and build it in; no gain says the
+  timing model's opinion and the loudness curve already carry it.
+- **Shown its own easier chart in training** (b6.py own, model b7): the model is trained seeing the human's easier
+  chart and generates seeing its own. Half the time it is shown its own (3,000 training charts). *Judged* chained and
+  alone on validation songs against b5 (chain_eval.py): rhythm judge, agreement.
+- **Added after the fourth review:** every critic is trained with something held out (one kind of damage, the older
+  bar model's charts) to see whether it judges or recognises; a critic that never saw one of our charts (`c_dmg`,
+  `cr_dmg`) is the referee for everything the other critics steer; steering replaces ranking - the eight drafts are
+  compared every four bars on their last 16 bars and continue from the best (`critic.referee`,
+  `bars.rhythm_steps(resample=...)`; rerank.py smc / judge2); and chain_eval.py measures what being shown its own
+  easier chart costs b5 (`b5:human` against `b5`) and whether a variant still keeps the easier level's steps (human
+  sets: 91.3%).
+- **Sees further ahead** (b6.py ahead, model b8): b5 is shown the timing model's opinion and the loudness curve for
+  this half bar and the next; b8 also for the four after that. *A gain of 2% or more in choices per half bar* says
+  future context matters (then: an encoder that reads the whole song once, which is also the standard speed-up);
+  none closes it.
+- **Training hygiene** (b6.py tune, models b9a-c): b5 is best at round 3,000 and then memorises. Averaged weights;
+  plus dropout 0.2; plus a network half as wide again. Best validation score wins and is then compared chained
+  (chain_eval.py) and in the whole pipeline; if none beats 2.82 the model is limited by data, not by training.
+- **Where the time goes** (profile_song.py): seconds and network calls per stage for one full song, as adopted and
+  with one draft per level, with b3, and with the chooser.
+- **Seen in the test run, not yet acted on** (sep.py on r16): no single measure tells ours from human better than
+  0.69 any more. The largest: easy charts use the left foot 50.8% of the time against a human 53.0% (ours are
+  mirror-symmetric by construction); four different panels in four steps 18.3% against 13.4% at easy levels;
+  density follows intensity less at easy levels (+0.65 against +0.75); hard charts repeat an earlier bar's rhythm
+  less (24.4% against 29.2%) and cross legs more (6.4 against 5.0 per 100 steps). *To try:* dynamics 1.5 for the
+  easy levels.
+- **Critic's choice in the whole pipeline** (`bars_critic` in `generate.bar_rhythms`; queue18d): crit4 = of the four
+  drafts closest to the typical step count, the rhythm critic's favourite; crit8 = its favourite of all eight.
+  *Adopt crit4 if* overlap is not lower than 0.714 and at least one of overlap (+0.003) or the old judge (one
+  wobble) improves, steps per human step stay within 3%, the referee that never saw our charts (c_dmg, 0.57 now)
+  is not worse, and favourites, different rhythms and triplets are not further from human. crit8 is the dose check.
+- **Dynamics 1.5 and 2.0 on the test songs** (queue18c): *adopt the one* that brings "steps follow intensity"
+  nearest the human +0.77 (ours +0.70) with overlap within 0.005, judge within two wobbles and the spread of steps
+  per 10 s not more than 0.04 over the human 0.36.
+- **New measure, done** (spread.py): share of our charts inside the range of human charts, and share of the human
+  range we cover (see table).
+
+- **Critic, second round, done (3:48 am)** (queue23; `keyed.py c_gen2`): a fresh critic trained against charts with
+  the re-weighted freeze lengths ranks the human chart above ours 0.887 of the time (round 1: 0.871). The old critic
+  on the new charts: 0.84. Still nothing but freeze lengths: freezes turned into taps 0.520, lengths hidden 0.527,
+  jumps cut 0.880, audio silenced 0.893. So matching three coarse rates (before / on / past the next step) did not
+  remove what a network sees. What it sees (relen.py stats, 400 validation charts): a human chart with 6+ freezes
+  uses 4.0 different lengths and its commonest length covers 63% of its freezes; ours 6.3 and 45%. Ours fill a
+  two-beat gap to the next step 40% of the time (human 25%), a four-beat gap 18% (7%), a sixteenth gap 53% (75%);
+  90th percentile length 4 beats against 3. (The round-2 charts were written with one weight pair at all levels;
+  `critic.write_arrows` does not apply the easy-level pair.)
+- **Why the arrow model's own lengths are weak** (read in `src/arrows.py`): its length guess is trained from a
+  frozen copy of the model's state, under 30% dropout, with a tenth of the target spread evenly over all 40 lengths
+  (8 of which are 9-16 beats). Drawn plainly it ends a freeze exactly on the next step 25% of the time (human 51%).
+  `hold_temp` and `hold_fit` were patches on that.
+- **A freeze-length model of its own** (`src/holdlen.py`, model h1; 4:00 am): a two-layer network (0.13M weights,
+  trained in 40 s on the processor) on the 416,685 human freezes of the training charts. Sees the gaps to the next
+  four steps, place in beat and bar, tempo, difficulty, level, chart family, whether another panel is hit, and the
+  chart's two previous freeze lengths. No audio (silencing it changed nothing for the critic). Held-out surprise
+  per freeze 0.853 against 2.229 for "how common each length is". *Capacity check first:* human charts with only
+  the lengths redrawn by h1 against the same charts untouched (data/critic kind `len_h1`), a critic trained on
+  exactly that (`c_len`). *Reading:* 0.60 or less = the lengths pass in human surroundings; 0.60-0.75 = better,
+  something left; over 0.75 = still recognisable, find what. (The redraw may not run a freeze into the next note
+  on its own panel, which is itself a small mark.) *Then the whole pipeline on the 54 test songs* (`hold_model=h1`):
+  adopt if overlap is within 0.003 of 0.714, the old judge is not more than 0.01 worse than 0.739, at levels 1-5 a
+  step within 0.15 s of a freeze's end is nearer the human 4% than 18% is, and c_gen2 on the kept charts is lower
+  than on the charts with the weights. If adopted: `hold_fit`, `hold_fit_easy` and `hold_temp` go, the library is
+  rebuilt, and the critic gets a third round against the new charts.
+- **Seen in the rebuilt library, not acted on:** with intensity-following doubled, hard charts' longest fast run
+  grew (level 12 typical 19 steps, was 6; level 14 49, was 33; level 16 107, was 88) while staying under the cap
+  (the hardest 5% of human charts). Human typical at those levels is 4, 13, 35, but on faster songs: the library is
+  mostly 95-140 beats a minute, where a level-12 step rate needs sixteenth notes. On the test songs like for like
+  the mean went 38 to 43 (human 32) and the typical 17 to 16 (human 12). The dial between is `DYNAMICS` 1.5.
+
+- **What h1 leans on** (holdlen_parts.py; held-out surprise per freeze, lower is better): everything 0.862; without
+  the chart's previous freezes 1.245; without any distance to coming steps 1.178; only the next step's distance
+  0.907; without place in beat and bar 0.892; without tempo, difficulty, level, family 0.884. Every group earns its
+  place; the chart's own earlier lengths matter most, which a draw made one freeze at a time could never use.
+- **Arrow model alone with h1** (hold_fit.py, 200 validation charts, human step times): distance of the mix of
+  (length, before / on / past) from human 0.124, against 0.163 with the weights.
+- **Instrument features, done** (b6.py sub / subplain; the queue's printed line picked the wrong round): best
+  validation "choices per bar" 4.40 with them, 4.33 without, both at round 500 and both memorising after it. No
+  gain, so the rest of the songs are not separated. *Closes:* this way of feeding four instrument curves to the bar
+  model at 1,689 charts. *Does not close:* instruments at full data size, which was never run.
+- **Every chart is asked for the average share of jumps and freezes** (seen 4:10 am; shares.py, sty_follow.py):
+  across the 233 test charts human jump share is 0.076 +- 0.058 and ours 0.073 +- 0.032; freezes 0.052 +- 0.051
+  against 0.060 +- 0.028 - half the variety. `generate.timing_steps` passes the difficulty's average to the arrow
+  model for every chart. The arrow model obeys what it is asked: given each human chart's own shares it writes them
+  (link +0.84 jumps, +0.87 freezes; 0.95 and 0.89 written per unit asked), and given the average its charts spread
+  0.039 / 0.029 where human charts spread 0.062 / 0.056. In human songs two difficulties of one song share the
+  character in part (link +0.34 to +0.44 for jumps, +0.27 to +0.64 for freezes; 976 songs), and jumps and freezes
+  are unrelated within a chart (+0.02 to +0.10). *Change* (`arrow_style_q`, `generate.STYLE_SHARED`): each chart's
+  two shares are drawn from the human spread of its difficulty (5th to 95th percentile, rescaled to the human
+  average), with a per-song part (from the title) shared by its levels. *Test* (queue25, 54 test songs, on top of
+  h1): adopt if the spread of both shares reaches at least three quarters of human, both averages stay within 0.01
+  of human, the old judge is not more than 0.01 worse than with h1 alone, overlap stays within 0.003, and the share
+  of the human range our charts cover (spread.py) does not fall.
+
+- **Shown its own easier chart, done (4:07 am)** (b6.py own -> b7; chain_eval.py, 373 validation charts of 103
+  songs, each level written on top of the model's own easier level). Rhythm judge (0.5 = cannot tell) / agreement
+  with the human rhythm / favourites at hard levels (human 50.7%) / sixteenths at hard levels (17.6%) / triplets
+  (2.01%) / easier steps kept (91.3%) / referee critic cr_dmg:
+  b5 0.653 / 0.711 / 44.3% / 15.7% / 1.65% / 90.2% / 0.557;
+  b5 given the HUMAN easier chart 0.647 / 0.732 / 44.0% / 15.4% / 1.66% / 83.0% / 0.541;
+  b7 0.629 / 0.708 / 46.6% / 16.0% / 1.75% / 89.5% / 0.538.
+  Two readings. (1) What seeing its own easier chart costs b5 is small: 0.02 of agreement, nothing on the judge -
+  the literature's "large kind" of mismatch is not large here. (2) b7 is a little more human than b5 on five
+  measures and level on agreement; teacher-forced it scores 2.78 choices per half bar against 2.82. None of these
+  differences is over two wobbles. *Whole-pipeline test* (queue26, `bars=b7` with h1, against the h1 run): adopt if
+  overlap is not more than 0.002 lower, steps per human step stay within 3%, and either the old judge improves by
+  0.01 or at least two of favourites / sixteenths / triplets at hard levels move toward human with none moving
+  away.
+
+- **Capacity check of h1, done (4:12 am):** a critic trained only to tell human charts from the same charts with
+  h1's freeze lengths (`c_len`, 5,000 rounds, 2,729 training charts, 788 validation charts) ranks the untouched
+  chart higher 0.553 of the time (0.508, 0.524, 0.556, 0.557, 0.553 at each thousand rounds). Under the 0.60 bar:
+  in human surroundings the lengths pass. Not the same test as the 0.89 (that critic saw whole charts of ours), but
+  that 0.89 fell to 0.52 with the freezes removed, so lengths were all of it.
+
+- **h1 in the whole pipeline, done (4:22 am)** (queue24, 54 test songs, 233 charts; `runs/eval_h1`,
+  `runs/endtoend_test_t2_h1.json`): overlap 0.714 (same). The round-2 fingerprint critic on the kept charts 0.866 ->
+  0.637 (it was trained against the old lengths, so this flatters); referee c_dmg 0.568 -> 0.542. Levels 1-5, a step
+  within 0.15 s of a freeze's end: 17% (18% with the easy-level weights; human 4% on these songs, 10% over all 1,489
+  arcade training charts at those levels) - no real change, the weights had already patched that one number. **The
+  old judge got worse: 0.739 -> 0.756** (wobble 0.011; arrow measures alone 0.697 -> 0.741), which fails the rule as
+  written. Cause found, not a fault of the lengths: "fast same-panel repeats" fell from 3.49 to 1.88 per 100 steps
+  at Hard-Challenge (human 3.03) and 1.02 to 0.62 below (human 0.85). The dial that suppresses them (`jack_bias`
+  0.3) had been set with the arrow model's plain length guess, when 42% of freezes ran past the next step: one foot
+  holds, the other repeats a panel. With freezes of human length there is nothing left to suppress. Bar-start
+  jumps at Hard rose 15.05 -> 16.83% of bars (human 15.04): with fewer feet tied up, the `down_jump` 0.4 push
+  overshoots. Arrow model alone with h1 on 160 validation charts (jack_cal.py), same-panel repeats at Hard, human
+  2.9: dial 0.3 -> 2.4, 0.1 -> 3.6, 0 -> 3.8 (the pipeline writes about 0.78 of what the model alone does); bars
+  opening with a jump, human 15.0: push 0.4 -> 20.6-22.0, 0.25 -> 18.7.
+- **Per-song character, done (4:34 am)** (queue25; `runs/eval_h1s`, `t2_h1s`), against h1 alone: old judge 0.756 ->
+  **0.707** (arrow measures alone 0.741 -> 0.643; the lowest either has been); jump share across charts 0.075 +-
+  0.050 (human 0.076 +- 0.058; was +- 0.032); freeze share 0.059 +- 0.043 (human 0.052 +- 0.051; was +- 0.027);
+  overlap 0.714; inside the human range 0.97 -> 0.96, human range covered 0.92 -> 0.92. Every pre-stated condition
+  holds. **One yardstick disagrees:** the referee c_dmg went 0.542 -> 0.605 (Medium 0.586 -> 0.665). ref_why.py: it
+  scores human charts lower too when they are jumpy (few / middle / many jumps: +0.81 / +1.09 / +0.72) and higher
+  with more freezes (link +0.35), so part is the mix; but at the same jump share ours score lower than human
+  (+0.79 / +0.58 / +0.44). jump_where.py finds our jumps where human ones are in every third (on a beat 85-91% vs
+  83-88%, on a bar start 31-51% vs 34-49%, two in a row, same panels as the last jump, left+right, louder than
+  other steps); two differences: a jump that also starts a freeze 7% of jumps (human 14-16%) in the middle and
+  jumpy thirds, and a jump a 16th from a neighbouring step 1-2% (human arcade charts 0.1% below Hard, 1.8% at Hard
+  and up over 4,839 training charts). Not chased further tonight; the third critic round judges the adopted setup.
+- **Combined check before the rebuild** (queue27, `t2_h1sj`): h1 + per-song character + `jack_bias` 0 +
+  `down_jump` 0.3, against `t2_h1s`. *Adopt the two dial changes if* same-panel repeats move toward human in both
+  groups, bars opening with a jump at Hard are nearer 15.0% than 16.8% is, the old judge is not over 0.718, and
+  overlap holds. If only one dial helps, that one.
+
+- **Combined check, done (4:47 am); adopted** (queue27; `runs/eval_h1sj`, `t2_h1sj` = `runs/endtoend_test.json`):
+  old judge 0.697 (wobble 0.015; 0.707 before the dials), arrow measures alone 0.644, overlap 0.714; same-panel
+  repeats 3.49 / 0.92 (human 3.03 / 0.85; 2.36 / 0.74 before); bars opening with a jump at Hard 16.1% (15.2% before
+  the dials, human 15.0% - the `down_jump` change shows nothing of its own and ships only because this is the
+  combination that was tested); last step a jump or freeze at Hard 68% (human 78%; 64% before the dials, 76%
+  before the per-song character); round-2 fingerprint critic 0.652, referee 0.604. `runs/meta.json` regenerated by
+  `calibrate.py` (differences from the tested settings: none but rounding of the spread table, at most 0.0002);
+  previous settings in `runs/meta_r17.json`. Library rebuild and critic round 3 started 4:50 (queue28).
+- **Easy levels and "ends on the next step", closed as a style difference (5:05 am)** (easy_air.py,
+  holdlen_pack.py). On human arcade charts at levels 1-5 in human surroundings h1 ends a freeze on the next step
+  18-21% of the time (human validation 8%, test 6%). Human training charts: 10% overall; when the next step is two
+  beats away 31% (1,759 cases), and by release 5% to 62% (test songs 16%, validation 27%, default release 9604:
+  40%). A length model that is also told the release (scratch model `runs/h2.npz`; surprise 0.827 against 0.853)
+  writes 11% given each chart's own release and 21-26% given the default release for all. So the remaining gap on
+  that row is the default release's habit. Tempo was ruled out first (50 of 54 test songs at the human tempo).
+  *Not done:* h1 is not told the release in the generator; adding it (inputs after the first 229, so h1 files keep
+  working) would put the habit under the `pack` setting.
+
+- **Lead, not acted on: jumps that also start a freeze** (jump_freeze.py, 200 validation arcade charts, arrow model
+  alone on human step times). Share of jumps that start a freeze, Beginner-Medium / Hard-Challenge: human 8.9% /
+  7.9%; model alone 9.7% / 6.3% with the jump nudge, 12.0% / 7.7% without. So the arrow model is at the human rate
+  and the pipeline's halving (7% against 14-16%, per-chart averages on the test songs) comes from the wiring. The
+  candidate is `inst_bias`: on a drum hit it adds +0.25 to plain jumps and -0.25 to every choice that starts a
+  freeze, jump or not. *Would test:* the freeze terms applied to one-panel freezes only. Waiting for the critic's
+  third round to say whether a network sees this at all.
+- **Website session:** a message describing the shared-code changes was sent at 4:55 am and was HELD by that
+  session (not delivered). The same notes are at the end of `WEBSITE.md`.
+
+- **h1 in the pipeline: reuse of a length is better, not yet human** (len_pipeline.py, 179 test charts on our
+  grid). Share of a chart's freezes with its commonest length / different lengths per chart with 6+ freezes: human
+  57% / 4.2; `hold_temp` 0.5 (r16) 51% / 5.4; weights 42% / 7.3; h1 as adopted 48% / 5.5. By difficulty, h1 against
+  human: 54 / 64%, 49 / 58%, 43 / 50%. In human surroundings h1 was at 60% against 63%, so the rest comes with our
+  own charts: freezes start in more varied surroundings than a human author's do, and the length follows the
+  surroundings. Also seen: 22 of 4,084 freezes (in 16 of 231 charts) have a length off the sixteenth grid (human:
+  none), each 1-2 twelfths of a beat from a grid length and at the same place in every level of its song - where
+  the tempo grid is re-anchored mid-song. Left alone.
+- **Critic, third round, done (6:19 am): 0.573** (queue28; `runs/c_gen3`, `runs/c_gen3_train.log`, `keyed.py c_gen3`;
+  fakes of round 2 kept as `data/critic/*_fake_r2.pkl`). Same recipe as rounds 1 and 2 (our rhythm and arrow models
+  alone on the human charts' own bar lines, now with h1, a character per chart and the same-panel penalty off; 2,729
+  training charts, 788 validation, 5,000 steps, 2 million weights). It ranks the human chart above ours **0.573** of
+  the time (round 1: 0.871, round 2: 0.887; 0.5 = cannot tell); it was at 0.546 after 1,000 steps and 0.575 after
+  4,000, so more training was not adding. The round-2 critic on the same new charts: 0.653. With one thing removed
+  from both sides (400 validation charts, 0.567 untouched): freezes into taps 0.522, lengths hidden 0.524, every
+  freeze half a beat 0.540, jumps cut 0.559, arrows scrambled 0.516, audio silenced 0.575. So what little is left
+  is still mostly freeze length, and it is about the size of h1's own shortfall in human surroundings (0.553).
+  Rates now: ends exactly on the next step 46.6% (human 49.3%), ends before 40.0% (35.6%), runs past 13.3% (15.1%);
+  exactly one beat 33.3% (37.6%), two beats 15.1% (10.4%), half a beat 11.3% (13.5%), a sixteenth 3.3% (5.5%).
+  The critic's score no longer goes with how unusual a chart's jump and freeze shares are (-0.02 on ours; round 1
+  keyed on nothing else once freezes were hidden).
+  *How far this closes it:* for this critic design, this amount of training charts and this setting. It does NOT
+  cover the whole pipeline (our tempo grid, timing model, density dial, stamina budget, echo rules): there are only
+  233 whole-pipeline test charts, too few to train a critic on, and the two yardsticks that do look at those still
+  tell us apart (old judge 0.697, referee critic 0.60).
+  *Oddity, a lead only:* on damage it was never trained on, c_gen3 ranks a human chart moved a sixteenth late ABOVE
+  the untouched one 92% of the time (round-1 and round-2 critics: check before quoting). It does not use the audio
+  (silenced: no change), so it has learned "steps off the beat look human" - i.e. ours sit on the beat slightly
+  more than human charts do. That is the rhythm model's known small shortfall in sixteenths (15.7% against 17.6% at
+  the hard levels, validation), and the response to a whole chart moved is far outside anything it trained on.
+- **Library rebuilt with the adopted settings (5:55 am)**: rhythm-side statistics unchanged from the 2:30 am
+  library, as they should be (the changes were all on the arrow side): density follows intensity +0.81 top / +0.78
+  middle, hardest level 13 / 16 / 19, 13.1 charts per song, long stretches of sound without steps on 16% of songs,
+  longest fast run by level identical to within one step (`lib_after18_*` against `lib_after17_*`).
+- **What still separates whole charts from human ones is rhythm, at the bar level (6:35 am)** (read off the kept
+  runs, no new run; 54 test songs, 233 charts, `t2_h1sj` and earlier `t2_*`). For each hand measure: how often ours
+  is higher than a human chart of the same difficulty group (0.50 = no difference). The largest, Hard-Challenge
+  unless said:
+
+  | measure | human | ours now | ours higher |
+  |---|---|---|---|
+  | bars that repeat an earlier bar's rhythm | 29.2 | 23.6 | 0.35 |
+  | bars with exactly as many steps as the bar before | 32.8% | 27.7% | 0.38 |
+  | different bar rhythms per 100 bars | 40.3 | 47.4 | 0.61 |
+  | steps per bar, how alike a bar is to the next (-1..1) | 0.33 | 0.43 | 0.61 |
+  | ... Beginner-Medium | 0.21 | 0.31 | 0.60 |
+  | left foot's share of steps, Beginner-Medium | 52.3% | 50.9% | 0.37 |
+  | repeated-rhythm bars with identical arrows, Beginner-Medium | 3.8% | 7.0% | 0.62 |
+
+  Which change moved them (like for like, whole pipeline): *the half-bar model* - b3 to b5 with everything else
+  equal (`t2_fin3`, `t2_b5`): same step count as the bar before 31.1% to 27.3%, bars that repeat 24.7 to 22.8,
+  different rhythms 46.8 to 48.8 (and "favourite rhythms" 52.4% to 46.9%, human 46.5%: that one it fixed). Two
+  choices per bar means a whole bar repeats only if both halves do. *Intensity-following* - 1.0 to 2.0 (`t2_r16`,
+  `t2_dyn20`): how alike a bar is to the next 0.37 to 0.43 at the hard levels, 0.26 to 0.32 below; the other rows
+  flat. *The density dial* - off (`t2_dnone`) the same-count row is 29.4% against 28.5%. With intensity-following
+  off and the whole-bar model (`t2_dyn0`, 11-15 afternoon) the hard-level rows sat on the human values (same count
+  32.9%, alike to next 0.31, alike four bars on 0.12 against 0.13) while steps followed the song's intensity at
+  +0.75 (human +0.78) at the hard levels and +0.66 (human +0.76) below.
+  *Reading (inferred, not tested):* human hard charts already follow the song about as well as ours did with no
+  push; the push buys the easier levels something (+0.66 to +0.70) and costs the hard levels bar-to-bar texture and
+  longer fast runs. A push by difficulty (2.0 up to Medium, 1.0 from Hard) is the obvious setting to try - but the
+  one play comment so far asked for *more* contrast, on a hip-hop song, and these test songs are dance music, so
+  this waits for a play test rather than being changed on a fingerprint. b7's pipeline test spoke to the repeat
+  rows and did not move them (23.7 against 23.6).
+  *Where the repeats are missing* (same run, `t2_fast`): bars that both sound like an earlier bar and carry its
+  rhythm - human 10.3 per chart up to Medium and 12.4 above, ours 6.9 and 7.6. When such a bar comes, the arrows are
+  identical to the earlier bar's 12.7% / 6.6% of the time in human charts and 10.1% / 3.5% in ours. Jumps and
+  freezes back on the same steps (`echo_shape`'s job): 53% / 71% human, 55% / 68% ours - that dial is where it
+  should be. (An earlier line here blamed `echo_shape` for the identical-arrows row; wrong - it does not copy
+  arrows, and the row, 6.9% against 4.9% up to Medium, is the arrow model's own.) No configuration tried so far
+  reaches the human count of repeating bars at the hard levels (human 29.2; b3 without intensity-following 26.1,
+  b3 with 24.7, b5 22.8-24.4), so this is the rhythm models' own shortfall, made a little worse by half bars and by
+  the intensity push: "repeated sounds get repeated movements" is the largest thing left that a count can see.
+- **Where a song's time goes (6:24 am)** (profile_song.py, King Kunta, 3:54, idle machine, instruments already
+  separated - that is 8.6 s once per song). Seconds, and network calls:
+
+  | setting | total | bar model | arrows | timing model | beats | everything else |
+  |---|---|---|---|---|---|---|
+  | as adopted at 5 am (half bars, 8 drafts a level) | 61.8 | 45.3 (7,676 calls) | 7.4 (1,124) | 2.7 (38) | 0.9 | 5.5 |
+  | 4 drafts | 51.2 | 35.9 (7,676) | 7.8 | 2.7 | 0.8 | 4.0 |
+  | 2 drafts | 51.6 | 31.6 (7,676) | 13.0 (2,430) | 2.7 | 0.8 | 3.6 |
+  | 1 draft, no density dial | 42.3 | 28.4 (7,676) | 7.2 | 2.7 | 0.8 | 3.1 |
+  | whole-bar model b3, 8 drafts | 38.7 | 18.5 (3,838) | 11.9 | 2.7 | 0.8 | 4.9 |
+  | step-by-step chooser | 21.7 | - | 8.1 | 2.7 | 0.8 | 10.2 |
+
+  The number of calls does not depend on the number of drafts (drafts ride in one call), and a call costs 3.7 ms
+  with one draft and 5.9 ms with eight: the time is the calls, not the drafts. Two causes, both in `bars.py`: every
+  half-bar was asked for twice (with the style code and without, to turn the code up by `bars_guide`), and every
+  call re-read the whole window of up to 128 half-bars to score one new one.
+- **Four drafts a level instead of eight: passes its rule, not adopted (6:43 am)** (`t2_d4`, 512 s). Overlap 0.715
+  (0.714), steps written per human step 0.996 / 1.006 / 1.011 (0.996 / 1.016 / 1.009), old judge 0.712 with wobble
+  0.020 (0.697, wobble 0.015: one wobble worse, the edge of the rule). It saves 9 s of 62; the change below saves 37
+  and makes drafts nearly free, so the dial keeps its eight.
+- **Rhythm model shown its own easier chart (b7) in the whole pipeline: misses the rule narrowly, not adopted
+  (6:43 am)** (`t2_b7` against `t2_h1sj`, 569 s). Overlap 0.714 (0.714); steps per human step 1.017 / 1.026 / 1.018
+  (0.996 / 1.016 / 1.009; within 3%); old judge 0.688 (0.697): better by 0.009, the rule asked 0.010, and both are
+  inside the wobble (0.016). The fallback clause fails: at the hard levels favourites 49.0% (47.8%; human 46.5%)
+  and triplets 2.10% (2.43%; 2.72%) moved away, sixteenths 14.1% (15.3%; 13.1%) toward. In its favour, outside the
+  rule: rhythm measures alone 0.616 (0.638), arrow measures alone 0.606 (0.644), steps follow intensity 0.74 / 0.80
+  (0.70 / 0.77; human 0.76 / 0.78), Beginner-Medium sixteenths 1.34% (1.74%; 1.46%). Verdict: no worse, not shown
+  better; same size, so nothing gained by swapping, and a swap costs a library rebuild. `runs/b7` kept. Closes
+  "train on its own easier chart" at this strength (half the time, 3,000 charts) only.
+- **The bar model keeps its earlier work: 62 s to 24 s a song (6:55 am)** (`bars.cached`, `generate.fast_runner`;
+  scratch fastbars.py). (1) The two calls per half-bar are one call with twice the rows (no change to the scores).
+  (2) Only the newest half-bar goes through the network; each layer's keys and values for the earlier ones are kept
+  from the call before, and it runs on the CPU (2.2 ms a call; the calls are too small for the GPU to pay: a full
+  pass costs 5.9 ms there and 21 ms on the CPU). *Same scores?* While the window is still growing (the first 128
+  half-bars), yes: largest difference in any score 5e-6 with b5 (`bars.py check` holds a small version of this).
+  After that the full pass slides the window one half-bar at a time; the kept version starts again from the
+  window's newer half every 64 half-bars, so a bar looks back 64-128 half-bars instead of always 128. On random
+  inputs the two sets of chances then differ by 0.05 on average (0 = identical, 1 = nothing in common) - a real
+  difference, so it gets a pipeline test. *Time, King Kunta, idle machine:* 24.4 s (61.8): bar model 8.4 s in 3,838
+  calls (45.3), arrows 7.2, timing model 2.7, beats 0.8, the rest 5.3. Whole-bar b3: 22.7 s (38.7).
+  *Rule set before the pipeline run* (`t2_fast` against `t2_h1sj`): keep if overlap is within 0.003 of 0.714, steps
+  per human step within 2% in each difficulty group, and the old judge within one wobble (0.015) of 0.697. If it
+  fails, keep only the merged call (about a fifth faster, scores untouched).
+  **Result (6:51 am): passes, kept.** `t2_fast`, 298 s for the 62 songs (512-569 s before): overlap 0.713 (0.714),
+  old judge 0.697 with wobble 0.020 (0.697), rhythm measures alone 0.643 (0.638), arrow measures alone 0.617
+  (0.644), steps per human step 0.983 / 1.016 / 1.009 (0.996 / 1.016 / 1.009), and every rhythm measure within
+  0.9 of its value before (favourites 47.6%, different rhythms 47.7, sixteenths 15.3%, bars that repeat 23.5, same
+  count as the bar before 27.6%, follows intensity 0.70 / 0.77). Charts are not identical to before: a draw can
+  fall the other way after the first 64 bars, so King Kunta's top level came out 16 where it was 17.
+  *Not done, measured where they stand:* the arrow model has the same habit (7.2 s in 1,112 calls, 6.5 ms each) and
+  is the next 5 s; each call still copies the kept keys and values (about a third of its 2.2 ms).
+- **A labelling difference found while preparing the whole-chart critic (7:00 am)** (pipe_critic.py on
+  `runs/eval_h1sj`). When a kept test chart of ours is shown to a critic it carries the difficulty name of its
+  level's usual difficulty; the human chart carries its own, and they differ on 40% of the 179 pairs. The referee
+  critic, never trained on ours, barely cares (0.604 as recorded, 0.597 with the same name on both sides); a critic
+  trained on whole charts would have read it straight off, so pipe_critic.py gives both sides the human chart's
+  level and name and counts bars from each chart's own first bar (our grid's bar numbers agree with the human's,
+  modulo 4, in 26% of pairs - chance). Also: the round-3 fingerprint critic, shown whole test charts, ranks the
+  human one higher 0.47-0.48 of the time: what it learned on the two models alone says nothing about whole charts.
+- **Started 6:53 am: a critic for whole charts** (queue31; pipe_critic.py; kept runs `runs/eval_pipe_test` 54
+  songs, `eval_pipe_val` 53, `eval_pipe_train` 300 asked for). *What:* the pipeline writes charts from audio alone
+  for 300 training songs; a fresh 2-million-weight critic learns to tell them from the human charts of the same
+  songs and levels (each on its own tempo grid, same level and difficulty name on both sides, bars counted from the
+  chart's own first bar); the round is chosen on validation songs and the figure quoted on the 54 test songs.
+  *Why:* every critic so far saw our two models writing on human bar lines; that is at 0.573 and says nothing
+  about whole charts (0.47 on them). *Reading, set before:* 0.50-0.65 on test songs - little left for a network to
+  find, play-testing is the next yardstick. Higher - first the control (the human chart moved onto OUR tempo grid
+  against the same chart on its own: at 0.5 the critic is not reading the grid), then the table with one thing
+  removed from both sides says which part. *Caveat known beforehand:* our models were trained on the training
+  songs' human charts, so the charts the critic learns from may be closer to human than those it is tested on.
+  *Cost:* about 45 minutes.
+- **Our grid against the human chart's, on the kept whole-pipeline runs (7:10 am)** (barlines.py; one Medium-or-
+  harder chart a song). Tempo the same as the human chart's: 44 of 47 test songs, 39 of 47 validation songs; the
+  rest we read at half the human tempo (human 185, 212, 280 on test; 170-276 on validation - fast dance music, the
+  open `double_below` question) and one at twice. On the 83 same-tempo songs: the human chart's on-beat steps sit a
+  typical -1 ms from our beat lines (middle half -3 to +1, none beyond 10 ms), and our bar line is the human's bar
+  line in all 83. So where the tempo is right the grid is not a difference a critic or a player could find; the
+  bars are numbered from different starting points (same number modulo 4 in 26% of pairs), which is why the
+  whole-chart critic counts bars from each chart's own first bar.
+- **Queued behind it, 7:05 am: "sounds like an earlier bar", judged before the intensity push** (queue32;
+  `twins_calm`, a trial switch in `generate.bar_rhythms`). The rhythm model is told, for every bar, which earlier
+  bar it sounds most like (`bars.twin_bars`: cosine between the bars' features, a twin only above 0.5). Those
+  features include the timing model's opinion AFTER the intensity push, so two bars of the same riff in a louder
+  and a quieter section look less alike than they sound. Trial: find the twins on the curve before the push.
+  *Rule:* keep if bars that repeat an earlier bar's rhythm rise by 1 or more at the hard levels (23.5; human
+  29.2) or bars that sound like an earlier bar and carry its rhythm rise by 0.5 or more in both groups (6.9 / 7.6;
+  human 10.3 / 12.4), with overlap within 0.003, steps following intensity not more than 0.01 lower and the old
+  judge not worse by more than its wobble. A flat result means the push was not what breaks the twins, and the
+  shortfall is the model's own.
+  **Result (7:49 am): flat, rejected, switch removed.** `t2_twins` against `t2_fast`: bars that repeat at the hard
+  levels 23.1 (23.5); bars that sound like an earlier bar and carry its rhythm 7.3 / 7.6 (6.9 / 7.6); same step
+  count as the bar before 40.4% / 28.7% (39.8% / 27.6%); overlap 0.713 (0.713); steps follow intensity 0.72 / 0.78
+  (0.70 / 0.77). The push is not what breaks the twins.
+  *A warning about the old judge, from this pair of runs:* 0.720 against 0.697, "arrow measures only" 0.681 against
+  0.617 - between two runs whose arrows come from the same model and settings and whose rhythm measures barely
+  moved. The wobble quoted next to the judge (0.013-0.020) is what re-fitting the judge on the same charts gives;
+  two generations of the same settings differ by more. From here on a judge difference under about 0.03 between
+  two runs is not evidence; several pre-stated rules above used "one wobble" and were stricter than the tool allows
+  (the b7 verdict - 0.688 against 0.697 - is "no difference shown" either way).
+- **The repeat shortfall is the rhythm models' own, and worse in half bars (7:20 am)** (read off the round-3
+  fakes, `data/critic/val_fake.pkl`: b5 and b3 alone on human bar lines, 788 validation charts, no pipeline). Of a
+  chart's bars with 3+ steps, the share whose rhythm is that of the bar 1, 2, 4 or 8 back, Beginner-Medium / Hard-
+  Challenge: human 0.64 / **0.50**, b3 0.60 / 0.44, b5 0.58 / **0.38**. The bar just before: human 0.30 / 0.22, b3
+  0.28 / 0.23, b5 0.26 / 0.17. Different rhythms per 100 such bars: human 18.8 / 37.8, b3 23.2 / 45.7, b5 23.2 /
+  50.7. Same step count as the bar before: human 0.46 / 0.33, b3 0.45 / 0.34, b5 0.44 / 0.28. The first HALF of a
+  bar repeats: human 0.80 / 0.68, b5 0.79 / 0.62, b3 0.76 / 0.61 - b5 is the better of the two at its own unit and
+  loses the whole bar. *The round-3 critic did not see any of this* (0.573; "bars in a random order" it ranks 0.556):
+  the network critics here are weak at what happens across bars, and "a critic near 50%" must not be read as "no
+  difference left" - the counts and the critic see different things.
+  *Why b5 loses the whole bar (measured, 373 validation charts):* each half-bar is told which earlier half-bar it
+  sounds most like and what was written there (`bars.twin_bars`). 52% of half-bars have such a twin; in 35% of bars
+  both halves have one - and in only 24% of those do the two point into the same earlier bar, in order. So the
+  model is handed two halves of two different bars to copy. (Human charts: a bar with a whole-bar twin carries that
+  bar's rhythm 0.61 / 0.50 of the time.)
+  *Queued (queue33, chain_twins.py; model alone, same 373 validation charts, no retraining):* three ways of
+  pointing the halves - the second half follows the first half's twin when that half-bar is alike enough (0.5, the
+  twin threshold); the whole-bar twin where a bar has one (22% of bars), else each half's own; whole-bar twins only.
+  *Rule:* a variant earns a pipeline test if "repeats the bar 1, 2, 4 or 8 back" at the hard levels rises by 0.03
+  or more, agreement with the human rhythm is not more than 0.003 lower, and favourites at the hard levels do not
+  pass the human 50.7% by more than 3 points. Flat: the pointing is not the cause, and the model needs retraining
+  with the whole bar in view.
+  **Result (7:51 am): flat, all three.** Bars whose two halves point into one earlier bar: 9% as now, 15% / 24% /
+  22% with the three pointings. Repeats the bar 1, 2, 4 or 8 back, Beginner-Medium / Hard-Challenge: as now 0.598
+  / 0.370; second half follows 0.591 / 0.363; whole-bar twin else own 0.593 / 0.376; whole-bar twins only 0.590 /
+  0.362 (human 0.644 / 0.497). Agreement with the human rhythm 0.709-0.713 throughout. Pointing is not it.
+- **Capacity check for repeating: the model knows when to repeat; it loses it writing from its own output
+  (8:00 am)** (copy_rate.py; b5 shown the HUMAN chart so far, as in training; 373 validation charts, 21,475
+  half-bars that have a twin). How often human charts write the twin's rhythm, against the chance the model gives
+  that rhythm: Beginner-Medium 0.639 / 0.631; Hard-Challenge 0.490 / 0.471. By how alike the twin is, hard levels:
+  0.50-0.60: 0.385 / 0.407; 0.60-0.75: 0.490 / 0.468; 0.75 and up: 0.703 / 0.608. Second half of a bar when the
+  first half repeated its twin: 0.670 / 0.599 (up to Medium 0.704 / 0.685). So on human history the model is
+  within 2 points overall, and 7-10 short only where the case for repeating is strongest. Writing alone from its
+  own output it repeats a whole bar 0.37 of the time against the human 0.50.
+  *Does it thin out as a chart goes on? No (8:05 am, round-3 fakes, by quarter of the chart, hard levels):* human
+  0.466, 0.494, 0.474, 0.540; b5 0.347, 0.382, 0.391, 0.385; b3 0.399, 0.451, 0.433, 0.451. The gap is all there in
+  the first quarter. So "it loses the thread writing from its own output" is not the picture, and my first reading
+  of the capacity check was too kind: the two places where the model IS short on human history - the strongest
+  twins (0.61 against 0.70) and the second half of a bar whose first half repeated (0.60 against 0.67) - are
+  exactly the two draws that have to succeed together for a whole bar to repeat.
+  *This closes* rewiring (pointing, the intensity push). *Open, in order of cost:* (a) tell the model the two
+  facts it now has to work out by comparing rhythms across positions - "the half-bar before me repeated its twin"
+  and "my twin is the half-bar right after that one" - as two more inputs, and retrain (13 minutes); (b) a
+  "repeat bar N" entry in the stock, so a repeat is one decision instead of two matching draws; (c) train with its
+  own draws as history part of the time (b7 did this for the easier chart only).
+- **Whole-chart critic, first round: 0.764 on test songs (7:43 am)** (queue31; `runs/c_pipe`,
+  `runs/c_pipe_train.log`; kept charts `runs/eval_pipe_{train,val,test}`: 278 / 53 / 54 songs, made in 2,154 / 272 /
+  298 s). Learned from 916 pairs of training songs; on the 190 validation pairs it climbed 0.733 (500 steps) to
+  0.798 (3,000, the round kept). **Test songs, 179 pairs: it ranks the human chart above ours 0.764** (Beginner-
+  Easy 0.697, Medium 0.838, Hard-Challenge 0.782). Same charts, other yardsticks: old judge 0.697, referee critic
+  0.619, round-3 fingerprint critic 0.471.
+  *Is it reading our tempo grid?* No: the human chart against the SAME human chart moved onto our grid, 0.512
+  (validation 0.566); the human chart on our grid against ours, 0.745.
+  *With one thing removed from both sides (test / validation):* freezes into taps 0.736 / 0.772; freeze lengths
+  hidden 0.728 / 0.765; jumps cut 0.757 / 0.763; both 0.728 / 0.738; **arrows scrambled, rhythm kept 0.556 /
+  0.596**; **audio silenced 0.615 / 0.654**; bars in a random order 0.748 / 0.748; rhythm only and no audio 0.553 /
+  0.552. So: not freezes, not jumps, not the order of bars; it needs the arrows, and it uses the audio (the three
+  critics before it ignored the audio). Caveat: "scrambled" and "silenced" show it something it never trained on;
+  critics trained without arrows / without audio would be the clean split (not run).
+  *Four more probes on the same critic and test charts (8:27 am):* which panel is which shuffled per chart, the
+  pattern kept: 0.573 (so it read WHICH panels, not only the shapes of movement - what the shared sequence gives
+  away); the song's intensity hidden: 0.760 (not that); where sounds start hidden: 0.621 (that); the audio moved
+  one bar late: 0.763 (no change - dance music repeats bar to bar, so this probe cannot separate "steps sit on
+  sounds" from "how busy the sound is"). What it does with where sounds start is open; ask the second critic.
+- **What it found in the arrows: every chart drew from the same random sequence (7:50 am) - a bug, fixed.**
+  `generate.timing_steps` gave every chart `seed=seed`, the song's seed, which is 0 unless asked: so
+  `arrows.arrow_steps` drew every chart of every song from `default_rng(0)`. Kept whole-pipeline charts, 369 of 107
+  test and validation songs: the first step is on Right in 85-90% (human: Left 44%, Right 33%, Up 16%, Down 8%; the
+  default release's human charts: Right 48-53%); the first three steps are "Right Down Left" in 35% of our charts
+  and the top three openings cover 72% (human: 105 different openings, the commonest on 6%); the first five are
+  "R D L D R" in 22% (human commonest: 2%). A frozen sequence also freezes its accidents: Left-Right back-and-forth
+  is 0.219 of step pairs up to Medium and 0.191 above (human 0.170 / 0.155 on these songs; our two models alone,
+  each chart with its own seed: 0.195 / 0.177 against 0.180 / 0.170), Down is 21.9% of single steps up to Medium
+  (human 25.1%; models alone 24.4%). Not the default release's habit (its human charts: Left-Right 0.175 / 0.170).
+  The rhythm had the same flaw one step removed: seed `[seed, level]`, so level 9 of every song drew its bars from
+  one sequence. The critics of rounds 1-3 could not have found this: `critic.py` seeds each chart separately.
+  *Fix:* both seeds are now `[seed, crc32(title), level]` (re-draws add the attempt number; `arrows.echo_plan`'s
+  seed takes a list). *To check in the pipeline before calling it adopted* (queue34): first step on Right at or
+  under 55%; Left-Right pairs within 0.01 of the models-alone 0.195 / 0.177; overlap and old judge within their
+  wobble; then a second whole-chart critic trained against the new charts, since the first one's fall will
+  flatter the fix.
+  **Result on the 54 test songs (7:58 am): as predicted; adopted.** (`t2_seed`, kept charts `runs/eval_seed_test`,
+  292 s; openings.py.)
+
+  | 179 test charts | human | ours, one shared sequence | ours, own sequence per chart |
+  |---|---|---|---|
+  | different three-step openings; share of charts with the commonest | 79; 7% | 24; 37% | 67; 7% |
+  | different five-step openings; commonest | 148; 3% | 52; 24% | 141; 2% |
+  | first step on Right, up to Medium / Hard up | 35% / 36% | 91% / 80% | 53% / 40% |
+  | Left-Right pairs among step pairs | 0.172 / 0.164 | 0.216 / 0.193 | 0.194 / 0.177 |
+  | single steps on Down | 24.6% / 26.1% | 22.2% / 24.0% | 24.0% / 25.7% |
+  | first whole-chart critic (trained against the middle column) | | 0.764 | 0.665 |
+  | old judge (run-to-run noise about 0.03) | | 0.697 | 0.663 |
+  | overlap with the human chart | | 0.713 | 0.706 |
+
+  First step on Right 53% is the default release's own habit (its human charts: 53% / 48%); Left-Right pairs
+  landed on the models-alone values (0.195 / 0.177). Overlap 0.706 against 0.713: the rhythm now draws from a
+  different sequence for every song, same model and settings, so this is one sample against another - every
+  earlier run shared one sequence, which is why they agreed to 0.001-0.002 and why the spread between samples was
+  never seen. The critic's 0.665 flatters the fix (it was trained against the shared sequence); the second critic
+  (queue35) gives the fair figure. Library and blind pairs rebuilt first, 8:01 am on.
+- **Library and blind pairs rebuilt with every chart on its own draws (8:00-8:33 am)** (queue35; `rebuild12.sh`
+  took 2,019 s, 3,900 s the time before; statistics in `lib_after19_*`). Blind 01-06 remade at 8:00 (none had been
+  rated). 444 bar-model charts in the library: 106 different three-step openings, the commonest on 7%; first step
+  Right 40%, Left 36%, Down 9%, Up 7%, a jump 7%. Rhythm-side statistics as before: hardest level 12 / 16 / 19,
+  13.1 charts a song, density follows intensity +0.82 at the top chart and +0.78 in the middle, longest fast run by
+  level within a step or two of the 5:55 am library. King Kunta: 13 charts up to level 16 (12 up to 14 before - a
+  different draw); 2:10-2:25 is the busiest stretch of the middle of the song at levels 5 to 11 (level 9: 24, 25,
+  24 steps per 5 s against about 16 around it) and one of several peaks from level 12 up. The local app was
+  restarted at 8:35 and serves the rebuilt songs.
+- **Whole-chart critic, second round, against charts on their own draws: 0.714 on test songs (9:06 am)**
+  (queue35; `runs/c_pipe2`, `runs/c_pipe2_train.log`; kept charts `runs/eval_seed_{train,val,test}`, 278 / 53 / 54
+  songs; the training songs took 1,405 s this time, instruments already separated). Same recipe as round one.
+  Validation 0.634 (500 steps) to 0.739 (2,500, kept).
+
+  | 179 test pairs | round 1 (shared sequence) | round 2 (own draws) |
+  |---|---|---|
+  | human ranked above ours | 0.764 | **0.714** |
+  | Beginner-Easy / Medium / Hard-Challenge | 0.697 / 0.838 / 0.782 | 0.632 / 0.776 / 0.755 |
+  | control: human chart against itself on our grid | 0.512 | 0.533 |
+  | human chart on our grid against ours | 0.745 | 0.674 |
+  | freezes into taps | 0.736 | 0.692 |
+  | jumps cut to one panel | 0.757 | 0.700 |
+  | arrows scrambled, rhythm kept | 0.583 | 0.609 |
+  | which panel is which shuffled per chart | 0.573 | 0.635 |
+  | bars in a random order | 0.734 | 0.644 |
+  | audio silenced | 0.615 | **0.546** |
+  | where sounds start hidden, intensity kept | 0.621 | **0.553** |
+  | the song's intensity hidden | 0.760 | 0.689 |
+  | audio moved one bar late | 0.763 | 0.678 |
+
+  The fix took five points off a fair critic (0.764 to 0.714; the round-1 critic's own fall to 0.665 overstated
+  it, as expected). Which panel is which now matters much less (shuffling costs 0.08; it cost 0.19). What the
+  critic leans on now is the audio, and within it where sounds start: hide that and it is at 0.553. That is the
+  measure the entry below is about (steps on beats where nothing starts), which belongs to the default release -
+  so the release-matched critic (queue38) is the next figure that means something. Bars in a random order now
+  cost 0.07, so this critic sees a little across bars, unlike the earlier ones.
+- **Steps and where sounds start: one real-looking gap, and it is the default release again (8:45 am)**
+  (onsets.py on kept charts; each chart on its own grid; "a sound starts" = `bars.onset_z` above 0.5 within 20 ms,
+  "strong" = above 2). Same step count on both sides by construction. Test songs, ours with every chart on its own
+  draws (`eval_seed_test`), Beginner-Easy / Medium / Hard-Challenge:
+
+  | | human | ours |
+  |---|---|---|
+  | steps that sit where a sound starts | 0.939 / 0.935 / 0.865 | 0.944 / 0.931 / 0.867 |
+  | strong sound starts that get a step | 0.308 / 0.620 / 0.781 | 0.291 / 0.607 / 0.760 |
+  | quarter-note positions with NO sound start: stepped | 0.290 / 0.342 / 0.364 | 0.324 / 0.423 / 0.433 |
+
+  Ours fill silent beats more and catch strong sounds a little less. The same at intensity-following 1.0
+  (`eval_r16`: 0.348 / 0.425 / 0.435), so not the push; and not the rhythm model alone (b5 on validation bar lines:
+  0.409 / 0.413 at Medium / Hard against human 0.429 / 0.423 there). The human rate itself differs by where charts
+  come from: human training charts of the default release (A3) step on silent quarter positions 0.407 / 0.427;
+  the four style families run 0.354-0.477. The pipeline writes every test song in the default release's style and
+  lands on that release's rate. **Third time** (after freezes ending on the next step at the easy levels, and
+  first-step-on-Right) that a "gap to human" turned out to be "default release against the test songs' releases".
+  *Consequence for the whole-chart critic:* trained on that pairing it can learn the release as well as the
+  machine. *Queued (queue38):* every song written in the style of its own human chart's release (`pack=own`), test
+  + validation + training songs, and a third whole-chart critic (`c_pipe3`) on those. *Reading, set before:* its
+  figure against the second critic's says how much of "three in four" was the release; its table is the to-do
+  list for the charting itself. (The freeze-length model is not told the release, so that part of a release's
+  habits stays with us.)
+  **Correction (9:30-9:45 am): it is NOT the release.** With every test song written in its own human chart's
+  release style (`pack=own`, `runs/eval_own_test`, first half of queue38), silent quarter positions are stepped
+  0.341 / 0.441 / 0.449 - no lower than with the default release (0.324 / 0.423 / 0.433), against the human 0.290 /
+  0.342 / 0.364. The default release's human rate (0.41 / 0.43) sitting on ours was a coincidence, and "third time
+  it is the release" was wrong for this measure (it stands for the two earlier ones). Also from that run: overlap
+  0.711 (0.706 with the default release, where three seeds agree to 0.001 - so writing in the song's own release
+  style is worth about 0.005), old judge 0.638 (inside the spread), and the second whole-chart critic, trained on
+  default-release charts, is at 0.669 on these (0.653-0.714 on the default-release seeds): the release is not what
+  it reads either.
+  *Where the gap comes from, like for like* (our two models alone on ARCADE validation charts, round-3 fakes;
+  the first comparison mixed all four chart families): Medium human 0.351, ours 0.401; Hard-Challenge human 0.382,
+  ours 0.393. Across the four families the human rate runs 0.35-0.50 and the model's 0.35-0.48 with every family
+  pulled toward 0.40: the rhythm model follows a family's habit only part of the way. So about half of the Medium
+  gap is the model's and nearly all of the Hard gap (0.36 against 0.43-0.45) arrives in the pipeline.
+  *Not yet checked, and it matters:* the benchmark writes test charts with the "only where something audibly
+  starts" rule OFF (`honest=False` in `endtoend.py`; new songs get it ON). Steps on silent beats are exactly what
+  that rule limits, so this gap may be smaller, or gone, in what a player gets. *Next:* the 54 test songs with the
+  rule on (a setting to add to `endtoend.py`), then onsets.py and the whole-chart critics on those charts.
+- **Whole-chart critic with the release held equal: 0.669 on test songs (10:07 am)** (queue38; `runs/c_pipe3`,
+  `runs/c_pipe3_train.log`; every song written in its own human chart's release style, `pack=own`; kept charts
+  `runs/eval_own_{train,val,test}`). Validation 0.691, test **0.669** (Beginner-Easy 0.689, Medium 0.650,
+  Hard-Challenge 0.661). The default-release critic of the round before is at 0.68 over three seeds (0.714 / 0.653 /
+  0.667) and at 0.669 on these release-matched charts. So the release was a small part at most, and the earlier
+  entry's worry ("it can learn the release as well as the machine") did not come true.
+
+  | 179 test pairs | default release (round 2, seed 0) | release matched (round 3) |
+  |---|---|---|
+  | human ranked above ours | 0.714 | **0.669** |
+  | arrows scrambled, rhythm kept | 0.609 | 0.665 |
+  | which panel is which shuffled | 0.635 | 0.668 |
+  | freezes into taps and jumps cut | 0.678 | 0.670 |
+  | bars in a random order | 0.644 | 0.611 |
+  | audio moved one bar late | 0.678 | 0.602 |
+  | the song's intensity hidden | 0.689 | 0.608 |
+  | where sounds start hidden | 0.553 | **0.545** |
+  | audio silenced | 0.546 | 0.561 |
+  | rhythm only, no audio | 0.561 | 0.591 |
+
+  With the release matched, nothing about the ARROWS moves this critic (scrambled 0.665, panels shuffled 0.668,
+  freezes and jumps removed 0.670, all against 0.669). What it reads is the rhythm against the sound: hide where
+  sounds start and it falls to 0.545; the intensity, 0.608; move the audio a bar, 0.602. Rhythm with no audio at
+  all still gives 0.591. So for a network, on these songs: arrows are done; what is left is where steps sit
+  relative to what is heard (the silent-beat count is one face of it) and, less, the rhythm's own structure. The
+  hand-count judge's "arrow measures only" (0.56-0.64 over three seeds) says a little arrow fingerprint remains
+  that this critic does not use.
+- **A song whose beat jumps mid-way: found from a play report, fixed (10:15 am)** (Skye, after playing a
+  4-minute video rip on the local copy of the site: "this song switched to be off beat halfway through"; note with
+  the 4-star rating: "Switched partway through to always be on the off beat". offbeat.py, offbeat2.py, jump_scan.py,
+  lib_jumps.py.) *Diagnosis:* the grid was steady at 140 BPM with 91% of tracked beats "on it" (within 35 ms). Every
+  16 beats, how far the song's clear sound starts sit after the grid's 8th-note lines: -10 to +16 ms up to 2:33,
+  then +40 to +53 ms from 2:47 to the end, sharply agreed (0.9). The song's beat jumps about 45 ms late at 2:45 (an
+  edit) and stays there - half the width of a "perfect" hit, and inside the 35 ms tolerance that calls a beat "on
+  the grid", so nothing flagged it. *Fix* (`chart.lateness`, `chart.jump`, `chart.jumped`, used by both steady
+  branches of `tempo_map`): if the clear stretches before some point and after it each agree among themselves and
+  differ by 25 ms or more and by three times their scatter, one beat is stretched at the place where the sound
+  starts stop fitting the old position and begin to fit the new. On this song: a jump of +40 ms at beat 346
+  (2:44.9), written as tempo marks 140 / 128.15 for one beat / 140; the last third then sits 0 to +15 ms from the
+  grid. *False alarms:* 0 jumps in 400 development songs and 0 in 170 test songs whose human chart has one tempo
+  and no stops (562 of them judged steady); 4 in 300 songs whose human chart does have a stop or tempo change
+  (+32, -69, -75, +62 ms). *Library:* none of the 37 songs has one. Self-check: a click track that jumps 40 ms at
+  beat 121, and one that does not (`python src/chart.py`). One jump a song for now (the largest). The website still
+  has the old grid code. *Why it was missed:* the grid check compares with human charts of dance-game songs, which
+  are studio masters; an edit like this needs someone's video rip.
+  **Corrected at noon: this version was wrong on most songs where it fired** (found by the identity check, queue44:
+  53 of 54 test songs' chart files equal to the 7:56 am baseline, the 54th - TAKE ME HIGHER, 175 BPM with a slow
+  middle section that we read as steady - had its charts thinned out, 46 steps to 14 at Beginner, overlap 0.42 to
+  0.00). Two faults. (1) It moved the part AFTER the jump by the whole difference, which is right only if the grid
+  already fits the part before; on that song the grid fitted the main part and the opening was the odd one, so the
+  correction pushed the well-placed two thirds 82 ms off - almost exactly a 16th note, so every beat landed on an
+  off-16th and the easy levels, which may only use quarter and 8th positions, had nowhere to step. (2) The "false
+  alarm" scan above asked only whether it fires on songs with a steady human chart, on 870 of the 5,096 stored
+  songs, and never whether the grid is BETTER where it fires. Asked properly (jump_check.py, jump_edge.py; every
+  stored song; the human chart's steps within 20 ms of our 16th-note lines, without and with the correction): the
+  10:15 version fires on 48 songs (9 with a steady human chart) and the fit goes 0.70 to 0.67 - worse - with ten
+  songs ruined (0.99 to 0.06, 0.91 to 0.01, ...). *Now* (`chart.jumped`): each side of the jump is moved onto its
+  own sound starts; and (`chart.jump`, `edge`) a jump is taken only if both sides sit within 0.6 of the way from an
+  8th-note line to the 16th beside it. On all stored songs: fires on 20 (1 in 245 of those read as steady); busiest
+  chart on our 16th lines 0.64 to 0.84, easiest chart on our 8th lines 0.65 to 0.85; 16 better, 3 a little worse
+  (0.03 to 0.11, all jumps of about 30 ms), none ruined. With no limit it fires on 48 and helps 41, but two songs
+  lose every beat (the first appears at 0.7) - 0.6 is chosen from this table, one notch inside the last setting with
+  no such song. Skye's song: still +40 ms at beat 346, and the part before now moves 5 ms; its chart file is the
+  10:07 one (not remade for 5 ms). No test song fires now. Self-check adds: a jump early in the song (the opening
+  moves, not the rest) and a jump of a 16th (not taken). **Identity run after all of today's edits (12:01,
+  queue45): 54 of 54 chart files equal to the 7:56 am baseline.**
+- **Ratings from the local copy of the site** (10:00 am): Skye's first rating failed ("Not saved") because the local
+  test server had been stopped; the rating (4 stars, level 12, with the note above) was read out of the open page
+  and sent to the store by hand, marked `rescued`. `wrangler.toml` now has `remote = true` on the ratings space, so
+  `wrangler pages dev` writes to the same real store, each rating marked with the page it came from.
+- **Small arrow-side gaps against three runs (10:10 am)** (small_gaps.py on `eval_seed*_test`). Jumps that also start
+  a freeze: human 15.7% up to Medium and 13.6% from Hard; ours 8.1 / 8.8 / 10.7% and 10.3 / 10.1 / 6.5% - a real gap.
+  Commonest freeze length covers: human 0.61 / 0.50, ours 0.55-0.57 / 0.46-0.50 - nearly closed. Last step a jump or
+  freeze: human 68 / 76 / 72 / 80 / 72% by difficulty, ours over three runs 71 / 73 / 63 / 70 / 76% - noise (54 charts
+  a difficulty). Identical arrows on bars that sound alike, Hard up: human 6.6%, ours 5.7 / 5.3 / 2.6% - noise. So of
+  ideas 35-38 only 36 is worth doing; 35 and 38 are dropped, 37 is small.
+- **Working down the fifty by cheapness and odds (Skye, 10:00 am: "do the most likely to improve options from your
+  50 in order of prioritization by cheap and effect size").** Order, after the release-matched critic and the
+  three-run check of the small gaps: the beat jump (done, above); 5 the rule-on benchmark (queue40); 11 b8
+  (queue39); 19 the density dial; 17 the push by difficulty (measured only: Skye asked for more contrast); 22 quiet
+  stretches; 36 jumps that start a freeze; then 18, 12, 32. Dropped as noise: 35, 38. Arrow-side items rank lower
+  than this morning: the release-matched critic does not use the arrows at all.
+- **Where the extra sixteenths and long runs at the hard levels come from: the density dial (10:25 am)** (read off
+  kept runs; Hard-Challenge, shared draws so chart for chart). On 16th notes: human 13.1%; whole-bar model 14.0%;
+  half-bar model with the dial 16.0%; **the same with one draft and no dial (`t2_dnone`) 13.7%**; with the push at
+  1.0 / 1.5 / 2.0: 14.8 / 15.8 / 15.3%; adopted, three seeds: 16.0 / 15.9 / 16.1%. Longest run of 16ths or faster:
+  human 13.9; one draft 17.8; with the dial 21-26. Steps inside fast runs: human 9.2%; one draft 11.5%; with the
+  dial 15-16%. The dial keeps whichever of eight drafts (asked for levels -2 to +7) has the step count closest to
+  the level's typical one - even when the level's own draft is only a little off - and a draft asked for a harder
+  level reaches the count with a harder chart's texture. One draft alone was rejected on 11-16 for 3-5% too few
+  steps at the easy levels.
+  *Trial queued (queue41, seed 0 against `t2_seed`, same draws):* `bars_band` 0.1 and 0.2 - the level's own draft
+  is kept if its count is within 10% / 20% of the typical one, the dial as now otherwise. *Rule:* keep the wider
+  band that (a) brings 16ths at the hard levels down by a point or more and the longest fast run by 4 or more,
+  (b) keeps the typical steps-per-human-step within 5% in each difficulty group and does not raise the share of
+  charts more than 15% off the human count by more than 5 points, (c) overlap 0.703 or more, (d) silent quarter
+  beats not stepped more often. Then confirm on seeds 1 and 2. *Also in the queue, to be reported and not adopted
+  without a play test:* `dynamics_hard` 1.0 (the push at half strength from Hard up).
+  **Result (11:08 am, queue43, after the bug fix): both bands fail the rule; the trial is removed.** Hard-Challenge,
+  seed 0, as now / band 10% / band 20% / human: 16ths 16.0 / 16.4 / 15.6% / 13.1% (needed: down a point);
+  longest run of 16ths or faster 21.2 / 22.7 / 20.7 / 13.9 (needed: down 4); steps inside fast runs 15.8 / 15.4 /
+  14.9% / 9.2%. The 20% band also writes more charts far from the human step count (36% against 32% are more than
+  15% off) and steps more silent quarter beats at the hard levels (0.467 against 0.433; human 0.364). Overlap
+  0.701 / 0.703 against 0.706; old judge 0.661 / 0.668 against 0.663; whole-chart critic 0.693 / 0.720 against
+  0.714 - all inside one seed's spread. *What it means:* "the dial picks a harder level's draft" is not where the
+  extra 16ths come from - keeping the level's own draft whenever it is close changes nothing. The one-draft run
+  that had the human share (13.7%) also wrote fewer steps at the hard levels: 0.973 of the humans' total against
+  1.009 with the dial (checked 11:28 from the kept records). If every one of those 3.6% extra steps were a 16th,
+  the share would go from 13.7% to 16.7%; it is 16.0%. So the simpler reading holds: the 16ths come with the step
+  count - to reach a human's number of steps our charts add fast notes where a human adds steps elsewhere. That is
+  a statement about where the rhythm model puts its extra steps, not about the dial. (Caution: the one-draft run
+  predates the seed fix, so this is two runs on different draws, read for size only.) *Closes* idea "dial
+  tolerance"; leaves "too many 16ths at the hard levels" open, now pointing at the model.
+  **`dynamics_hard` 1.0 (same queue, same seed): nothing to adopt.** Hard-Challenge as now / with it / human: bar
+  alike to the next 0.43 / 0.41 / 0.33; steps follow intensity 0.78 / 0.79 / 0.78; steps inside fast runs 15.8 /
+  14.4% / 9.2%; triplets 2.3 / 1.6% / 2.7% (away from human); overlap 0.706 / 0.702; old judge 0.663 / 0.657;
+  whole-chart critic 0.714 / 0.703. A push twice as strong moves "alike to the next bar" by 0.02 of the 0.10 gap
+  and costs triplets. Removed too.
+- **A bug of mine, 10:09-10:41, and what it spoiled.** Adding the density dial's trial switch to
+  `generate.bar_rhythms` I named a new variable `own` - the name that function already uses for "the rhythms this
+  difficulty may use" (`bars_own`). From a song's second level on, that limit was silently gone (and with the
+  switch on, the run crashed, which is how it was found). Every pipeline run started in that half hour is spoiled:
+  b8's three seeds and the rule-on run. Not spoiled: everything with the models alone (b8's repeat rate 0.371, the
+  capacity checks), the three baseline seeds, the release-matched critic, the beat-jump work, the Jay-Z song made
+  at 10:07. Fixed (the variable is `mine`), checked on one song with a spy on the draws (every level has its
+  limit, switch on and off), and all four runs redone in queue43 together with the trials the crash stopped.
+  A second slip the same half hour: the repeat-extra trial indexed with an empty list on a chart's first bars and
+  crashed; `bars.py check` now runs that path. *Told to Skye at 10:33 and 10:40 as results; corrected at 10:45.*
+  **The reruns finished 11:26 (queue43) and every withdrawn conclusion came back the same way**: b8 is worse on
+  the old judge on all three seeds (below), and the sound-only rule gains a little overlap and leaves the
+  silent-beat gap (next entry). The numbers moved in the second decimal; the readings did not. The 10:33 and 10:40
+  figures themselves stay withdrawn.
+- **The benchmark in the form that ships: the sound-only rule changes little, and the silent-beat gap is in the
+  product too (rerun 10:49 am; the 10:40 version was made with the bug above and is withdrawn)** (queue43;
+  `t2_honest`, `runs/eval_honest_test`; `endtoend.py ... honest=true`, the rule new songs have always had). With
+  the rule on, 53 of the 233 charts are not written at the human's level (the song "cannot honestly carry" it), so
+  compare on the 180 both wrote: overlap **0.726** against 0.719 / 0.718 / 0.719 for the three rule-off seeds
+  (Hard-Challenge 0.741 against 0.729 / 0.726 / 0.729, Medium 0.724 against 0.713 / 0.720 / 0.721, Beginner-Easy
+  0.716 against 0.715 / 0.712 / 0.711) - a small, real gain, most of it at the hard levels; 16ths at the hard
+  levels 14.7% against 15.2 / 15.0 / 14.9% (human 13.1%), up to Medium 1.5% against 2.1 / 1.8 / 1.9% (1.3%);
+  different rhythms and repeating bars inside the three-seed range. **Quarter-note positions with no sound start,
+  stepped** (140 charts): Beginner-Easy 0.330 (human 0.336), Medium 0.444 (0.343), Hard-Challenge 0.423 (0.351) -
+  the same as with the rule off (0.324 / 0.423 / 0.433 on its 179). Old judge 0.666 (three-seed range
+  0.629-0.663), whole-chart critic round 2 0.684 (0.653-0.714): no better, no worse. So the caveat that has sat
+  under every test-song number ("made with the sound-only rule off") hides nothing large, and idea 21 (silent
+  beats) is a real gap in what players get. The rule lets a step stand wherever the timing model is 5% sure, which
+  is nearly everywhere on a quarter note.
+- **Queued 10:35 am: the cheap form of "a repeat as one choice"** (queue42; again.py; trial key `again` in
+  `bars.rhythm_steps`, off unless a chart carries it). While drawing, an extra added once to the score of the
+  rhythm this half of the bar had 1, 2, 4 or 8 bars back; half-bar model b5 alone on the 373 validation charts,
+  extras 0 / 0.5 / 1.0 / 1.5. *Why:* b8 showed the model is not short of information; a repeat is two draws that
+  must both land, and an extra on "the same again" is the smallest way to weight the pair. It is a hand-set dial
+  on a model - the kind that went wrong twice here - so it is only a probe of how much the repeat gap is worth:
+  if repeats at human rates do not move the judge, the two-day version (a repeat entry in the stock, idea 12) is
+  not worth building. *Rule:* an extra earns a three-seed pipeline test if hard-level repeats land in 0.47-0.52
+  (human 0.497), different rhythms per 100 bars within 5 of the human 37.8, favourites at most 53.7% (human 50.7%),
+  agreement with the human rhythm at least 0.708. In the pipeline: bars that repeat at the hard levels 25 or more
+  on average (22.3 now) with the judge's three-seed mean not above 0.668 (0.648 now).
+  **Model alone (10:44 am, queue43, and 11:50 am for 0, 0.3, 0.4; 373 validation charts; pairs are up-to-Medium /
+  Hard-Challenge):**
+
+  | | repeats the bar 1, 2, 4 or 8 back | repeats the bar before | different rhythms per 100 bars | favourites | agreement | steps a bar |
+  |---|---|---|---|---|---|---|
+  | human | 0.644 / 0.497 | 0.303 / 0.223 | 19.0 / 37.8 | 85.2 / 50.7% | 1 | 4.34 |
+  | extra 0 (as now) | 0.598 / 0.370 | 0.270 / 0.165 | 23.0 / 51.2 | 83.3 / 44.3% | 0.711 | 4.19 |
+  | extra 0.3 | 0.625 / 0.449 | 0.294 / 0.218 | 22.2 / 45.2 | 85.3 / 51.1% | 0.712 | 4.18 |
+  | extra 0.4 | 0.643 / **0.466** | 0.302 / 0.224 | 21.1 / 43.9 | 85.7 / 51.6% | 0.717 | 4.17 |
+  | extra 0.5 | 0.669 / **0.506** | 0.324 / 0.243 | 18.6 / 40.0 | 86.9 / **55.8%** | 0.715 | 4.18 |
+  | extra 1.0 | 0.694 / 0.599 | 0.381 / 0.313 | 18.9 / 33.0 | 88.0 / 63.9% | 0.710 | 4.09 |
+  | extra 1.5 | 0.768 / 0.690 | 0.485 / 0.414 | 13.3 / 26.4 | 87.9 / 72.4% | 0.714 | 4.09 |
+
+  A small extra is enough: 0.5 puts repeats at the human rate in both groups, keeps the number of different
+  rhythms, and does not cost agreement with the human rhythm. It misses one of the four conditions - favourites
+  55.8% against a limit of 53.7% - and overshoots a little on "the bar before". 1.0 and 1.5 are far too much.
+  *Next, written 11:30 before running:* (1) the same probe at extras 0, 0.3 and 0.4 (3 minutes, model alone), to
+  see the favourites figure with no extra - the limit was set without it - and to find the smallest extra that
+  puts hard-level repeats in 0.47-0.52. (2) That extra through the whole pipeline on seeds 0, 1 and 2 (setting
+  `bars_again`; 15 minutes), against the three baseline seeds. *Rule for the pipeline, three-seed means, all
+  needed:* Hard-Challenge bars that repeat 25 or more (22.3 now, human 29.2); old judge not above 0.668 (0.648
+  now); whole-chart critic round 2 not above 0.70 (0.678 now); overlap 0.703 or more; Hard-Challenge favourites
+  not above 50.5% (46.0% now, human 46.5%) and different rhythms per 100 bars not below 36 (49.9 now, human
+  40.3) - the two ways an extra for repeating could overshoot. *If it passes:* that is still a hand-set extra
+  judged by detectors that existed before it, which has fooled us twice; the last gate is a critic trained on
+  charts made with it (a fourth round, about 45 minutes), and a play. *If repeats rise and the judge does not
+  fall:* the repeat gap is not what the judge sees, and the two-day version (idea 12) is not worth building.
+  *If repeats do not rise in the pipeline:* something downstream of the model undoes them (the dial choosing among
+  drafts, or the limits) - look there.
+  *11:50 am, the doses:* with no extra the model sits BELOW the human on favourites (44.3% against 50.7%), so the
+  limit of 53.7% was looser than it looked. 0.4 puts every count at or next to the human one - repeats, "the bar
+  before" (0.302 / 0.224 against 0.303 / 0.223), favourites, neighbouring bars alike (0.16 / 0.26 against 0.16 /
+  0.28; 0.14 / 0.23 with none) - and agreement with the human rhythm goes UP (0.717 from 0.711). It is 0.004 short
+  of the window I set for hard-level repeats (0.47); 0.5 is inside that window and over on favourites. I take 0.4
+  to the pipeline and say so: it misses the letter of the model-alone rule by a hair, and the pipeline rule above
+  is the gate. Running as queue45 (`bars_again=0.4`, seeds 0, 1, 2; `t2_again4s0/1/2`), after an identity run.
+- **The "too many sixteenths" gap is mostly three half-tempo songs (12:00)** (read off the three baseline
+  runs; measures as in the three-seed table; a song counts as "same tempo" if our BPM is within 4% of the human
+  chart's). 50 of the 54 test songs are read at the human's tempo, 3 at half (`5208_0087`, `9604_0007`,
+  `9778_0090`), 1 at 1.07 times. On a half-tempo grid a human's 8th notes are our 16ths and two human bars are one
+  of ours, so every count made on the grid is off for those songs. Three-seed mean, ours against human, all songs
+  and then same-tempo songs only:
+
+  | Hard-Challenge (72 charts; 66 at the same tempo) | all songs | same tempo only |
+  |---|---|---|
+  | on 16th notes | 16.0% / 13.1% | **14.2% / 13.0%** |
+  | steps inside runs of 5+ fast steps | 15.8% / 9.2% | 12.2% / 8.8% |
+  | longest run of 16ths or faster | 23.5 / 13.9 | 18.2 / 13.2 |
+  | longest run of steps under 0.17 s apart (no grid involved) | 41.7 / 32.1 | 37.6 / 27.7 |
+  | how alike a bar is to the next | 0.43 / 0.33 | 0.42 / 0.31 |
+  | bars that repeat an earlier bar's rhythm | 22.3 / 29.2 | 23.1 / 28.5 |
+  | different rhythms per 100 bars | 49.9 / 40.3 | 48.8 / 40.6 |
+  | favourites | 46.0% / 46.5% | 46.5% / 47.0% |
+  | triplet or swung positions | 2.1% / 2.7% | 2.0% / 2.5% |
+
+  Up to Medium (149 of 161 charts at the same tempo): 16ths 1.04% against 1.28% (we write FEWER; all songs said
+  1.73 against 1.46), steps inside fast runs 0.26% against 0.21% (1.02 against 0.20), different rhythms 18.5
+  against 17.3 (20.2 against 17.6), alike to the next bar 0.32 against 0.20 (unchanged).
+  *What changes:* "three points too many sixteenths at the hard levels" is 1.2 points; the dial-tolerance trial
+  above was aimed at a gap two thirds of which was this. Long fast runs, bars too alike, too few repeats and too
+  many different rhythms are real at the same tempo. *What this is:* mistake 4 again (half-tempo songs faked long
+  runs), in a table made this morning. The old judge reads these same counts, so 18 of its 233 charts are
+  easy to spot for a reason that is the tempo reading (idea 32), not the rhythm model; that lifts its level a
+  little for every run alike and does not touch comparisons between runs. *From now on* rhythm counts are quoted
+  on same-tempo songs.
+  Also seen on the way (same charts, steps per bar at the hard levels): bars with 12 or more steps are 7.8% of
+  human bars and 11-13% of ours, and hold 15% of human steps against 21-24% of ours - but ours are spread over 5%
+  fewer bars (3,638 against 3,833), which is again mostly the half-tempo songs. To be redone on same-tempo songs
+  before reading anything into it.
+- **The old judge's finishing line: two HUMAN charts of one song are told apart 55-61% of the time; ours 65%
+  (12:35; idea 6)** (floor_pairs.py, floor_judge.py; CPU; no model of ours involved). *What:* the index keeps one
+  copy of a song that is in several packs; the dropped copies are still parsed in `data/charts`. 1,168 pairs of
+  DIFFERENT human charts of the same song at the same difficulty (283 songs; pairs whose step times coincide over
+  93% are the same chart and are left out; both copies well synced; same tempo reading). Each chart gets the 39
+  measures the old judge uses, against its own copy of the audio; then exactly the old judge (same detector, 5
+  folds by song) with one human source in the place of "human" and the other in the place of "ours". Because a
+  detector does better with more charts, each figure is the mean of 12 random draws of the benchmark's size (54
+  songs, up to 233 charts); lowest and highest draw in brackets.
+
+  | which two sources | pairs / songs | judge at the benchmark's size | on all pairs |
+  |---|---|---|---|
+  | **ours against the official arcade chart (the benchmark, three seeds)** | 233 / 54 | **0.662, 0.654, 0.633** | |
+  | official arcade against a fan's chart of the same song | 353 / 87 | 0.565 (0.49-0.63) | 0.591 |
+  | ... only pairs sharing under 80% of their steps | 283 / 79 | **0.606** (0.53-0.69) | 0.619 |
+  | official arcade against the official home-console version | 142 / 38 | 0.562 (0.53-0.59) | 0.551 |
+  | official home version against a fan's chart | 175 / 40 | 0.512 (0.48-0.55) | 0.503 |
+  | one fan's chart against another's | 323 / 97 | 0.537 (0.49-0.57) | 0.528 |
+  | every pair | 1,109 / 265 | 0.521 (0.45-0.55) | 0.540 |
+
+  *Reading:* "cannot be told from a human" is not 0.50 on this yardstick. A different person charting the same
+  arcade song is told from the official chart 0.56-0.61 of the time; we are at 0.65, and one draw of 54 songs moves
+  the figure by 0.05 either way. So the distance left on the old judge is about 0.04 to 0.09, the size of its own
+  spread between draws - which is also why four count-targeted trials today moved nothing it could show. *Limits:*
+  different songs from the benchmark's 54 (mostly training-split songs; nothing of ours is fitted here); the fan
+  charts are of songs popular enough to be re-charted; a detector trained on 54 songs is a weak one - the
+  whole-chart critic (0.68, trained on thousands of our charts) has no such floor yet, and it cannot get one this
+  way, because it is trained on OUR charts as the other class. *What it changes:* the stopping rule. On the judge
+  we are within one spread of where another human sits; further work should be chosen by what a player reports,
+  and the critic's own floor would need a critic trained on human-against-human pairs (1,168 are enough to try).
+- **Where "neighbouring bars too alike" came from: two changes, one for each half of the levels (12:10)** (read
+  off kept runs; same-tempo songs; the count is how well a bar's number of steps predicts the next bar's, -1..1).
+  Human: 0.20 up to Medium, 0.31 Hard-Challenge.
+
+  | run (date) | rhythm model | push | alike, up to Medium | alike, Hard up | follows intensity (human 0.76 / 0.78) | bars that repeat, Hard up (human 28.5) |
+  |---|---|---|---|---|---|---|
+  | `t2_dyn0` (11-15) | whole bars | off | 0.18 | 0.29 | 0.68 / 0.76 | 27.3 |
+  | `t2_fin3` (11-15) | whole bars | 1.0 | 0.19 | 0.38 | 0.71 / 0.78 | 25.5 |
+  | `t2_b5` (11-15) | half bars | 1.0 | 0.28 | 0.39 | 0.71 / 0.76 | 23.6 |
+  | `t2_dyn20` (11-16) | half bars | 2.0 | 0.31 | 0.43 | 0.71 / 0.78 | 24.7 |
+  | adopted, three seeds | half bars | 2.0 | 0.32 | 0.42 | 0.74 / 0.79 | 23.1 |
+
+  (Single runs on the shared random sequence except the last row; neighbouring rows differ in the one thing named,
+  plus small things - read for size.) *Hard levels:* the push did it - 0.29 with none, 0.38 at 1.0, 0.43 at 2.0 -
+  and with no push the hard levels already followed the song's intensity as closely as human charts do (0.76
+  against 0.78). The push buys 0.02 there and costs 0.14 here, and a couple of repeating bars. *Up to Medium:* the
+  half-bar model did it (0.19 to 0.28 at the same push), and there the push is what closes the intensity gap (0.68
+  to 0.74; human 0.76). This morning's trial at 1.0 from Hard up moved little (0.43 to 0.41); the table says the
+  step that matters is from 1.0 to none. **(Tested 12:49 and wrong for the half-bar model: 0.40 with no push. See
+  queue46 below; the 0.29 in the first row belonged to the whole-bar model.)** *Next (after queue45):* the push off from Hard up, three seeds - see the
+  note there. The push is a taste setting Skye asked for, so this is measured and offered, not adopted.
+- **Idea 32 (learn "double the tempo"), first look: a fifth of the errors, not half (12:04)** (tempo_feat.py,
+  tempo_fit.py; CPU). 3,160 stored songs whose human chart has one tempo and whose tracked tempo is that tempo,
+  twice it or half it (143 others dropped). 5.9% need a change: the human tempo is double the tracked one on 147
+  (tracked 71-130 BPM), half on 39. Inputs: tracked BPM, sound starts per beat, and how strong the sound starts are
+  on the tracked grid's quarter / 8th / 16th / 32nd lines, overall and in the low and high bands. A small boosted
+  tree, 5 folds by song, never fitted on the test split:
+
+  | rule | right | changed wrongly | change missed |
+  |---|---|---|---|
+  | never change | 94.1% | 0 | 5.9% |
+  | double below 80 BPM (as now) | 94.8% | 0.3% | 4.8% |
+  | double below 100 | 93.4% | 4.0% | 2.6% |
+  | learned from the pulse | **95.9%** | 1.2% | 2.9% |
+
+  Test split (163 songs): 93.3% now, 95.1% learned. Songs tracked under 110 BPM (374): 71% now, 81% learned.
+  Official arcade style alone: 93.5% now, 95.6% with "double below 100", 95.9% learned - the fixed rule does as
+  well there; elsewhere it changes one song in twenty wrongly. *Reading:* crude pulse counts take a fifth off the
+  errors (5.2% to 4.1%) and quadruple the wrong changes; not worth wiring in. The tracked tempo itself is the
+  strongest input, which is the old rule. A better version would hear what the timing model hears (which notes a
+  charter would step on at each tempo) - a day - and part of this is taste: the same song is charted at 90 and at
+  180 by different people. Parked; the three half-tempo test songs stay a known share of every rhythm count
+  (previous entry).
+- **Idea 22 (long stretches with music and no steps), looked at closer: smaller than sized (noon)** (quiet.py;
+  the 37 library songs, top level of each; a stretch = 8 s or more between two steps). 26 stretches in 14 songs.
+  For each: loudness against the song's typical, and clear sound starts per second against the song's typical. Only
+  **9 stretches (139 s) in 5 songs** are both within 6 dB of the song's usual loudness and have at least 0.6 of its
+  usual sound starts: "i" 4:17-5:20 (and 3:18-4:17 at half the usual rate: 39% of that song has no steps),
+  "A Tale of 2 Citiez" 1:01-1:21 and 2:42-3:02, "These Walls" 3:17-3:36, "Latin Industries" 2:12-2:23, "Deja Vu"
+  2:33-2:45. The other 17 are quiet (6-15 dB down) or have few sound starts: breaks, spoken parts, fades - where a
+  human chart is empty too. The end of "i" is, as far as I know the record, a spoken passage over a crowd; nothing
+  here can tell lively speech from lively music by loudness and sound starts. *So:* not "1 song in 6" but at most 4
+  songs in 37 with a stretch that may deserve steps, about 80 s in all. Not worth a mechanism before someone has
+  played those passages; a "felt wrong here" key during play (idea 7) would settle each in a second. Parked.
+  **Result in the pipeline (12:26, queue45; `t2_again4s0/1/2`, three seeds against the three baseline seeds):
+  repeats at the human rate, and it fails the rule; removed.**
+
+  | three-seed means, ours now / with the bonus / human | all songs | same-tempo songs |
+  |---|---|---|
+  | Hard-Challenge bars that repeat an earlier bar's rhythm (needed 25+) | 22.3 / **28.5** / 29.2 | 23.1 / 29.5 / 28.5 |
+  | Hard-Challenge different rhythms per 100 bars (not below 36) | 49.9 / 42.4 / 40.3 | 48.8 / 41.0 / 40.6 |
+  | Hard-Challenge favourites (not above 50.5%) | 46.0 / **54.1%** / 46.5% | 46.5 / 54.8% / 47.0% |
+  | old judge (not above 0.668) | 0.648 / **0.687** | |
+  | ... rhythm measures only | 0.606 / 0.639 | |
+  | whole-chart critic round 2 (not above 0.70) | 0.678 / 0.684 | |
+  | overlap (0.703 or more) | 0.706 / 0.711 | 0.714 / 0.719 |
+  | Hard-Challenge: how alike a bar is to the next | 0.43 / 0.46 / 0.33 | 0.42 / 0.46 / 0.31 |
+  | Hard-Challenge triplet or swung steps | 2.1 / 1.9% / 2.7% | 2.0 / 1.65% / 2.5% |
+  | up to Medium: favourites | 81.4 / 84.1% / 81.2% | 83.2 / 85.6% / 81.9% |
+  | up to Medium: alike to the next bar | 0.32 / 0.36 / 0.21 | 0.32 / 0.35 / 0.20 |
+
+  Judge by seed: 0.663 / 0.652 / 0.629 now, 0.663 / 0.693 / 0.704 with the bonus. Silent quarter beats stepped
+  (seed 0): Medium 0.423 to 0.470, Hard-Challenge 0.433 to 0.482 (human 0.342 / 0.364) - a rhythm repeated where
+  the music did not. Steps per human step unchanged. *Reading:* three conditions pass (repeats, variety, overlap -
+  overlap is up 0.005 on every seed, which for that yardstick is real) and two fail (judge, favourites). In the
+  pipeline our charts already used their favourite rhythms as much as human charts do; what they lack is the same
+  favourites coming back at the same places, and a bonus that pays for any recent bar buys the count by piling on
+  favourites, flattening neighbours and stepping where nothing sounds. *What this closes:* the repeat count as a
+  target in itself. Four tries now (pointing, b8, this bonus; b7 before them): the count can be hit and nothing
+  that judges whole charts likes the result better. Idea 12 (a repeat as one choice in the stock) would be this
+  bonus learned instead of set, and is dropped with it. What stays open is repeating WHERE THE SONG REPEATS
+  (ideas 14, 15, 41 - days each), and that needs a yardstick first (idea 10). Code removed from `bars.py` and
+  `generate.py`; again.py no longer runs.
+- **Queued 12:30 (queue46): the intensity push off from Hard up, three seeds** (`dynamics_hard=0`: at levels 13
+  and up the song's intensity is no longer added to the timing model's opinion; below, the push stays at 2.0;
+  `t2_push0s0/1/2`). First an identity run on 8 test songs with the switch absent (the switch is the two lines the
+  noon identity run already covered; the repeat-bonus code is gone). *Why:* the table under "Where neighbouring
+  bars too alike came from" - at the hard levels the push looks like the cause of the largest remaining count gap
+  and the levels followed the song without it. That table is old single runs with a different rhythm model;
+  this is the like-for-like test. *Rule, same-tempo songs, three-seed means at Hard-Challenge:* "the push is the
+  cause" if alike falls to 0.35 or under (0.42 now, human 0.31) while steps still follow intensity at 0.75 or more
+  (0.80 now, human 0.78); a gain worth offering if also the old judge's mean is not above 0.648 and bars that
+  repeat do not fall. *If alike does not fall:* the old runs' relation does not hold for the half-bar model; the
+  cause is elsewhere and idea 17 closes. *Either way it is not adopted here:* the push is a taste setting Skye
+  asked for ("more contrast"), and Skye plays level 12, which is Medium and unaffected; the result goes to Skye
+  with a pair of charts to play if it passes. *Cost:* 20 minutes.
+  **Result (12:49, queue46; identity run first: 7 of 7 files equal): the push is NOT why neighbouring bars are
+  alike; it IS why fast runs are long. Not adopted - Skye's call.** Same-tempo songs, Hard-Challenge, three-seed
+  means, now / push off from Hard up / human:
+
+  | | now | push off | human |
+  |---|---|---|---|
+  | how alike a bar is to the next (rule: 0.35 or under) | 0.42 | **0.40** | 0.31 |
+  | steps follow the song's intensity (rule: 0.75 or more) | 0.80 | 0.78 | 0.78 |
+  | steps inside runs of 5+ fast steps | 12.2% | **9.5%** | 8.8% |
+  | longest fast run, steps | 37.6 | 32.5 | 27.7 |
+  | on 16th notes | 14.2% | 13.2% | 13.0% |
+  | bars that repeat an earlier bar's rhythm | 23.1 | 24.4 | 28.5 |
+  | different rhythms per 100 bars | 48.8 | 47.0 | 40.6 |
+  | triplet or swung steps | 2.0% | 1.7% | 2.5% |
+  | rests of 2+ beats per 100 beats | 3.5 | 3.2 | 3.1 |
+
+  Old judge 0.672 / 0.636 / 0.629 (mean 0.646; now 0.648), rhythm measures only 0.583 (0.606); whole-chart critic
+  0.700 / 0.667 / 0.662 (0.676; now 0.678); overlap 0.708 / 0.708 / 0.707 (0.706); silent quarter beats stepped at
+  the hard levels 0.434 (0.433). Up to Medium nothing changes, as it should (a few human "Medium" charts are level
+  13 or more and count as Hard here). *By the rule:* "alike" moved 0.02 of the 0.11 it is off, so the push is not
+  its cause with the half-bar model; the old table's 0.29 was the whole-bar model's own doing, and idea 17 closes
+  for that target. *Not in the rule, and real (each seed moves the same way):* without the push the hard levels'
+  fast runs, sixteenths and rests sit on the human values, and the charts follow the song's intensity exactly as
+  closely as human charts do (0.78) instead of more closely. No detector notices either way. So at levels 13 and
+  up the push buys contrast beyond what human charts have and pays in longer streams. That is a choice about
+  feel: Skye asked for more contrast and to "err towards more difficulty", and plays level 12, which this does not
+  touch. Left as it is; the switch (`dynamics_hard`, two lines, off unless set) stays until Skye decides.
+  *Where "alike" does come from is now open again:* at the hard levels 0.40 with no push against a human 0.31,
+  up to Medium 0.32 against 0.20, and the half-bar model alone on human bar lines sits BELOW the human value
+  (0.14 / 0.23 against 0.16 / 0.28). Something between the model alone and the pipeline adds it at every level:
+  candidates are the density dial (one draft asked at a harder or easier level for the whole chart), the
+  per-difficulty rhythm limit, and the stamina budget. Not chased today.
+- **What the step-count dial costs, and a fix at the source: tell the rhythm model the count (b9; started 12:54
+  pm)** (read off kept runs first; same-tempo songs; `t2_dnone`, `t2_ddirect`, `t2_d4` are single runs from
+  before the seed fix).
+
+  | how the step count is set | charts over 15% off the human count | alike, up to Medium / Hard up (human 0.20 / 0.31) | steps inside fast runs, Hard up (8.8%) | bars that repeat, Hard up (28.5) | different rhythms, Hard up (40.6) |
+  |---|---|---|---|---|---|
+  | closest of 8 drafts asked for levels -2 to +7 (as now, three seeds) | 32-33% | 0.32 / 0.42 | 12.2% | 23.1 | 48.8 |
+  | closest of 4 drafts (-1, 0, +1, +3) | 33% | 0.30 / 0.44 | 10.8% | 25.7 | 44.9 |
+  | one draft, the model's own idea of the level | 45% | **0.21** / 0.39 | **8.6%** | 26.4 | 44.2 |
+  | one draft, the timing model's opinion shifted to expect the count | 43% | 0.20 / 0.37 | 8.4% | 25.8 | 43.9 |
+
+  So the dial is what makes neighbouring bars too alike up to Medium (0.21 without it, the human 0.20) and adds
+  the long fast runs at the hard levels; what it buys is the step count - without it nearly half the charts are
+  more than 15% off the human chart's count, with it a third. (Two human charts of the same song and level number
+  are that far apart 4-13% of the time, so the count matters.) A draft asked for another level reaches the count
+  with that level's texture. *The fix at the source:* give the model the count. **b9** = b5 with one more input,
+  the same for every half bar of a chart: the log of the average number of steps per half bar the whole chart
+  should have (`spb_in`; in training the chart's own; when generating, the level's typical steps per second times
+  the song's length, over the chart's half bars). Then one draft, asked for its own level, with the target count.
+  *Rules, written before training.* Alone (373 validation charts on human bar lines, each asked for the human
+  chart's own count): charts within 15% of the asked count 80% or more (b5, which is not told, measured in the
+  same run); agreement with the human rhythm 0.708 or more; uncertainty per half bar not above b5's 2.82.
+  Whole pipeline (`bars=b9 bars_dial=none`, three seeds; same-tempo songs for the counts; also b5 with
+  `bars_dial=none` on the same seeds as the clean "one draft" reference): (a) charts more than 15% off the human
+  count 35% or fewer and the typical steps per human step within 0.97-1.03 in each difficulty group; (b) alike up
+  to Medium 0.26 or under; (c) old judge three-seed mean not above 0.648 and whole-chart critic not above 0.70;
+  (d) overlap 0.703 or more. *All pass:* b9 with one draft becomes the candidate - better texture, and the rhythm
+  stage does an eighth of the work. It would change every chart, so the library is not rebuilt and nothing is
+  adopted without Skye. *Count fails, texture passes:* three drafts at the SAME level asked for 0.9, 1.0 and 1.1
+  times the count. *Texture fails:* the stored one-draft runs misled (they predate the seed fix); stop.
+  *Cost:* 9 minutes of training, 4 of model-alone charts, about 20 of pipeline runs.
+  **Result (1:38 pm, queue47; identity run first: 7 of 7 files equal; `runs/b9`, `runs/b9_train.log`, `t2_b9s0/1/2`,
+  `t2_ones0/1/2`): a better predictor that follows the count only part of the way; rules failed; not adopted.**
+  *Training:* uncertainty per half bar 2.74 (b5 2.82). *Alone, asked for the human chart's own count:* written
+  count within 15% of it on **64%** of charts (Beginner-Easy 52%, Medium 77%, Hard-Challenge 68%); b5, not told,
+  53% (46 / 58 / 58). Rule: 80%. Agreement with the human rhythm 0.721 (b5 0.711); repeats, variety, favourites
+  and bar-to-bar likeness as b5's. *Whole pipeline, three seeds each, same-tempo songs:*
+
+  | | 8 drafts, b5 (now) | one draft, b5 | one draft, b9 told the count | human |
+  |---|---|---|---|---|
+  | charts more than 15% off the human count (rule: 35% or fewer) | 32 / 32 / 33% | 47 / 50 / 48% | **43 / 37 / 40%** | |
+  | ... Beginner-Easy / Medium / Hard-Challenge, mean | 48 / 17 / 20% | 63 / 35 / 37% | 55 / 25 / 29% | |
+  | typical steps per human step, B-E / Medium / H-C | 0.99 / 1.01 / 1.02 | 0.94 / 0.99 / 1.01 | 0.99 / 1.02 / 1.02 | 1 |
+  | alike to the next bar, up to Medium (rule: 0.26 or under) | 0.32 | 0.29 | **0.30** | 0.20 |
+  | alike to the next bar, Hard up | 0.42 | 0.42 | 0.41 | 0.31 |
+  | steps inside fast runs, Hard up | 12.2% | 10.5% | 10.4% | 8.8% |
+  | bars that repeat, Hard up | 23.1 | 24.7 | 25.0 | 28.5 |
+  | different rhythms per 100 bars, Hard up | 48.8 | 45.5 | 46.2 | 40.6 |
+  | 16ths, Hard up | 14.2% | 12.8% | 11.7% | 13.0% |
+  | steps follow intensity, up to Medium | 0.74 | 0.73 | 0.76 | 0.76 |
+  | overlap, all songs (rule: 0.703+) | 0.706 | 0.700 | **0.710** | |
+  | old judge, three seeds (rule: mean not above 0.648) | 0.663 / 0.652 / 0.629 | 0.656 / 0.669 / 0.698 | 0.706 / 0.672 / 0.680 | |
+  | whole-chart critic (rule: not above 0.70) | 0.714 / 0.653 / 0.667 | 0.690 / 0.671 / 0.678 | 0.663 / 0.680 / 0.661 | |
+
+  Silent quarter beats stepped (seed 0), Medium / Hard: now 0.423 / 0.433, one draft b5 0.427 / 0.457, b9 0.457 /
+  0.449 (human 0.342 / 0.364). *By the rules:* fails count (40%), fails "alike" (0.30), fails the judge; passes
+  overlap (up 0.004 on every seed - real for that yardstick) and the critic. *What was wrong in my reasoning:* the
+  stored one-draft run with "alike" at 0.21 predates not only the seed fix but the push going from 1.0 to 2.0; on
+  today's settings one draft gives 0.29, so the dial is worth 0.03 of the 0.12, not most of it. And being told the
+  count closes only a third of the count gap between one draft and eight (48% to 40%; the dial 32%): the model
+  treats the number as a hint. *What the reference runs do show:* one draft of the present model costs count
+  accuracy (48% against 32% far off) and overlap (0.700 against 0.706) and buys shorter fast runs and 2 repeating
+  bars a chart - the dial stays. *Stopped here, as the rule said.* Not tried: b9 as a drop-in with the eight drafts
+  (its better prediction and overlap would carry over; b8 was the same kind of better predictor and gained
+  nothing in the pipeline).
+  *A doubt about the judge column, checked next (queue48):* every variant today that redraws the rhythm scores
+  0.67-0.70 on the old judge - b8, the repeat bonus, one draft, b9 - against the baseline's 0.663 / 0.652 / 0.629,
+  and the one variant that keeps most of the baseline's draws (push off from Hard) reproduces its low third seed
+  exactly (0.629). That pattern is what a lucky baseline looks like: three draws that happen to sit low, reused in
+  every comparison, so that everything "gets worse". Three more generations of the adopted settings (seeds 3, 4,
+  5; 17 minutes) say whether the level is 0.65 or nearer 0.67. No adoption decision hangs on it - each rejected
+  trial failed another condition too - but the sentence "the judge got worse" under b8 and the repeat bonus does.
+  **Result (2:01 pm, queue48; `t2_seed3/4/5`, kept charts `runs/eval_seed3..5_test`): the first three seeds were a
+  low draw.** Six generations of the adopted settings:
+
+  | seed | 0 | 1 | 2 | 3 | 4 | 5 | mean | lowest - highest |
+  |---|---|---|---|---|---|---|---|---|
+  | old judge | 0.663 | 0.652 | 0.629 | 0.700 | 0.718 | 0.677 | **0.673** | 0.63 - 0.72 |
+  | ... rhythm measures only | 0.623 | 0.618 | 0.578 | 0.627 | 0.642 | 0.664 | 0.625 | 0.58 - 0.66 |
+  | ... arrow measures only | 0.642 | 0.619 | 0.557 | 0.662 | 0.640 | 0.642 | 0.627 | 0.56 - 0.66 |
+  | whole-chart critic, round 2 | 0.714 | 0.653 | 0.667 | 0.708 | 0.712 | 0.701 | **0.693** | 0.65 - 0.71 |
+  | overlap with the human chart | 0.706 | 0.706 | 0.707 | 0.714 | 0.708 | 0.708 | **0.708** | 0.706 - 0.714 |
+
+  *What it corrects, all written earlier today against three seeds:* (1) the old judge's level is 0.67, not 0.65,
+  and one generation lands anywhere from 0.63 to 0.72. (2) "The judge got worse" for b8 (0.690), the repeat bonus
+  (0.687), one draft (0.674) and b9 (0.686) is withdrawn: all sit inside the baseline's own range. Their
+  rejections stand on the other conditions each failed (b8: repeats no more; the bonus: favourites 54%, more steps
+  on silent beats; one draft and b9: step-count accuracy; the dial tolerance and the freeze rule: their counts did
+  not move). (3) Overlap is not "steady to 0.001": 0.706-0.714, so the +0.004 and +0.005 I called real for b9
+  and the bonus are not established. (4) Against the human-against-human floor (0.55-0.61, draws 0.53-0.69) ours
+  is 0.67 (0.63-0.72): 6 to 12 points above, not 4 to 9. (5) Every rule today of the form "three-seed mean not
+  above the baseline's" was a rule against a lucky baseline. *Lesson (mistake 35):* a baseline reused in every
+  comparison needs MORE draws than each thing compared with it, not the same number - its luck is paid again in
+  every comparison. The counts barely moved (same-tempo, seeds 0-2 then 3-5): Hard-up repeats 23.1 / 24.2,
+  different rhythms 48.8 / 47.0, alike 0.42 / 0.45, 16ths 14.2 / 14.0%, steps inside fast runs 12.2 / 12.2%; up
+  to Medium alike 0.32 / 0.34.
+- **Freezes on drum hits no longer discouraged: the count barely moves; idea 36 closed (12:26)** (`t2_freeze0`,
+  seed 0, against `t2_seed`). Jumps that also start a freeze: up to Medium 8.1% to 9.9% (human 15.7%), Hard up
+  10.3% to 11.1% (13.6%) - needed 12% in both, and the run with the repeat bonus, which has nothing to do with
+  freezes, moved it as far (10.2 / 10.8%): this is one seed's noise. Freezes as a share of steps rose past the
+  human one: 5.4 to 6.0% (human 5.3%), 4.8 to 5.6% (4.9%). Old judge 0.679 (0.663). So the 0.25 the instrument
+  rule takes off freezes on drum hits is not why jumps rarely start one; the arrow model itself gives jump-and-
+  freeze too small a chance, and one count worth 3-6 points on one measure is not worth retraining it. Closed.
+- **Queued noon (queue45, with the above): freezes on drum hits no longer discouraged** (`inst_bias` fourth value
+  0 in place of -0.25; seed 0, `t2_freeze0`; idea 36). *Why:* 8-11% of our jumps also start a freeze, 14-16% of
+  human ones (three seeds, above), and the instrument rule takes 0.25 off every freeze on a drum hit, which is
+  where it adds 0.25 to jumps. *Outcomes:* jumps that start a freeze at 12% or more in both difficulty groups with
+  the share of freezes within half a point of the human one and the judge inside its spread - run seeds 1 and 2,
+  then adopt; freezes overshoot - give the 0.25 back only to steps that are both (a few lines); the count does not
+  move - the rule is not the cause and idea 36 closes. *Cost:* 5 minutes. Small either way: one count, no detector
+  expected to move.
+- **Queued 8:10 am: how much do two generations of one setting differ?** (queue36; `seed=1`, `seed=2` through
+  `endtoend.py`, which now passes a seed on; kept as `runs/eval_seed1_test`, `eval_seed2_test`.) No decision
+  hangs on it; it sets the unit every later rule is written in (overlap, old judge, whole-chart critic, the
+  rhythm counts).
+  **Result (9:20 am): three generations of the adopted settings, seeds 0 / 1 / 2** (`t2_seed`, `t2_seed1`,
+  `t2_seed2`; 54 test songs, 233 charts; 161 up to Medium, 72 Hard-Challenge).
+
+  | yardstick | seed 0 | seed 1 | seed 2 | read differences under |
+  |---|---|---|---|---|
+  | overlap with the human chart | 0.706 | 0.706 | 0.707 | 0.003 |
+  | old judge | 0.663 | 0.652 | 0.629 | 0.04 |
+  | ... rhythm measures only / arrow measures only | 0.623 / 0.642 | 0.618 / 0.619 | 0.578 / 0.557 | 0.05 / 0.09 |
+  | whole-chart critic, round 2 | 0.714 | 0.653 | 0.667 | 0.06 |
+  | steps written per human step (B-E / Medium / H-C) | 0.984 / 1.015 / 1.012 | 0.963 / 0.991 / 0.999 | 1.018 / 1.012 / 1.037 | 0.05 |
+
+  Hard-Challenge counts, three runs then human: bars that repeat an earlier bar's rhythm 20.4 / 22.6 / 24.1 |
+  29.2; same step count as the bar before 26.7 / 29.6 / 28.8% | 32.8%; different rhythms per 100 bars 52.4 / 49.8 /
+  47.7 | 40.3; favourites 42.9 / 46.4 / 48.8% | 46.5%; sixteenths 16.0 / 15.9 / 16.1% | 13.1%; longest fast run
+  36 / 45 / 44 | 32; how alike a bar is to the next 0.43 / 0.42 / 0.43 | 0.33; steps follow intensity 0.78 / 0.80 /
+  0.80 | 0.78; fast same-panel repeats 3.46 / 3.73 / 3.08 | 3.03; freezes 4.8 / 4.8 / 4.9% | 4.9%. Up to Medium:
+  alike to the next bar 0.30 / 0.31 / 0.35 | 0.21; follows intensity 0.73 / 0.72 / 0.73 | 0.76; sixteenths 1.8 /
+  1.7 / 1.7% | 1.5%.
+  *What this settles.* (1) Overlap is the same to three places: the 0.713-0.714 of every earlier run was one
+  lucky shared sequence, and 0.706 is the level. (2) The adopted settings' old judge is 0.65 give or take 0.02,
+  against 0.697 for the shared sequence - the fix is worth about 0.05 there. (3) The whole-chart critic's "0.714"
+  is one draw; over three it is 0.68. (4) Gaps that are real, i.e. several times the spread: neighbouring bars too
+  alike in step count (both groups), too many different rhythms and too few repeating bars at the hard levels,
+  three points too many sixteenths at the hard levels, longer fast runs. Gaps that are NOT there: favourites,
+  freezes, same-panel repeats, steps following intensity at the hard levels. (5) With 72 hard charts a single run
+  moves "bars that repeat" by up to 3.7: one pipeline run cannot carry a rule of "+1.5" (b8's, below) - compare
+  against the three-run mean 22.3 and run b8 on three seeds too if it passes alone.
+- **Queued 8:15 am: b8, the half-bar model told two facts about repeating** (queue37; `copy_in` in `bars.inputs`
+  and `bars.train`, off for every existing model; `b6.py tune b8 4000 copy_in=true`). Three more inputs per
+  half-bar, worked out from the rhythms written so far: the half-bar before this one repeated its twin's rhythm;
+  this one's twin is the half-bar right after that twin; both. *Why:* see the capacity check above - these are the
+  two decisions the model is short on. *Rule, set before:* (alone, the 373 validation charts of chain_twins.py)
+  hard-level "repeats the bar 1, 2, 4 or 8 back" at least 0.41 (b5 0.370, human 0.497), agreement with the human
+  rhythm at least 0.708 (b5 0.711), validation "choices per half-bar" not more than 0.03 above b5's best at the
+  same number of rounds; then (whole pipeline, against `t2_seed`) bars that repeat at the hard levels up by 1.5 or
+  more, with overlap, old judge and steps per human step inside the spread queue36 measures. *Flat means:* knowing
+  the facts was not the obstacle; next is a "repeat bar N" entry in the stock. *Cost:* 9 minutes of training, 2 of
+  model-alone charts, 5 of pipeline.
+  *9:21 am: the first launch trained nothing* - b6.py read the model's name as a number of steps and stopped at
+  once (its `tune` command had never been run before; last night's runs of it were cancelled). Fixed; the whole
+  path was then tried on the processor (two training steps on the validation charts, save, load, generate: the
+  new inputs are saved with the model, and the full pass and the kept-work path write the same first 64
+  half-bars). Re-queued behind the release-matched critic (queue39), now with the pipeline part on seeds 0, 1 and
+  2 so it can be read against the three-seed baseline: the rule's "+1.5" becomes "the three-run mean of bars that
+  repeat at the hard levels above 23.8" (baseline mean 22.3).
+  **Result (10:32 am): flat where it was meant to help, worse on the judge; not adopted** (`runs/b8`,
+  `runs/b8_train.log`, `t2_b8s0/1/2`). *Prediction:* uncertainty per half-bar 2.74 at 4,000 rounds (b5: 2.82 at
+  its best) - the three inputs do help it guess the human rhythm. *On human history* (capacity check): up to
+  Medium the two short places are closed (twins alike 0.75+: 0.745 against a human 0.757; second half after a
+  repeated first half: 0.703 against 0.704); at Hard-Challenge barely (0.622 against 0.703; 0.615 against 0.670;
+  b5 0.608 and 0.599). *Alone on its own output* (373 validation charts): repeats the bar 1, 2, 4 or 8 back 0.604 /
+  **0.371** (b5 0.598 / 0.370; human 0.644 / 0.497; rule: 0.41), agreement 0.710 (0.711). *Whole pipeline, rerun 11:14-11:24 after the bug
+  of 10:09 (the 10:32 figures are withdrawn; these replace them) - three seeds each, b5 then b8:* overlap 0.706 /
+  0.706 / 0.707 against 0.703 / 0.705 / 0.707; old judge 0.663 / 0.652 / 0.629 against **0.697 / 0.678 / 0.694**
+  (every b8 run above every b5 run; on rhythm measures alone 0.623 / 0.618 / 0.578 against 0.656 / 0.635 / 0.669);
+  Hard-Challenge bars that repeat 22.3 against 22.1 (human 29.2), different rhythms per 100 bars 49.9 against 50.8
+  (40.3), 16ths 16.0% against 15.3% (13.1%), triplets 2.1% against 2.6% (2.7%), longest fast run 41.7 against 37.7
+  (32.1); up to Medium different rhythms 20.2 against 21.7 (17.6), favourites 81.4% against 80.0% (81.2%). So: a
+  better predictor that repeats no more and varies a little more. *Closes*
+  "the model lacks the facts" (idea 11). The quarter-by-quarter table had already said the gap is there from the
+  first bars; what remains is that a repeat is the product of two draws that must both land.
+- **Queued behind the rebuild and round 3** (queue29, 5:00 am). (1) profile_song.py on King Kunta: seconds per
+  stage as adopted, with 4 drafts per level (levels -1, 0, +1, +3; new setting `bars_asks`), 2 drafts, 1 draft, b3,
+  chooser. (2) *4 drafts in the whole pipeline* (`t2_d4`): adopt if overlap is within 0.003 of 0.714, steps written
+  per human step are within 2% of now in each difficulty group (one draft wrote 3-5% too few at the easy levels),
+  and the old judge is within one wobble; the gain is time only. (3) *b7 in the whole pipeline* (`t2_b7`), against
+  `t2_h1sj`, rule as written above.
+
+## Speed in the browser (from 2026-11-16, 1:45 pm; Skye: "we have roughly reached the performance we are going to
+reach ... can we then work on making everything run faster, make it so things are quick in browser and people can
+use this stuff with minimal delay")
+
+What a visitor waits for, in order: (1) the first visit's download - about 159 MB, of which the beat tracker is 83,
+the timing model 26, the arrow model 20, Python and the runtime the rest; (2) start-up of Python and the networks;
+(3) per song: reading the sound, the beat tracker, the timing model for every level, the rhythm for every level -
+only then are the levels shown; (4) arrows for the level picked. The site today runs Friday's chart writer with the
+step-by-step rhythm chooser (levels after 14 s for a 2-minute song on this Mac, 8 threads; 70 s with the bar
+network as it then was). The final chart writer (timing model v3e, half-bar rhythm model b5 with its kept work,
+freeze lengths from h1) is not on the site.
+
+- **Step 1, written 1:45 pm before running: measure, change nothing.** In the built-in browser on the local copy of
+  the site (`wrangler pages dev`, the same headers as Cloudflare, 8 threads), idle machine: a first visit with an
+  empty cache (bytes, seconds to "ready" - the download itself is local, so only the start-up part means
+  anything), then a 2-minute song (`songs/Dance Music`) and a 5-minute one (`data/demo_audio/Killers.mp3`):
+  seconds until the levels show, seconds to write one level, and the worker's own clock per stage
+  (`info.timing`). First for the site as deployed, then for the final chart writer exported as it stands
+  (`export_onnx.py` with the bar network, `vendor_web.py --working`). *Why:* to rank the levers by seconds, not by
+  guess (mistake 32). *What each outcome decides:* whichever stage holds most of the wait gets the first change -
+  the candidates are kept work for the rhythm network in the browser (it re-reads its whole window on every call
+  there), the same for the arrow network, a tenth-size beat tracker (also 75 MB less to download), weights stored
+  in 16 bits, loading the arrow network only when a level is picked, and writing only the levels asked for.
+  *Cost:* about 20 minutes; touches only generated files under `web/` and a temporary test folder there (deleted
+  after; the deploy refuses untracked files, so it cannot be published by accident).
+
+- **The beat tracker and tempo grid, re-measured with today's code (1:55 pm; Skye: "have we looked at how accurate
+  the beat tracker is and whether it can be improved at all?")** (`gridcheck.grid_stats`, songs whose human chart
+  has one tempo and no stops; the human chart's own beat lines are the reference; CPU). The tracker is Beat This!
+  as published (78 MB, never trained on our songs); what the generator uses is its beats after our own grid code
+  (one steady tempo fitted so that missed beats do not matter, slid onto the song's own sound starts, wandering
+  songs searched again in the audio, a jump in an edited song repaired).
+
+  | songs | same tempo as the human chart | human at double / half ours | something else | within 10 ms, of same-tempo songs (typical distance) | bars start where the human's do, of same-tempo songs | everything right |
+  |---|---|---|---|---|---|---|
+  | benchmark test songs (117) | 91.5% | 6.0% / 1.7% | 0.9% | 96.3% (1.4 ms) | 97.2% | 86.3% |
+  | pop test songs (53) | 84.9% | 1.9% / 1.9% | 11.3% | 100% (2.2 ms) | 93.3% | 79.2% |
+  | all stored, official arcade (877) | 92.0% | 5.1% / 1.3% | 1.6% | 99.3% (1.2 ms) | 96.9% | 89.2% |
+  | all stored, official home (560) | 95.9% | 1.6% / 2.1% | 0.4% | 98.9% (2.0 ms) | 97.2% | 92.9% |
+  | all stored, In The Groove (219) | 95.9% | 2.3% / 1.8% | 0 | 97.1% (2.0 ms) | 95.2% | 90.0% |
+  | all stored, fan-made packs (1,687) | 84.2% | 3.4% / 1.3% | 11.1% | 96.8% (2.0 ms) | 90.4% | 75.4% |
+
+  ("All stored" includes the songs the two constants were calibrated on; the first two rows do not.) The
+  "something else" songs (203 of 3,343): 42 are a triplet-time relation (human at 3/2, 4/3 or 3/4 of ours), 25
+  are 2-6% off, and 131 are unrelated ratios concentrated in a few fan packs (the first twelve all from one pack
+  of live worship recordings) - probably charts whose stated tempo does not describe their audio, not the
+  tracker. Songs whose human chart changes tempo or stops are 34% of the collection; we read 90% of them as
+  steady, and the human's steps still sit on our 16th-note lines (typical song 98%; under 70% on 10% of them,
+  against 8% of steady songs) - but that measure cannot see a shift of exactly a 16th, which is what most stops
+  are, so it flatters this group.
+  *Where there is room:* timing itself has none (1-2 ms). The errors are (1) the tempo read at half or double,
+  4-8% of songs - partly taste, and simple pulse counts fix only a fifth (idea 32); (2) the bar starting on the
+  wrong beat, 3% of official songs, 7% of pop, 10% of fan songs - this moves every bar pattern and every note
+  colour; (3) triplet-time songs, about 1%. *How:* the tracker has never seen our songs, and we hold exact beat
+  and bar lines for about 5,000 of them (the human charts' tempo and offset) - more dance-game music than its
+  authors had. Training it further on those is the one change aimed at (1) and (2) together. *And it meets the
+  speed work:* the browser wants the authors' small version (about 8 MB against 83; they report 88.8 against 89.1
+  on their own beat score - their figure, not measured here). First check: the small one as published through
+  this same table; then the small one trained further on our songs. Needs Skye's yes for the 8 MB download.
+
+- **Who made the beat tracker, and what has come since (looked up 2:00 pm; Skye: "is this the best song beat
+  finder? ... who published the research, was it extensive? could we beat it?")** [read: the paper's arXiv page,
+  2407.21658; BeatFM's, 2508.09790; search summaries for the rest]. *Beat This!*: Foscarin, Schlüter, Widmer
+  (Johannes Kepler University Linz - the group behind madmom, the standard tool before it), ISMIR 2024. Trained on
+  4,556 tracks from 18 collections (ballroom, pop, jazz, classical, solo instruments, drum recordings ...), each
+  in 22 sped-up / slowed / transposed versions; tested by 8-fold cross-validation and on a set never trained on
+  (GTZAN, 993 pieces, three seeds). On that set: 89.1% of beats right within the field's usual 70 ms (the best
+  before: 88.7), bar starts 78.3% (75.6). The small version (2M weights against 20M): 88.8 / 77.2. Their own
+  limits: "can still fail, especially for difficult and underrepresented genres"; beats that are right one by one
+  but do not keep one steady pulse through a piece (worse than the older method on that count); no figure for
+  half/double-tempo errors. *Since:* BeatFM (preprint, Sept 2025) puts a pre-trained music model of roughly a
+  hundred million weights or more underneath and reports 89.5 beats / 79.6 bar starts against 88.9 / 75.5 for Beat
+  This! as they re-ran it - too large for a browser, no release found. AlignBeat (preprint, Oct 2025): same
+  scores, steadier pulse. Osu2MIR (2025) takes beat and bar labels from osu! maps, i.e. the idea of using game
+  charts as labels exists; no training results found. *For us:* nothing found that is small, released and
+  better. Its weak points are ours too - bar starts (78% on their test; our grid code lifts what reaches the
+  chart to 93-97% when the tempo is right) and which pulse to call the beat. Our 5,000 songs with exact human
+  grids are as many tracks as its whole training set, all in our kind of music, labelled by the convention we
+  want. Not "a better beat tracker in general" (theirs covers classical and jazz; ours would not) - "a better one
+  for dance-game music, at a tenth of the size" is a fair bet.
+
+- **The authors' small beat tracker, as published, through our grid check: better than the large one (2:10 pm)**
+  (beats_alt.py; `small0`, 2.1M weights, 8.5 MB, downloaded with Skye's yes; beats kept in `data/beats_small0`;
+  499 held-out songs, of which 337 have a steady human tempo; the same grid code and constants as for the large
+  one. *Control:* the large tracker run again today through the same script gives exactly the stored beats on all
+  337.)
+
+  | songs | tracker | same tempo as the human | double or half | within 10 ms | bar start right | everything right |
+  |---|---|---|---|---|---|---|
+  | benchmark test (117) | large (in use) | 91.5% | 7.7% | 96.3% | 97.2% | 86.3% |
+  | | small | 95.7% | 4.3% | 98.2% | 98.2% | **93.2%** |
+  | pop test (53) | large | 84.9% | 3.8% | 100% | 93.3% | 79.2% |
+  | | small | 84.9% | 3.8% | 100% | 91.1% | 75.5% |
+  | all test (170) | large | 89.4% | 6.5% | 97.4% | 96.1% | 84.1% |
+  | | small | 92.4% | 4.1% | 98.7% | 96.2% | 87.6% |
+  | all validation (167) | large | 81.4% | 10.2% | 97.8% | 93.4% | 76.0% |
+  | | small | 87.4% | 4.2% | 97.3% | 93.2% | 80.8% |
+
+  Song by song over the 337: everything right with the large one 80.1%, with the small one **84.3%**; right with
+  the small one only 18, with the large one only 4 (if they were equally good a split this uneven would turn up
+  about 4 times in 1,000). What changes: 11 songs the large tracker reads at half the human's tempo are read at
+  the human's by the small one; 2 the other way round at double. By collection: official arcade 87.1% to 96.5% (85
+  songs), official home 90.7% to 94.4%, In The Groove 74.2% to 83.9%, fan packs 74.3% to 74.9%; pop is 2 songs
+  worse of 53 (noise). On this Mac's graphics chip: 105 ms per minute of music against 154; the browser, where the
+  size matters more, is still to be measured.
+  *What it means:* the first check had three outcomes written down (worse, equal, close enough to train); it came
+  out better, which I had not listed. A tenth of the size and fewer half-tempo errors on dance-game music.
+  *What it does not yet mean:* the timing model was trained on the LARGE tracker's opinion as one of its inputs
+  (`place.beat_features`), so swapping trackers changes what it is fed. Next: (1) the whole pipeline with the
+  small tracker (needs a setting for which tracker to load) - if overlap holds, adopt; if it drops, the timing
+  model gets a short further training on the small tracker's features; (2) train the small tracker further on our
+  ~4,600 training songs' human beat and bar lines and repeat this table; (3) whichever tracker wins goes to the
+  browser: 75 MB less to download.
+
+- **Step 1 result (2:15-2:45 pm): where the browser's time goes** (built-in browser, this Mac, 8 threads,
+  cross-origin isolated, files already kept by the browser; a second worker of the site's own `worker.js` driven
+  directly with its messages, so nothing lands in the song list; the worker's own clock per stage. The site as
+  deployed = `web/` as it is, on port 8824; the final chart writer = a scratch copy of the site with
+  `export_onnx.py --out` (bar network included, as the exporter makes it today) and `vendor_web.py --working`,
+  port 8826, launch configuration `stepchart-speedtest`. The export passed all its own equality checks.)
+
+  | seconds | deployed, 2-minute song | deployed, 5-minute song | final writer as exported, 2-minute song |
+  |---|---|---|---|
+  | start-up (Python + networks, files kept) | 1.7 - 2.0 | | 1.7 |
+  | reading the sound (decode, resample, spectrograms) | 1.0 | 2.8 | 1.0 |
+  | beat tracker (large) | 2.2 | 5.7 | 2.5 |
+  | timing model, all 19 levels | 6.7 | 17.9 | 7.5 |
+  | rhythm: step-by-step chooser / bar network | 1.5 | 4.8 | **147.5 + 5.6 of Python** (3,572 calls, 41 ms each) |
+  | tempo grid | 0.1 | 0.1 | 0.7 |
+  | **until the levels show** | **11.4** | **31.2** | **164.8** |
+  | arrows for one level (level 9) | 1.1 (293 calls) | 3.2 (783 calls) | 1.2 (308 calls) |
+  | arrows for all the other levels | 7.8 (9 levels) | 41.1 (15 levels) | 5.2 (8 levels) |
+  | levels offered | 10 | 16 | 9 |
+
+  (The last column was timed while Skye clicked in that tab; it is 13 times the deployed one, so that does not
+  change the reading.) *Reading:* (1) with the final writer the bar network is nine tenths of the wait: in the
+  browser it still re-reads its whole window of up to 128 half bars on every call - the thing `bars.cached` cured
+  on this machine this morning (45 s to 8 s). 188 calls a level, and it runs for all 19 levels although this
+  song is offered 9. (2) After that the timing model (0.35-0.95 s a level, 19 levels), then the beat tracker.
+  (3) Arrows for the level picked are already about a second. (4) The download is 182 MB with the bar network
+  (159 without); the beat tracker is 83 of it.
+  *Plan, in order of seconds saved:* (a) the bar network with kept work in the browser (a "one new half bar"
+  version of the network that takes and returns what each layer made of the earlier ones); first a
+  micro-benchmark of that one call in the browser, because moving the kept work in and out of the network costs
+  time there too - if a call stays above about 10 ms the design changes; (b) do not write levels the song is not
+  offered, and show each level as soon as it exists, easiest first, instead of all at the end; (c) the small beat
+  tracker (it is also the more accurate one: entry above); (d) the timing model per level as needed, then on the
+  graphics chip where the browser has one, or with 8-bit weights; (e) weights stored in 16 bits to halve the
+  download.
+
+- **The bar network as "one new half bar" in the browser: 165 s to 36 s before the levels show (2:50-3:30 pm)**
+  (bars_step.py, step_parity.py, bench_worker.js; all in a scratch copy of the site, nothing in `src/` or `web/`
+  changed yet). The network exported with one more input and output: what each of its 6 layers made of the earlier
+  half bars (keys and values, 12 kB per row per half bar), which the worker keeps between calls; the Python side
+  sends only the part of the window not read yet, by the same rule as `bars.cached` (one half bar added: that
+  one; window slid: its newer half afresh; else all).
+  *Equality:* against the whole-window model on 40 half bars, largest difference 6e-6; and the whole analysis of
+  a song on this machine, PyTorch with `bars.cached` against ONNX Runtime with the step network: identical levels
+  and identical step times, 3,572 calls of which 38 started afresh.
+  *One call:* on this machine (ONNX Runtime, 8 threads) 1.5-2.8 ms against 8.6-16.2 for the whole window; in the
+  browser 4.4 ms with 16 rows (2.0 with few kept, 4.7 with 64-128), 6.8 on one thread, 2.3 with 8 rows (four
+  drafts) - against 41 ms a call as exported today.
+  *Whole song in the browser* (2 minutes; timed while a GPU run was going, so read as "about"): levels after 36 s
+  (165): bar network 18.8 s (147.5), its Python side 6.0, timing model 7.6, beat tracker 2.1, the rest 1.8.
+  (The levels differ from this machine's for that file - 9 against 10 - because my test driver let the browser
+  resample 44.1 kHz sound; given the same samples the two are the same, as the equality run shows.)
+  *What is left, and a fork.* All 19 levels are asked for and each builds on the one below, 188 calls a level,
+  so even with every stage trimmed a 2-minute song stays near 25-30 s before the levels show, a 5-minute one over
+  a minute. The site as deployed takes 11 s and 31 s. Two ways on: (A) keep "all levels first", show each as it
+  is finished, easiest first (level 9 after about 15 s); (B) pick the level first: the song's tempo and a quick
+  estimate of the levels it can carry after about 3 s, then only the picked level and one level from each easier
+  difficulty are written (3-5 levels instead of 19: about 6-8 s to a playable chart for a 2-minute song), the
+  rest when asked for. B is how the benchmark has always been run (the human chart's 4-5 levels per song, not
+  19), and the local tool can be asked for the same levels, so "browser = local, byte for byte" holds per
+  request; what changes is that the list of levels is an estimate until a level is written, and a level written
+  alone is not the chart the 19-level ladder would give. Skye's call.
+
+- **The small beat tracker in the whole pipeline: holds; adopted (2:51 pm)** (queue50; `beats=small0`, seeds 0-2,
+  `t2_smalls0/1/2`, kept charts `runs/eval_smalls*_test`; against the six large-tracker seeds. Identity run before
+  it, with the tracker now named by a setting: 7 of 7 files equal.) *Rule written before:* overlap not below
+  0.706, the old judge inside the baseline's range, at least as many test songs at the human chart's tempo.
+
+  | | large tracker, six seeds | small tracker, three seeds |
+  |---|---|---|
+  | test songs read at the human chart's tempo (of 54) | 50 (3 at half, 1 other) | **53** (1 at half) |
+  | overlap with the human chart | 0.708 (0.706-0.714) | 0.710 (0.709-0.711) |
+  | ... Beginner-Easy / Medium / Hard-Challenge | 0.702 / 0.707 / 0.718 | 0.699 / 0.713 / 0.726 |
+  | old judge | 0.673 (0.63-0.72) | 0.685 (0.66-0.70) |
+  | whole-chart critic, round 2 | 0.693 (0.65-0.71) | 0.662 (0.645-0.684) |
+  | steps per human step, typical, by group | 0.99 / 1.01 / 1.01 | 1.00 / 1.03 / 1.03 |
+
+  All three conditions hold, so the timing model takes the small tracker's opinion as it is (it was trained on
+  the large one's) and needs no further training for this. `runs/meta.json` gets `"beats": "small0"`
+  (`calibrate.py` too; the settings before are `runs/meta_r19.json`); `nets.torch_runner` and `export_onnx.py`
+  read it. *What changes for a player:* about one official-style song in twenty no longer comes out at half
+  tempo; every song's grid moves a little (the two trackers' beats are not identical), so charts are not the same
+  files as before - the library is not rebuilt yet. *Still to do with it:* train it further on our own songs'
+  human beat and bar lines (the pop and fan-pack songs are where it is no better than the large one).
+- **Skye's answer to the fork (2:40 pm): all levels, made fast** ("Would rather it be fast and just generate all
+  the levels, that seems more straightforward ... odds are high they will want to generate multiple levels"). So
+  the flow stays as it is and every level is written; the work is to cut the whole ladder's time. Where a
+  2-minute song's 36 s goes now, and what each change should take off (browser, this Mac; to be re-timed on an
+  idle machine after each):
+
+  | stage | now | change | expected |
+  |---|---|---|---|
+  | bar network, 3,572 calls of 16 rows | 18.8 s | four drafts a level instead of eight (8 rows: 2.3 ms a call against 4.4; passed its rule on 11-16 morning as `t2_d4`, to be re-run on three seeds with today's code) | about 9 s |
+  | its Python side | 6.0 s | the scaled features of a chart made once instead of for every half bar written (a third of that function's time here); four drafts halve the rest | about 2.5 s |
+  | timing model, 19 calls | 7.6 s | all levels of a window in one call; then the graphics chip where the browser offers one | 4 s, then 1-2 s |
+  | beat tracker | 2.1 s | the small one (also 75 MB less to download) | about 0.4 s |
+  | everything else | 1.8 s | | 1.8 s |
+
+  About 18 s for all 19 levels of a 2-minute song without the graphics chip, and each level shown as soon as it
+  is written (easiest first), so the first is playable after about 4 s. Every change either leaves the charts
+  identical (checked by the exporter's equality run and an identity run here) or gets a three-seed benchmark.
+  *Queued behind the small-tracker run:* the prepared patch (patch_step.py: `bars.unread` shared by `bars.cached`
+  and the exported step network, `nets.ort_runner`, `export_onnx.py`, `webgen.py`, `web/worker.js`; features
+  made once per chart; the tracker named by the setting `beats`), then an identity run, then the export with its
+  equality checks.
+
+- **The step network and the small tracker in the real code; the test site re-timed on an idle machine (3:10 pm)**
+  (patch_step.py: `bars.unread` - the bookkeeping, now shared by `bars.cached` and the exported network;
+  `nets.ort_runner`; `export_onnx.py` exports the bar network as "one new bar" with `bars_kv` in the settings and
+  takes the tracker from the setting `beats`; `webgen.py` sends only the unread part; `web/worker.js` keeps the
+  kept work; `rhythm_steps` makes a chart's scaled features once. Also `export_onnx.py` now ships the
+  freeze-length model `h1` as a data file and `vendor_web.py` ships `holdlen.py` - both were missing for the
+  final writer.)
+  *Identity on this machine after the patch:* 8 test songs with the large tracker named: 7 of 7 chart files
+  equal to this morning's baseline; with the small tracker (now the setting): 7 of 7 equal to the small-tracker
+  run made before the patch.
+  *The exporter's own checks:* every network's recorded requests answered again by ONNX Runtime - beats 7e-5,
+  timing 1e-6, arrows 1e-5, bar network 1.2e-5 over 3,116 real requests (through the kept-work bookkeeping);
+  beat and bar times identical; arrows identical. One check changed: "whole analysis, levels and step positions
+  identical" failed with the small tracker - 8 of 9 levels identical, 3 steps of 392 different in the ninth.
+  Looked into before touching it (flip_check.py): with ONLY the bar network from ONNX Runtime the whole analysis
+  is identical, request for request; with every network from ONNX Runtime the timing model's output differs by
+  1.8e-5 and a step sitting on a threshold falls the other side. So the check now asks for the same levels and
+  98% of every level's steps (99.2% here), and says why; the exact check of the bar network is the replay.
+  *Browser, idle machine, files kept, 8 threads* (scratch site: this export, `vendor_web --working`):
+
+  | seconds | 2-minute song | 5-minute song |
+  |---|---|---|
+  | until the levels show | **26.4** (165 as first exported; site as deployed 11.4) | **55.0** (deployed 31.2) |
+  | bar network | 12.9 (3,116 calls, 4.1 ms) | 23.6 (4,940 calls, 4.8 ms) |
+  | its Python side | 3.0 (6.0 before features were made once) | 5.1 |
+  | timing model, 19 levels | 7.5 | 19.6 |
+  | beat tracker (small) | 1.4 (large: 2.2) | 3.9 (5.7) |
+  | the rest | 1.6 | 2.9 |
+  | arrows for one level | 1.2 | 3.2 |
+  | first visit's download | 109 MB (182 as first exported; deployed 159) | |
+
+  *Next:* four drafts instead of eight (queue52, running: `bars_asks=[-1,0,1,3]`, seeds 0-2, against the three
+  small-tracker seeds). *Rule:* adopt if overlap is 0.706 or more, typical steps per human step within 3% in
+  each difficulty group, charts more than 15% off the human count not up by more than 5 points, and the old
+  judge inside the range of the nine baseline runs (0.63-0.72). It halves the bar network's rows: 2.3 ms a call
+  in the browser against 4.4. Then the timing model, which is now as large as the rhythm on long songs.
+
+- **Levels shown one by one: built halfway, then dropped at Skye's word (3:30 pm)** ("I don't need this fancy
+  stuff, its fine if things arrive when everything is done, as long as that is fast"). The page, worker and
+  wrapper changes were taken out again (patch_stream.py and patch_stream_gen.py are kept in `research/scratch/`,
+  unapplied, should it ever be wanted). What counts is the total until all levels are there.
+- **The timing network beside the bar network (3:40 pm, written; generator part waits for queue52)**. After the
+  step network the timing model is the largest single stage on long songs (19.6 s of 55 on the 5-minute song,
+  7.5 of 26 on the 2-minute one), and all of it ran before the first half bar of rhythm. Its level-dependent half
+  now runs in a second worker (`web/placer.js`) with threads of its own; `web/worker.js` hands it each batch of
+  windows once and asks for every level at once, in the order the generator will ask. The generator's matching
+  change (patch_late.py, prepared): with the bar model and no separated instruments, only the hardest level's
+  timing is asked before the rhythm starts (it settles where the chart begins and ends); each other level's is
+  asked just before that level's rhythm. Same requests and answers in another order, so the charts must be
+  identical - identity run and the exporter's checks decide. Machines with fewer than four cores, or pages
+  without threads, keep the old path. *Expected:* the wait becomes roughly the longer of the two stages instead
+  of their sum - about 7 s off the 2-minute song and 15 off the 5-minute one on this Mac. *First check done:* with
+  the generator unchanged the helper path gives the same levels and step counts as before.
+
+- **Four drafts instead of eight: passes, adopted (3:25 pm)** (queue52; `t2_d4s0/1/2` against `t2_smalls0/1/2`,
+  both with the small tracker; rule above). Overlap 0.712 / 0.710 / 0.710 (eight drafts 0.711 / 0.709 / 0.711);
+  typical steps per human step unchanged in every group; charts more than 15% off the human count 34 / 37 / 39%
+  (31 / 35 / 35%: up 3 points, allowed 5); old judge 0.690 / 0.703 / 0.701 (0.695 / 0.702 / 0.659; range of the
+  nine baseline runs 0.63-0.72); whole-chart critic 0.669 / 0.665 / 0.662 (0.684 / 0.645 / 0.657). The counts
+  are the same within their spread, except steps inside fast runs at the hard levels, 14.2% against 13.1% (human
+  9.2%): a little worse. `runs/meta.json` and `calibrate.py`: `"bars_asks": [-1, 0, 1, 3]` (the settings before:
+  `runs/meta_r20.json`). What it buys: the bar network's rows halve - in the browser 2.6 ms a call against 4.1.
+- **Timing asked level by level (patch_late.py, applied 3:26 pm)**: `generate.timing_steps` asks only the hardest
+  level's timing before the rhythm starts and each other level's just before that level's rhythm (bar model, no
+  separated instruments). Identity: 8 test songs, 7 of 7 files equal to the four-draft run made before the patch.
+- **The exporter's whole-song check, again (3:30 pm)**. With four drafts the all-ONNX analysis gave one level more
+  than PyTorch. Taken apart (three runs: ONNX for the bar network only, for the timing network only, for
+  everything): the first two are identical to PyTorch request for request; only with the beat tracker also from
+  ONNX do they part, and before the first differing draw the bar network's scores already differ by 2.3 - not
+  rounding in the network, but a yes/no decision upstream falling the other way (which earlier bar "sounds most
+  alike", from features that differ in the fifth decimal). So equality of a whole free-running analysis between
+  two runtimes is not a property this generator has, and never was beyond luck. The exporter now checks (a) the
+  whole analysis with only the bar network from ONNX Runtime: identical to the step (this is the exact test of
+  the new network and its bookkeeping), and (b) with every network from ONNX Runtime: three quarters of the
+  levels shared and their step counts within 10% (a wiring check). WEBSITE.md's "byte for byte" claim holds for
+  each network given the same inputs, not for whole songs; to be reworded when the site is next described.
+- **Browser, idle machine, after four drafts (3:35 pm)** (scratch site; second worker off):
+
+  | seconds until the levels show | 2-minute song | 5-minute song |
+  |---|---|---|
+  | site as deployed (Friday's writer) | 11.4 | 31.2 |
+  | final writer, as first exported | 164.8 | - |
+  | + step network, small tracker, features once | 26.4 | 55.0 |
+  | + four drafts | **19.8** | **40.2** |
+  | of which: bar network / its Python / timing model / beat tracker | 8.1 / 1.7 / 7.0 / 1.3 | 13.8 / 2.7 / 17.2 / 3.5 |
+
+- **The timing network in a second worker on the processor: not worth it; off (3:50 pm)**. As first wired (both
+  workers on 8 threads) the 2-minute song took 25.1 s against 19.8 without it and the 5-minute one 49.8 against
+  40.2: the helper's threads crowd out the bar network's (its stage went from 8.1 s to 18.5 s). With the cores
+  split by hand (main / helper threads): 4 / 4: 17.5 s; 4 / 6: 20.6; 2 / 8: 44; 1 / 8: 67 (single runs, with Skye
+  clicking in the tab). So at its best it buys a tenth on a 12-core machine and costs elsewhere. The code stays
+  switched off (`worker.js?beside=1`): the same hand-over is what a helper on the graphics chip needs, where it
+  would not compete for cores. *That* is the next question for Skye: it needs the WebGPU build of ONNX Runtime
+  Web (same package and version as the site's runtime; about 25 MB more for browsers that can use it).
+
+## Measuring mistakes made, so they are not repeated
+
+1. **The critic miscounted bar lines** (R8, 11-13). Positions read back from a written file were off by a hair, so
+   a step exactly on a bar line was sometimes counted in the bar before. Only our charts went through a file, so
+   "our rhythms repeat half as often" (12 against 24–29) was false for most of a day, and three fixes were built
+   against it. *Lesson: if only one side of a comparison passes through a tool, check the tool gives back what went
+   in; and confirm a gap with a second, independent measure before building against it.*
+2. **Tuned and judged on the same 30 songs** (R14). The first bundle took the judge from 0.784 to 0.702 on 30
+   validation songs, then came out worse on the test songs. Thirty songs (about 120 charts, wobble 0.03) were too
+   few. *Lesson: do not tune on a set whose wobble is as big as the effect.*
+3. **The judge was compared across different sets of measures** (R14). The newer results carried a measure the
+   older ones lacked, and a judge given one more measure can only score higher. *Lesson: compare judge scores only
+   from the same code with identical measures.*
+4. **Half-tempo songs faked long runs** (R15). On 4 test songs we chart at half the human's tempo (92.5 against
+   185), so the human's 8th notes count as our 16ths and those charts showed runs of 100–300. Without them the
+   longest run was 14.8 against the human 12.5 before the fix and 9.8 after: the fix overshot, on a problem two
+   thirds the size it looked. *Lesson: check tempo agreement before comparing anything counted in note values.*
+5. **Dynamics was applied before the chart's start and end were decided** (R15). It lowered the model's confidence
+   in quiet intros and outros; on one song the last 94 s lost every step, and songs with long silent-chart
+   stretches went from 16% to 30%. *Lesson: settle where a chart starts, ends and has music first; reshape after.*
+6. **The duplicate check dropped 140 real songs** (Data). Stripping non-English characters made Japanese titles
+   look identical. Caught only because human-vs-human agreement came out absurdly low. *Lesson: an absurd number
+   is a bug report; look at what a filter removes.*
+7. **A check that could not fail** (DNW). Counting any separated instrument as "something audible" passed 87% of
+   all beat and half-beat positions. *Lesson: measure how often a detector fires on arbitrary positions.*
+8. **A test with the answer's history promised more than the build delivered** (R7). Handed the human's true
+   earlier steps the predictor cut error by 20.4%; the first real chooser scored 0.763 against 0.780 without it,
+   because it trusted a history it does not have. *Lesson: a test that sees the answer is an upper limit; fit on
+   the model's own output.*
+9. **An over-fitted add-on read as a result** (R6a). The small network scored worse with every richer sound
+   description, but it over-fits on 325 songs. *Lesson: "inconclusive" is not "no"; the restrained version settled it.*
+10. **An average hid the runaways** (DNW). The +0.2 jump nudge matched the average jump rate while 17 of 185
+    charts ran to 40% jumps or 30% holds. *Lesson: look at the spread across charts, not only the mean.*
+11. **A label that depended on stray steps** (R13). Level was counted from first to last step, so two charts with
+    nearly the same steps were labelled 6 and 11. *Lesson: measure over the same stretch of song for every level.*
+12. **Settings picked by eye** (R12, R13). `bars_sure` at 20%, then 5%: "three songs, one run each, chosen after
+    looking: a setting picked by eye, not a measurement". *Lesson: say so wherever the setting is quoted.*
+13. **A setting that won alone lost in the whole pipeline** (R13). Draw 0.9 was best for the bar model alone
+    (judge 0.711) and worse inside the generator (0.830 against 0.775). *Lesson: decide dials by the full run.*
+14. **Changes bundled and never separated** (R1, R14). v1 → v2 and v2 → v3 each changed three things at once; the
+    R14 bundle changed seven settings. *Lesson: what each change is worth is not known; do not quote it as if it were.*
+15. **A scare from thirty songs** (R15). b3's Medium charts looked too sparse in quarter notes (65% against 74%);
+    on the 62 test songs it is at the human figure. Part was the release style the generator writes in.
+    *Lesson: before chasing a gap, check the comparison group is the right one and the sample is big enough.*
+16. **Adopted against the rule set beforehand** (R14). The rule was "only if no worse on the test songs"; the
+    judge went 0.788 → 0.811 and the bundle was adopted anyway as a judgement call. *Lesson: when a pre-set rule
+    is overridden, record it as overridden, as the README does.*
+17. **A rule that fired on the wrong songs** (R15). The vocal-following rule fired on ten instrumental tracks,
+    because the separated "vocals" part there is faint leakage of the lead instrument. *Lesson: check that a
+    separated part is really what its name says.*
+18. **A score read past its ceiling** (R1, R12, KL). Overlap fell from 0.769 to 0.711 with the bar model and is
+    read as "one charter's chart"; the score cannot tell that from "worse", and whether the steps we now disagree
+    on sit on real sounds has not been checked. *Lesson: once past the two-humans ceiling, overlap needs a second
+    check beside it.*
+
+Added after the README snapshot (2026-11-15):
+
+19. **The judge was used as a quality score.** Fed human charts damaged on purpose, it rates random arrows (0.03)
+    and a four-bar loop (0.18) as more human than real charts (0.34). *Lesson: before trusting any quality score,
+    damage human charts on purpose and check the score moves the right way, dose by dose.*
+20. **"The sum of the timing curve is the expected number of steps."** It counts every step 1.5 times (training puts
+    a quarter on each neighbouring 10 ms frame). The vocal-following rate was built on that sum, so it asks for 1.5
+    times the model's expectation; it happened to work. *Lesson: check a derived quantity against a known count.*
+21. **Four runs died on songs with no beat-tracker file** (1,484 of 5,933 training songs have none). *Lesson: filter
+    on the file existing, not on the index.*
+22. **A training run was continued with the wrong level scale** (the model was trained on each pack's own numbers,
+    the first restart told it unified ones). *Lesson: read a saved model's settings before continuing it.*
+23. **The computer slept for four hours mid-run** (jobs paused, nothing lost). *Lesson: wrap long jobs in
+    `caffeinate -i`.*
+24. **A check column showed the old model's numbers under the new model's name** (11-15 evening). The King Kunta
+    check for the retrained timing model printed "drums really removed" from a file saved for v3, so it read
+    0-2 sure moments per 5 s and looked as if v3e only worked on the training trick. Rerun with v3e itself on truly
+    drum-free audio: 7-9. *Lesson: a check that mixes stored and fresh numbers must say which is which; recompute
+    every column for the model under test.*
+25. **A stand-in that is valid for one model is not valid for a model trained on it.** Turning the drums down inside
+    the spectrogram agreed with real drum removal for v3 (0.93). v3e was trained with exactly that trick, and on King
+    Kunta the stand-in then showed 10-14 sure moments where real removal shows 7-9. *Lesson: once a stand-in is used
+    in training, test on the real thing (drumfree.py).*
+26. **"Contrast" fell, and I read it as flatter charts** (11-16, midnight). Three things were wrong with the
+    comparison. Stretches with no steps at all make steps-per-10-seconds vary more, so removing dead stretches
+    lowers the number. The "top chart" compared was two levels harder after the rebuild than before. And one song's
+    figures swing with the style the generator draws for it (King Kunta's middle-level link with intensity: +0.33
+    under one style, +0.64 under another, same settings). Charted like for like, tonight's settings have more
+    contrast, not less. *Lessons: compare the same level; a spread measure must not reward empty stretches; never
+    conclude from one song without fixing the style.*
+
+27. **Three coarse rates matched, and I called freezes "repaired"** (11-16, 2:30 am). `hold_fit` was set until
+    before / on / past the next step and the mean length matched human charts, and the critic of the day dropped
+    from 0.85 to 0.79. A critic trained afresh was back at 0.887, on freeze lengths alone: per-chart reuse of a
+    length and the dependence on the distance to the next step were both still off, and neither was among the
+    rates I had matched. *Lessons: a fix made against a critic is judged by a critic trained after the fix, never
+    by the one it was made against; and before patching a model's output, read how that output is trained - the
+    cause (a side branch on a frozen state with smoothed targets) was three lines in `arrows.py`.*
+28. **A dial tuned on a symptom** (found 11-16, 4:30 am). `jack_bias` 0.3 was set on 11-13 to bring fast same-panel
+    repeats down to the human rate. The excess was caused by over-long freezes; when those were fixed the dial
+    pushed the rate to 0.6 of human and the judge got worse. *Lesson: when an upstream part changes, every dial
+    set downstream of it is suspect; re-measure each without the dial before keeping it.*
+29. **A human reference of 56 charts for a habit that differs between releases** (11-16). "A step within 0.15 s of
+    a freeze's end, levels 1-5: human 4%" was measured on the test songs' human charts and chased for a day
+    (`hold_fit_easy`). Over all arcade training charts the matching figure is two to three times higher and by
+    release it runs from 5% to 62% (for the commonest case); the default release our generator imitates is at the
+    high end. *Lesson: before chasing a gap to "human", check how much human charts of different origin differ on
+    that measure; if they differ more than we do, the target is a style choice.*
+30. **Three critic rounds on the models in a harness, none on what ships** (found 11-16, 7:50 am). The harness
+    (`critic.py`) seeds each chart separately; the pipeline seeded every chart with the song's seed, 0. Every
+    chart of every song drew its arrows from one random sequence for three days, and "the critic is at 57%" was
+    about to be read as "little left to find". *Lesson: point the detector at the output of the shipped path; and
+    before any detector, lay the first few arrows of fifty charts side by side.*
+31. **"Within one wobble" rules against a wobble that was too small** (11-16). The old judge's quoted wobble
+    (0.013-0.020) is what re-fitting it on the same charts gives. Two generations of the same settings scored 0.697
+    and 0.720. Until the shared random sequence was fixed, every run of one setting produced the same charts, so
+    the spread between generations had never shown itself - which also made every earlier A/B comparison look
+    more exact than it was, and means overlap figures quoted to three places (0.713 against 0.714) agreed only
+    because the dice were the same. *Lesson: measure the spread between generations before writing a rule in
+    units of it.*
+33. **A trial switch that changed the baseline** (11-16, 10:09). A new variable took the name of one the function
+    already used; with the switch off the code still ran, without one of its limits, and four runs were compared
+    against a baseline they no longer shared. *Lesson: after any edit to the generator, even one meant to do
+    nothing when off, write one song with the old and the new code and require the same file, before queueing a
+    run. And a trial path gets its self-check before its first run, not after its first crash.*
+32. **Speed by guessing** (11-16). "Fewer drafts" was tested twice as the way to go faster before anyone timed the
+    stages. *Lesson: profile first; count calls as well as seconds.*
+35. **A baseline of three draws, reused in every comparison** (11-16). The adopted settings' old judge came out
+    0.663 / 0.652 / 0.629 on seeds 0-2, and five trials were judged "worse" against that mean; seeds 3-5 gave
+    0.700 / 0.718 / 0.677. *Lesson: the reference everything is compared with gets at least twice the draws of
+    any one trial, and a rule is written against its range, not its mean. If every variant "gets worse", suspect
+    the baseline before the variants.*
+34. **A fix checked for false alarms and not for whether it helps** (11-16, 10:15 to noon). The beat-jump
+    correction was built on one song, then checked by counting how often it fires on songs with a steady human
+    chart (0 in 570) - on a sample of 870 of 5,096 songs, and without once asking whether the grid fits the human
+    chart better where it does fire. Asked that way, on every song, it fired on 48 and made the fit worse on
+    average; it corrected the wrong side whenever the grid fitted the later part. It ran in the local app for two
+    hours. The identity check written after mistake 33 caught it by accident (one test song's charts changed).
+    *Lesson: a correction is tested where it acts, against the reference, on every case there is - "does it make
+    things better when it fires", not "does it stay quiet when it should". And a fix built from one example gets
+    its mirror image as a test case before anything else (here: the jump early in the song instead of late).*
+
+### Numbers the README gives two ways
+
+- v3 alone on the benchmark, one cut-off per difficulty: 0.781 (R1) and 0.780 (R7 table, DNW).
+- Pop test songs: 71 (Data), 65 songs / 241 charts (R1), 53 (R2). Probably subsets; not explained.
+- Jumps squeezed between fast neighbours at H-C, whole charts, same 62 songs: 25% vs human 15% (R4), 33% vs 15% (R10).
+- "How it works" step 4 says a returning bar gets the earlier arrows back with a 7% chance; R14 sets `echo_copy`
+  to 0 ("no more exact copies") and adopts it.
+- A typical hard chart's 16th notes under the fair reward: "4%" against a human "13.5%" (R15 text, DNW); R15's
+  table gives 5.1% typical against 12.3% typical (9.1% against 13.1% over all steps).
+- Hard charts' favourites with b3: 50%, human 47% (KL); 52.4–52.6%, human 46.5% (R15 table).
+- KL still lists "Hard has too few 16th notes" and "charts start about 0.7 s before human ones" (both from R4);
+  R15's table has H-C 16ths at 14.0% against 13.1%, and R12 has the first step at 7.7 s against 8.0 s.
+- "4 of the 54 test songs" (R15) against 62 test songs everywhere else (54 is the number of Hard charts in R4).
+- Moving the double-tempo rule from 100 to 80: "costs 0.6 points" (Data) against 93% → 91% on the 117 test songs
+  (R2). Tempo agreement at 80 is 91% / 85% pop in R2 and 91.8% / 81.9% pop in R15; the song sets are not stated.
+- The judge for the same b2 generator on the test songs: 0.775 (R13) and 0.788 (R14, "before"). R14 explains it:
+  a measure was added.
+- The validation judge for the chooser generator: 0.886, then 0.881 with the echo rules (R11); 0.884 (R12).
+  Rhythm judge 0.854 (R11) and 0.858 (R12).
+- b1 alone: agreement 0.712, rhythm judge 0.714 on 739 charts (R12); overlap 0.706, judge 0.767 on 788 charts
+  compared on the 48-position grid (R13).
+- R10 and KL say two fixes for the long runs and rare rests were tried and removed; DNW describes only one (telling
+  the chooser its run length). KL's "two attempts to fix this failed" also predates R14 and R15, which shortened runs.
+- The bar-by-bar rhythm model is listed in DNW as an idea that was dropped; R12 builds and adopts it.
+- Pairs of human charts of the same song and difficulty: 97 (R1) and 596 (R8). Validation songs: 325 (R6), 243 (R7).
+- Grid slide check: 95% in R2's table, "unchanged (96%)" in the sentence below it.
+
+## Open questions the README names
+
+- **Is any of it fun?** Every number is "resembles a human chart". One person has played; no blind play test; no
+  ratings recorded; nothing played on a pad; nobody has played the eight styles. (R5, R10, KL)
+- **Shortening a long song to about two minutes without an audible jump** — one unbroken stretch, or a cut only
+  between two repeats of the same section. (R9, KL)
+- **Why whole generated charts bring arrows back for repeated music less often than a4 does on human rhythms**
+  (13% vs 29%, 10% vs 19%): "not yet known". (R8)
+- **Did overlap fall with the bar model for a good reason?** Whether the steps we now disagree on sit on real
+  sounds has not been checked. (KL)
+- **Reading slow songs at double tempo** (`double_below`): helps official-style songs, hurts pop; left off, not
+  played. (R15)
+- **Stretches of 8 s or more with sound but no steps** on about a fifth of full-length songs with the bar model
+  (human a tenth). Combining the two rhythm models is "not yet addressed". (R14, R15, KL)
+- **Lonely steps**: one to five isolated steps per 30 s in beatless stretches, from both models. (KL)
+- **Hard charts**: longest fast run 10 steps against the human 5; still lean a little on favourite rhythms; AAAA
+  four-bar phrases 16.9% against 5.3%. (R14, R15, KL)
+- **A direct density dial** (shift the timing model's confidence until the count fits) instead of eight drafts:
+  not built. (R15)
+- **Triplets and swing only partly**: about half as many such steps as human charts, mostly in harder levels; the
+  stock holds only 47% of the triplet bars humans write. (R13, KL)
+- **The timing model is a drum follower.** A vocal going hard over a full beat changes nothing but the dynamics
+  nudge; music where a melody carries the rhythm is a limit. (R15, KL)
+- **Dynamics and vocal-following are taste, not benchmark**: built from one song's evidence, neutral on the judge,
+  played on one song. The intensity curve is loudness only; it knows nothing of tension or lyrics. (R15, KL)
+- **Every chart gets about the average share of jumps and freezes**; human charts vary twice as much, and the
+  song predicts only 7–10% of it. (R10, KL)
+- **The judge still tells our charts from human ones about 80% of the time**, with no single measure giving us
+  away. What is it still seeing? (KL)
+- **About one song in ten still gets a flawed tempo grid** (double or half tempo, or a chart in triplets). (KL)
+- **Whole songs are longer than anything in training** (99% of training charts are under 125 bars), and levels were
+  calibrated on 1:45 cuts, so five minutes at level 12 is harder than the number says. (KL)
+- **Sparse songs get their upper levels by stepping on the beat where no sound starts** (as low as half of the top
+  chart's steps on a sound). Is that what a player wants? (R13, KL)
+- **Instrument-aware features cannot run on the website**; `--follow` is weaker with the bar model. (KL)
+- **Never separated**: what each of the changes inside v2, v3 and the R14 bundle is worth. (R1, R14)
+- **Not generated at all**: mines, rolls, stops, tempo gimmicks. (KL)
+- **Housekeeping before any push**: old git commits still contain re-encoded commercial audio. (DNW)
+
+## Frontier: ideas not yet tried
+
+### Fifty ideas, each sized, and when to stop (2026-11-16, 10 am; asked for by Skye)
+
+Everything in this list is a judgement, not a result. The sizes lean on the measured gaps (three-seed table above).
+**Judge** = the hand-count detector, right 65% of the time now (50% = cannot tell; two runs differ by up to 4
+points). **Critic** = the network that reads whole charts, about 68% now (runs differ by up to 6). **Overlap** with
+the human chart is 0.706 and two human charts of one song agree at about 0.70: nothing left there. **Felt** = my
+guess at whether a player notices; nothing measures it yet. **Odds** = chance of getting at least half the best
+case. **Cost** = working time including tests.
+
+*A. Knowing where we are (changes no chart; decides everything else)*
+
+| # | idea | what it buys | odds | cost |
+|---|---|---|---|---|
+| 1 | Play the six blind pairs | First human-against-ours comparison by a player. Six pairs only show a large difference | - | 30 min of play |
+| 2 | Star ratings on every play, kept per version of the chart writer | About 30 ratings a version show a difference of half a star | - | built today |
+| 3 | Human charts as hidden yardsticks: official songs served with ours or the human chart at random, unlabelled | The one number a stopping rule needs: human minus ours, in stars, kept current | 90% | 3 h |
+| 4 | Three seeds for every test | Judge differences of 2-3 points become readable (4 now) | 100% | 10 min a test |
+| 5 | Benchmark in the form that ships (sound-only rule on, the song's own release style) | Yardsticks describe the product; may dissolve the silent-beat gap | - | queued |
+| 6 | The floor: judge and critic on two HUMAN charts of the same song (97 pairs exist) | Says what "cannot be told from a human" is; if two humans are told apart 60% of the time, 60% is done | 90% | 2 h |
+| 7 | A "felt wrong here" key during play that keeps the time | Faults located to a passage, the way the King Kunta one was | 80% | 3 h |
+| 8 | Other players, through the site and the forum post | Many raters instead of one; needs item 49 first | 50% | Skye's call |
+| 9 | Planted damage for the whole-chart critic | What it cannot see (it barely notices bars in a random order) | 100% | 1 h |
+| 10 | A count for "the chart changes where the music changes and repeats where it repeats" | A yardstick for the thing items 12-16 and 41 aim at | 70% | half a day |
+
+*B. Rhythm: repeating and variety (largest measured gap: busy bars repeating a recent bar 37% against 50% at the
+hard levels; 22 against 29 repeating bars a chart; 50 against 40 different rhythms per 100 bars)*
+
+| # | idea | best plausible effect | odds | cost |
+|---|---|---|---|---|
+| 11 | Tell the model two facts about repeating (b8, queued) | Repeats 37% to 41-44%; judge -1 to -2; felt: slight | 40% | 35 min |
+| 12 | "Same as the bar 1 / 2 / 4 / 8 back" as ONE choice in the stock | Repeats to 47-50%, different rhythms 50 to 42; judge -2 to -4; felt on every hard chart: phrases you recognise | 50% | 1-2 days |
+| 13 | Train on its own output as history part of the time | +1-2 points of repeats; the gap is already there in a chart's first quarter, so not the cause | 25% | half a day |
+| 14 | Plan first, fill second: a small model lays out which bars share a rhythm (A A B A) and how busy each section is | Repeats and variety at human rates by construction, bars-too-alike 0.43 to 0.35; judge -3 to -5; felt: the biggest single step toward "someone wrote this" | 35% | 4-7 days |
+| 15 | Better "sounds like an earlier bar": the song's own self-similarity instead of the timing model's features (only 22% of bars get such a pointer; human charts repeat 50%) | Pointers for 40-50% of bars; repeats +3-6 points | 40% | 1-2 days |
+| 16 | Pick among the eight drafts by how human their repeats look | +1 point; hand-made rewards have backfired here twice | 20% | 2 h |
+
+*C. Rhythm: the shape of density (neighbouring bars too alike 0.43 against 0.33; sixteenths 16.0% against 13.1%;
+longest fast run 42 against 32; silent beats stepped 0.44 against 0.35)*
+
+| # | idea | best plausible effect | odds | cost |
+|---|---|---|---|---|
+| 17 | Intensity push by difficulty (2.0 to Medium, 1.0 from Hard) | Hard: bars-alike 0.43 to 0.38, longest run 42 to 38, following intensity 0.79 to 0.77; judge -1. Felt: unknown - Skye asked for MORE contrast | 80% on the counts | 30 min + a play A/B |
+| 18 | Push in terraces: constant inside a phrase, a step between phrases | Bars-alike to 0.36-0.38 with the contrast between sections kept; judge -1 to -2; felt: sections stand apart instead of swelling | 50% | half a day |
+| 19 | Density dial picks a draft by step count AND note mix | Sixteenths 16.0% to 14%, longest run 42 to 36; judge -1 | 50% | 3 h |
+| 20 | Stamina cap from the typical human chart, not the top 5% | Longest run to 33-35; against Skye's "err towards more difficulty" | 90% count, 40% wanted | 1 h |
+| 21 | Silent beats (if item 5 shows the gap in the shipped form): make the model follow a chart family's habit, which it now pulls toward the middle | 0.44 to 0.38; critic -2 to -4 (hiding "where sounds start" costs it 16 points); felt: fewer filler steps | 50% | 1 day |
+| 22 | Fill long quiet stretches: 1 library song in 6 has over 10% of its length with music and no steps at the top level (one has 40%) | No detector moves (dance music has few); felt: large on those songs | 70% | half a day |
+| 23 | Triplet and swung steps (2.1% against 2.7% at the hard levels) | Small; felt only on swung songs | 30% | 1 day |
+
+*D. Rhythm model: capacity and data (it is at its best after 3,000 rounds and then memorises)*
+
+| # | idea | best plausible effect | odds | cost |
+|---|---|---|---|---|
+| 24 | The cancelled sweep: more dropout, averaged weights, wider | Uncertainty per half-bar 2.82 to 2.75; gaps: next to nothing directly | 60% | 40 min |
+| 25 | Learning curve (a quarter / half / all the charts), then more packs if still climbing | -5% uncertainty if it is; unknown on the gaps | 40% | 40 min, then days |
+| 26 | Learn first on another game's charts (four-key osu!mania), then on these | -3 to -8% uncertainty; conventions differ | 30% | 3-5 days |
+| 27 | One model for rhythm and arrows, so rhythm knows what the feet must do | Might cure long runs and extra sixteenths at the root | 25% | over a week |
+| 28 | A rhythm model that fills a section in a few passes | Website speed 5-10 times; quality at best equal | 50% | 2-3 days |
+
+*E. Timing model (at the ceiling of its only yardstick)*
+
+| # | idea | best plausible effect | odds | cost |
+|---|---|---|---|---|
+| 29 | Train on truly drum-free audio (v3e used a trick and closed half the gap: 0.732 to 0.761 of 0.790) | +0.015 overlap where drums drop out; felt in rap and acoustic passages, not on test songs | 60% | 4 h |
+| 30 | Bigger pre-trained "ears" | +0.5 point at 5-16 times the size (literature) | - | no |
+| 31 | Learn which instrument to follow in each section, as human charters do | No yardstick sees it; felt: could be large (a section charts the melody, the next the drums) | 30% | a week |
+| 32 | Learn the half / double tempo decision (we read 3 of 47 test and 7 of 47 validation songs at half the human tempo) | Halves that error; right arrow colours and level range on 1 song in 8 | 70% | 1 day |
+| 33 | Finer sync | None: within 10 ms on every same-tempo song | - | no |
+
+*F. Arrows (counts mostly at human; shuffling which panel is which costs the critic 8 points)*
+
+| # | idea | best plausible effect | odds | cost |
+|---|---|---|---|---|
+| 34 | Arrow model keeps its earlier work | Speed only: 24 s to 19 s a song | 90% | 4 h |
+| 35 | Repeat or mirror the arrows where the rhythm repeats, at human rates (3.5% against 6.6% identical at the hard levels) | Judge -0.5; matters more once B lands | 60% | 2 h |
+| 36 | Jumps that also start a freeze (7% against 14-16%): one rule takes 0.25 off them | Count fixed; judge -0.5 | 80% | 1 h |
+| 37 | Freeze lengths: tell the model the release; reuse in whole charts 48% to 57% | Judge -0.5 | 60% | 2 h |
+| 38 | Endings: last step a jump or freeze (68% against 78%) | Tiny on counts; a finish to every chart | 90% | 30 min |
+| 39 | A vocabulary of figures (staircase, sweep, gallop) reused within a chart | Critic -2 to -3; felt: a chart has a signature | 30% | 4-6 days |
+| 40 | Play hard charts on a real pad | Unknown; counts say the footwork is human-like, nobody has stood on it | - | a pad |
+
+*G. The song as a whole*
+
+| # | idea | best plausible effect | odds | cost |
+|---|---|---|---|---|
+| 41 | Find the sections (verse, chorus, bridge) and give each its own material, the chorus the same each time | "Sounds like an earlier bar and carries its rhythm" 7 to 10 a chart (human 10-12); judge -2; felt: large - Skye's "samey" | 40% | 4-6 days |
+| 42 | Shape the difficulty across the song | Little: already as close as two human charters are | - | no |
+| 43 | Steps on syllables where the voice leads, from a learned detector instead of the hand rule | Test songs cannot show it; felt: large on rap and vocal music - Skye's first complaint | 50% | 2-3 days |
+| 44 | Choose the charting style from the song, not from its title | +0.005 overlap (what the song's own release style gives); felt on some songs | 60% | 1 day |
+| 45 | Fills before a section change, like a drummer's (measure first whether human charts do it) | Unknown | 30% | 2 h to measure |
+| 46 | Freezes on any held sound, not only sung ones | Small to moderate, felt | 50% | 1-2 days |
+
+*H. Scope and product*
+
+| # | idea | best plausible effect | odds | cost |
+|---|---|---|---|---|
+| 47 | Stops, speed changes, shock arrows | Rare in the charts we imitate; no yardstick counts them | - | no |
+| 48 | Shorten long songs to about two minutes with no audible join | Not chart quality; every long song becomes playable at high levels | 60% | 2-4 days |
+| 49 | Newest chart writer on the website (commit, export; the half-bar model with its kept-work trick, later) | No chart changes here; every website rating becomes a rating of the real thing | 90% | 1 day, 2-3 with the half-bar model |
+| 50 | One network from audio to finished chart | The literature shows no win at this amount of data; throws away measured parts that work | 15% | weeks |
+
+**What the fifty add up to.** On the detectors, the gaps that are real and named are worth perhaps 5 to 8 points of
+the judge (65% to 57-60%) and about as much of the critic, if repeating (12 or 14), the shape of density (17-19)
+and silent beats (21) all land; at even odds each, expect about half of that from one to two weeks. On overlap:
+nothing. On what a player feels: unknown, and the ideas with the largest plausible effect there (41 and 14, 43,
+22, 32, 31, 40, 48) are the ones the test songs' detectors cannot see.
+
+**When to stop** (proposal). (1) Now, after the runs in flight: stop tuning against detectors and freeze what is
+played. (2) Build item 3 and play: about 30 rated human-against-ours plays. (3) Call model improvement done when
+ours averages within half a star of the human charts over those plays - 30 pairs cannot resolve less - and no
+single tag sits on more than one rating in five. (4) Otherwise the tags pick the group: "repetitive" or samey -
+B and G; "too dense / too sparse" - C; "awkward arrows" - F and a pad; "off the beat" - E. (5) Item 6 gives the
+detectors' own finishing line; below it they stop meaning anything.
+
+**Where the fifty stand at 12:40 pm, 11-16** (after working down the cheap ones; each has its entry above).
+
+| idea | what happened |
+|---|---|
+| 5 benchmark in the form that ships | Done: the sound-only rule gains 0.007 of overlap and hides nothing; silent-beat gap is real |
+| 6 the judge's finishing line | Done: two human charts of a song are told apart 55-61% of the time; ours 67% (six seeds) |
+| 11 tell the model two facts about repeating (b8) | Rejected: repeats no more (judge no different, once the baseline had six seeds) |
+| 12 a repeat as one choice (cheap form: a bonus) | Rejected: repeats reach the human rate, favourites and silent beats overshoot, no detector better. The count is closed as a target |
+| 17 push by difficulty | Half strength from Hard: nothing. Off from Hard: fast runs and 16ths reach the human values, "bars alike" (its target) barely moves, no detector moves. Not adopted: Skye's call |
+| 19 dial by count and note mix (cheap form: keep the level's own draft) | Rejected; and two thirds of the "too many 16ths" it aimed at was three half-tempo songs |
+| 22 long stretches without steps | Smaller than sized: 5 of 37 songs have a lively one, one of them speech. Parked for play |
+| 32 learn the half / double tempo decision | First look with simple pulse counts: a fifth of the errors, not half. Parked |
+| 35, 37, 38 small arrow items | Dropped as noise or small (10:10 am) |
+| 36 jumps that start a freeze | Closed: the rule suspected is not the cause |
+| beat jumps in edited songs (not on the list; from a play report) | Fixed, then found wrong, then fixed properly and tested on all stored songs |
+
+Not started, cheap: none left that aims at a measured gap. Not started, a day or more each: 14 / 15 / 41 (repeat
+where the song repeats; needs yardstick 10 first), 21 (silent beats), 43 (syllables where the voice leads), 29
+(drum-free training audio), 39, 46, 48, 49 (newest chart writer on the website). Measurement still open: 1 (the
+six blind pairs are in the library, unplayed), 3 (human charts as hidden yardsticks), 7 ("felt wrong here" key),
+9, 10. *My reading:* the judge is within one spread of where another human charter sits, every cheap
+count-targeted change has failed to move it or the critic, and the ideas left are each a bet of days whose target
+the test songs' detectors cannot see. The next information has to come from play: ratings (flowing), the blind
+pairs, and 3 / 7 to make each play say more.
+
+**Ranking as of 2026-11-16, 8:15 am** (a judgement, not a result; the older list follows and its numbers are kept).
+
+A. **Play the rebuilt library and the six blind pairs.** Everything played before 11-16 8 am had every chart on
+   one random sequence (same opening arrows in a third of charts) and, before 5 am, patched freeze lengths. Nothing
+   automatic here can say "fun"; this can.
+B. **The whole-chart critic, next rounds.** It is the first yardstick that sees what a player gets and it found a
+   three-day-old bug in its first round. Each round: 30 minutes of charts for 278 training songs, 4 of training,
+   the "one thing removed" table. It uses the audio (silenced: 0.76 to 0.62) - what it hears is unexplained.
+   *Cheapest next check:* critics trained without the arrows and without the audio, for a clean split.
+C. **Whole bars that repeat** (R19: models alone 0.37 against a human 0.50 at the hard levels). Rewiring is closed
+   (two flat tests); shown human history the model is calibrated (0.47 against 0.49). *Next:* (1) the copy rate on
+   its own output by bar number - does it thin out as a chart goes on? (2) train on with the history replaced by
+   its own draws part of the time; (3) a "repeat bar N" entry in the stock.
+D. **Intensity push by difficulty** (2.0 up to Medium, 1.0 from Hard): the hard levels follow the song as closely
+   as human charts without a push and pay for it in bar-to-bar texture and longer fast runs. Waits for A.
+E. **The arrow model keeps its earlier work** as the rhythm model now does: 7 s of a song's 24.
+F. **Fast dance songs read at half tempo** (3 of 47 test songs, 7 of 47 validation: human 170-280 BPM). Skye's
+   call (`double_below`, item 10 below).
+G. **Tell the freeze-length model the release** (h2 exists as a scratch model): puts the easy-level "freeze ends
+   on the next step" habit under the style setting.
+H. **Jumps that also start a freeze**: 7% of our jumps, 14-16% of human ones; candidate cause `inst_bias` taking
+   0.25 off every freeze on a drum hit, jump or not.
+I. **Several generations per setting** before reading the old judge: two runs of one setting differ by about 0.03.
+
+**Ranking as of 2026-11-15 evening** (kept as written; each has the cheapest check that could kill it). Add the
+result to the ledger when run.
+
+1. *(done 11-15: drum-robust timing model v3e - adopted, see ledger. Next step of the same idea, not started:
+   train on REAL drum-free audio rather than the spectrogram trick, about 2.5 h of separating; v3e closes half the
+   gap to "with drums", 0.732 -> 0.761 of 0.790.)*
+2. **A blind play test.** Nobody in this field trusts anything else (literature review, finding 1). The play page
+   serves the human chart and ours of the same song and level, unlabelled, and asks which was more fun. *First
+   check:* five benchmark songs, two levels, whoever is willing.
+3. **Yardsticks that can hear.** Add to the critic: share of steps on a sound; the link between density and the
+   song's intensity; whether alike-sounding sections get alike charts. Re-run the damage test with timing damage
+   (30 ms late must be caught). Then stop deciding on the fingerprint judge alone. *Cost:* CPU, an hour or two.
+4. **All-at-once rhythm model, trained longer** (three times the rounds, draws between 0.8 and 0.9). *Goal:* within
+   0.03 of b3 on the rhythm-only judge at 8 passes; then the website can use a bar model at a twelfth of the calls.
+5. *(done 11-15: trimming the unlikely tail - rejected, see ledger.)*
+6. *(done 11-15: stamina budget - adopted, see ledger.)* Left: the typical hard chart's longest fast run is 20
+   steps against a human 12; a cap at the 95th percentile cannot touch that. *First check:* does the bar model alone,
+   on human bar lines, already write the longer runs, or does the density dial pick the busier drafts?
+7. **Second opinion where a voice leads.** Run a public model from a game whose charts follow melody and voice
+   (Clone Hero or osu! generators) on King Kunta 2:05-2:25 and three similar passages; if it finds the syllables,
+   use it there in place of the hand-written rule.
+8. **More charts for the bar model** (it over-fits after 2,500 rounds): a quarter / half / all of the data to see if
+   the curve is still climbing; if so more packs, or first training on four-key osu!mania charts (worth 8 points
+   to one published system).
+9. *(done 11-15: rhythm in half bars, b5 - adopted, see ledger.)* Open after it: (a) why its triplets do not reach
+   the charts (alone 2.05% of steps, in the pipeline 1.8%, human 2.7%) - *first check:* how often the allowed
+   positions or the timing model's opinion rule a triplet half bar out; (b) its cost, three times b3 - the direct
+   density dial (item 12) would cut eight drafts to one for both models; (c) the all-at-once model (item 4) on half
+   bars: 719 choices instead of 6,049.
+10. **Slow songs at double tempo** (R15): Skye's call; six of seven songs gained charts and levels.
+11. **A tenth-size beat tracker for the website** (8 MB against 78 MB; reported scores 88.8 against 89.1).
+12. **A direct density dial** (shift the timing curve until the count fits) instead of eight drafts per level.
+13. **Combine the two rhythm models** per passage (the step-by-step one where the grid does not fit).
+
+Checked and not worth building, with the evidence: bigger pretrained "ears" for the timing model (literature: about
+half a point on beat finding for 5-16 times the size; R6 here); a learned density plan (20% of the variation
+explained, ledger above); diffusion over a note-grid picture (no measured gain reported anywhere; the masked model
+is the cheaper test of the same idea); writing the hardest level first and thinning it (b3 already learns the
+mirror image).

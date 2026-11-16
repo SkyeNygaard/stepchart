@@ -2,7 +2,8 @@
 difficulties exist (older models) or which level numbers exist (level-based models, tested on official arcade DDR). The written file is read back with the standard `simfile` library and compared with the human chart
 of the same difficulty.
 
-  python src/endtoend.py [max songs] [test|val] [setting=value ...]
+  python src/endtoend.py [max songs] [test|val] [setting=value ...]     (pack=own: write each song in the style of the
+                                                                        release its human chart is from, not the default's)
 
 Reports, per difficulty: how many generated steps land within 20 ms / 50 ms of a human step (F1), and how the generated
 charts compare with the human ones in density, rhythm (quarter / 8th / 16th share), jumps and holds.
@@ -12,8 +13,8 @@ sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import numpy as np, torch
 from place import usable, prf, FPS
 from arrows import load_model as load_arrows, chart_arrays, step_audio
-from flow import critique, from_notes
-from generate import make, load_placer
+from flow import critique, from_notes, music_fit
+from generate import make, load_placer, audible, intensity
 from preview import chart_json
 from chart import SLOT_NAMES
 
@@ -29,7 +30,7 @@ def shape(times, cols, ends, q):
 
 
 if __name__ == "__main__":
-    meta = json.load(open("runs/meta.json"))
+    meta = dict(json.load(open("runs/meta.json")), ddr_intro=True)    # human DDR charts leave the opening empty; compare like with like
     for kv in sys.argv[3:]:                                       # try other settings without touching runs/meta.json, e.g. arrows=a4 jack_bias=1.0 rhythm=
         k, v = kv.split("=", 1)
         try:
@@ -47,15 +48,26 @@ if __name__ == "__main__":
     if len(sys.argv) > 1:
         songs = songs[:: max(len(songs) // int(sys.argv[1]), 1)][: int(sys.argv[1])]
     out = pathlib.Path("songs_eval"); shutil.rmtree(out, ignore_errors=True)
-    rows, grids = [], []
+    rows, grids, ladder = [], [], []
     for i, s in enumerate(songs):
         want = sorted({lv(c) for c in s["charts"] if c["slot"] < 5 and 1 <= lv(c) <= 19}) if by_level else None
         if by_level and not want:
             continue
-        info = make(s["audio"], title=s["id"], out=out, style=s["style"], meta=meta, models=models, dev=dev, levels=want, honest=False, crop=0)
+        st = pathlib.Path(f"data/hear/stems/{s['id']}.npy")           # the song's separated instruments, if the listening study made them
+        stems = np.load(st) if st.exists() and (any(meta.get("inst_bias", ())) or meta.get("vocal_led", True)) else None
+        info = make(s["audio"], title=s["id"], out=out, style=s["style"], meta=dict(meta, pack=s["pack"]) if meta.get("pack") == "own" else meta,   # pack=own: each
+                    models=models, dev=dev, levels=want, honest=bool(meta.get("honest", False)), crop=0, seed=int(meta.get("seed", 0)),   # song in the style of its own release, as its human chart is (seed=N: other random draws)
+                    stems=stems)                                       # stems None and the settings want them: make separates the song itself
         grids.append({"id": s["id"], "steady": info["steady"], "bpm": info["bpm"]})
         written = chart_json(next(pathlib.Path(info["folder"]).glob("*.sm"))); made = written["charts"]
         mel = np.load(f"data/feat/{s['id']}.npy", mmap_mode="r")
+        heard, arc = audible(np.asarray(mel, np.float32)), intensity(np.asarray(mel, np.float32))   # for the measures that hear the song (flow.music_fit)
+        # the ladder: share of a chart's steps that reappear (within 10 ms) in the next harder chart of the same song
+        at = lambda ts: {int(round(x * 100)) + d for x in ts for d in (-1, 0, 1)}
+        hs = sorted([c for c in s["charts"] if c["slot"] < 5], key=lv); gs = sorted(made, key=lambda c: c["meter"])
+        kept = lambda lo, hi: float(np.mean([int(round(x * 100)) in hi for x in lo])) if len(lo) else np.nan
+        ladder.append((np.nanmean([kept(a["t"][a["is_step"]], at(b["t"][b["is_step"]])) for a, b in zip(hs[:-1], hs[1:])] or [np.nan]),
+                       np.nanmean([kept([n[0] for n in a["notes"]], at([n[0] for n in b["notes"]])) for a, b in zip(gs[:-1], gs[1:])] or [np.nan])))
         gen = {c["meter"]: c for c in made} if by_level else {c["name"]: c for c in made}      # asked for by level, or by name
         for c in s["charts"]:
             g = gen.get(lv(c) if by_level else SLOT_NAMES[c["slot"]])
@@ -75,8 +87,8 @@ if __name__ == "__main__":
                 mix = lambda x: np.histogram(np.diff(x) / beat_len, [0, 0.4, 0.75, 1.5, 1e9])[0] / max(len(x) - 1, 1)
                 gaps = {"human": mix(ref).tolist(), "gen": mix(est).tolist()}
             rows.append({"id": s["id"], "style": s["style"], "slot": c["slot"], "p": prf(ref, est)[0], "r": prf(ref, est)[1], "f20": prf(ref, est)[2], "f50": prf(ref, est, 5)[2], "gaps": gaps,
-                         "critic": {"human": critique(a["t"] + s["lag"] / 100, a["beat"], a["state"], step_audio(mel, ref.astype(int))),
-                                    "gen": (lambda t, b, st: critique(t, b, st, step_audio(mel, np.round(t * FPS).astype(int))))(*from_notes(written, g))},
+                         "critic": {"human": {**critique(a["t"] + s["lag"] / 100, a["beat"], a["state"], step_audio(mel, ref.astype(int))), **music_fit(a["t"] + s["lag"] / 100, heard, arc)},
+                                    "gen": (lambda t, b, st: {**critique(t, b, st, step_audio(mel, np.round(t * FPS).astype(int))), **music_fit(t, heard, arc)})(*from_notes(written, g))},
                          "n_human": len(ref), "n_gen": len(est), "first_human": float(ref[0] / FPS), "first_gen": float(est[0] / FPS),
                          "human": human, "gen": shape([n[0] for n in g["notes"]], [n[1] for n in g["notes"]], [n[3] for n in g["notes"]], [n[2] for n in g["notes"]])})
         if i % 20 == 0:
@@ -101,6 +113,7 @@ if __name__ == "__main__":
         if r:
             h, g = np.mean([x["human"] for x in r], 0), np.mean([x["gen"] for x in r], 0)
             print(f"{SLOT_NAMES[k]:10s} " + "   ".join(f"{a:.2f}->{b:.2f}" for a, b in zip(h, g)))
+    print(f"\nsteps of an easier chart that reappear in the next harder chart of the song: human {np.nanmean([a for a, _ in ladder]):.1%} -> generated {np.nanmean([b for _, b in ladder]):.1%}")
     print("\nchart critic (src/flow.py), human -> generated")
     for name, sel in (("Beginner-Medium", lambda x: x["slot"] < 3), ("Hard-Challenge", lambda x: x["slot"] >= 3)):
         r = [x["critic"] for x in rows if sel(x)]

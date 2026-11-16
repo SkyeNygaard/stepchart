@@ -20,6 +20,9 @@ PAGE = r"""<!doctype html><meta charset="utf-8"><title>__TITLE__</title>
  .row{display:flex;gap:14px;flex-wrap:wrap;justify-content:center;align-items:center;margin:6px 0;max-width:680px} #diffs{gap:6px}
  button{background:#1e222d;color:#e8e8ee;border:1px solid #343a4a;border-radius:7px;padding:6px 13px;font:inherit;cursor:pointer}
  button.on{background:#3b6cf6;border-color:#3b6cf6} canvas{border-radius:10px;margin:8px 0;outline:none}
+ #stars,#starlab{display:grid;grid-template-columns:repeat(5,44px)} #stars button{background:none;border:0;padding:0;font-size:32px;line-height:1.1;color:#343a4a}
+ #stars:hover button,#stars button.on{color:#ffb020} #stars button:hover~button{color:#343a4a}
+ #starlab{font-size:11px;color:#9aa0b0;white-space:nowrap;margin-top:-4px} #starlab span{text-align:center} #starlab span:first-child{text-align:left} #starlab span:nth-child(2){grid-column:3} #starlab span:nth-child(3){grid-column:5}
  audio{width:min(560px,94vw)} label{color:#9aa0b0} a{color:#7aa7ff} kbd{background:#1e222d;border:1px solid #343a4a;border-radius:4px;padding:1px 6px}
  details{color:#9aa0b0;max-width:640px} summary{cursor:pointer}
 </style>
@@ -35,7 +38,7 @@ PAGE = r"""<!doctype html><meta charset="utf-8"><title>__TITLE__</title>
  <div class="row"><label><input type="checkbox" id="beat"> tick on every beat (is the tempo grid on the music?)</label>
  <label><input type="checkbox" id="tick"> tick on every step (are the steps on the music?)</label></div></details>
 <div class="row" id="rate"><span style="color:#9aa0b0">How was this chart?</span>
- <button data-r="1">not for me</button><button data-r="2">ok</button><button data-r="3">fun</button></div>
+ <div><div id="stars"><button data-r="1" aria-label="1 star: not for me">★</button><button data-r="2" aria-label="2 stars">★</button><button data-r="3" aria-label="3 stars: OK">★</button><button data-r="4" aria-label="4 stars">★</button><button data-r="5" aria-label="5 stars: fun">★</button></div><div id="starlab"><span>not for me</span><span>ok</span><span>fun</span></div></div></div>
 <div class="row" id="tags" style="gap:8px"></div>
 <div class="row"><input id="note" placeholder="anything else? (optional)" style="width:min(420px,80vw);background:#1e222d;color:#e8e8ee;border:1px solid #343a4a;border-radius:7px;padding:6px 10px;font:inherit">
  <span id="saved" style="color:#7dff9a;min-width:9em"></span></div>
@@ -62,8 +65,9 @@ function reset(){ const t = au.currentTime; st = cur.notes.map(n => n[0] < t - 0
 const diffs = el('diffs');
 const many = D.charts.length > 6;       // one chart per level: show just the numbers
 function pick(ch){ cur = ch; [...diffs.children].forEach((b, i) => b.classList.toggle('on', D.charts[i] === ch)); reset();
-  el('sub').textContent = `${D.artist ? D.artist + ' · ' : ''}${D.bpm} · level ${ch.meter}${ch.name != 'Edit' ? ' (' + ch.name + ')' : ''} · ${ch.notes.length} arrows`; }
+  el('sub').textContent = `${D.artist ? D.artist + ' · ' : ''}${D.bpm} · level ${ch.meter}${ch.name != 'Edit' ? ' (' + ch.name + ')' : ''} · ${ch.notes.length} arrows${ch.on != null ? ' · ' + Math.round(100 * ch.on) + '% on a sound' : ''}`; }
 D.charts.forEach(ch => { const b = document.createElement('button'); b.textContent = many ? ch.meter : `${ch.name} ${ch.meter}`; b.title = ch.name == 'Edit' ? 'level ' + ch.meter : ch.name;
+  if (ch.on != null && ch.on < 0.75){ b.style.borderStyle = 'dashed'; b.title += ' - a stretch for this song: under three quarters of its steps sit on a sound, the rest follow the beat'; }
   if (many) b.style.padding = '5px 9px'; b.onclick = () => { pick(ch); b.blur(); }; diffs.appendChild(b); });
 pick(cur);
 au.addEventListener('seeked', reset); au.addEventListener('ended', () => { done = true; });
@@ -88,16 +92,16 @@ addEventListener('keydown', e => {
   const c = KEYS[e.code]; if (c === undefined) return; e.preventDefault(); if (e.repeat) return;
   down[c] = 1; pressedAt[c] = performance.now(); if (au.paused || auto) return; playing = true; hit(c, clock() - el('delay').value/1000); });
 addEventListener('keyup', e => { const c = KEYS[e.code]; if (c !== undefined) down[c] = 0; });
-// rating: what you think of this chart at this level, saved by the app to songs/ratings.jsonl
+// rating: what you think of this chart at this level, 1 to 5 stars (a click on a star sends it), saved by the app to songs/ratings.jsonl
 const TAGS = ['too sparse', 'too dense', 'off the beat', 'awkward arrows', 'repetitive', 'too many jumps', 'too many holds', 'great patterns'];
 TAGS.forEach(t => { const b = document.createElement('button'); b.textContent = t; b.style.padding = '3px 9px'; b.style.fontSize = '13px'; b.onclick = () => { b.classList.toggle('on'); b.blur(); }; el('tags').appendChild(b); });
 document.querySelectorAll('#rate button').forEach(b => b.onclick = async () => { b.blur();
   const total = cur.notes.filter((n, i) => st[i] !== 3).length;
-  const body = {song: decodeURIComponent(location.pathname.split('/').slice(-2)[0]), title: D.title, artist: D.artist, level: cur.meter, difficulty: cur.name, rating: +b.dataset.r,
+  const body = {song: decodeURIComponent(location.pathname.split('/').slice(-2)[0]), title: D.title, artist: D.artist, level: cur.meter, difficulty: cur.name, rating: +b.dataset.r, scale: 5,
     tags: [...el('tags').children].filter(x => x.classList.contains('on')).map(x => x.textContent), note: el('note').value,
     played: playing ? {percent: judged ? +(100 * pts / (3 * judged)).toFixed(1) : null, judged, of: total, counts, heard_s: +au.currentTime.toFixed(0)} : null};
   try { const r = await fetch('/rate', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)}); if (!r.ok) throw 0;
-    el('saved').textContent = 'saved, thank you'; [...el('tags').children].forEach(x => x.classList.remove('on')); el('note').value = ''; }
+    el('saved').textContent = `saved: ${b.dataset.r} of 5, thank you`; [...el('tags').children].forEach(x => x.classList.remove('on')); el('note').value = ''; }
   catch (e) { el('saved').textContent = 'not saved: open this page through the app'; }
   setTimeout(() => el('saved').textContent = '', 4000); });
 function shape(){ g.beginPath(); g.moveTo(0, 28); g.lineTo(-26, 2); g.lineTo(-11, 2); g.lineTo(-11, -26); g.lineTo(11, -26); g.lineTo(11, 2); g.lineTo(26, 2); g.closePath(); }
@@ -197,6 +201,10 @@ def write(folder):
     folder = pathlib.Path(folder)
     sm = next(folder.glob("*.sm"))
     d = chart_json(sm)
+    if (folder / "info.json").exists():                           # each level's share of steps that sit on a sound (generate.py)
+        on = {c["level"]: c.get("on_sound") for c in json.loads((folder / "info.json").read_text()).get("charts", [])}
+        for c in d["charts"]:
+            c["on"] = on.get(c["meter"])
     html = PAGE.replace("__TITLE__", d["title"]).replace("__MUSIC__", d["music"]).replace("__DATA__", json.dumps(d, separators=(",", ":")))
     (folder / "play.html").write_text(html)
     return folder / "play.html"

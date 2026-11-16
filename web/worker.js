@@ -51,14 +51,41 @@ self.fetch = async (input, init) => {
 };
 
 const sessions = {};
-async function loadNetworks(meta) {      // each network in parts (Cloudflare Pages takes files up to 25 MiB), fetched at once
+async function loadNetworks(meta, beside) {   // each network in parts (Cloudflare Pages takes files up to 25 MiB), fetched at once
   await Promise.all(Object.entries(meta.files).map(async ([name, f]) => {
     const parts = await Promise.all(f.parts.map(async (p) => new Uint8Array(await (await get(`models/${p}`)).arrayBuffer())));
     if (parts.reduce((n, p) => n + p.length, 0) !== f.bytes) throw new Error(`models: ${name} arrived incomplete`);
     const bytes = new Uint8Array(f.bytes);
     parts.reduce((at, p) => (bytes.set(p, at), at + p.length), 0);
+    if (name === "placer_back" && beside && (helper = await startHelper(bytes, beside))) return;   // it runs in placer.js, not here
     sessions[name] = await ort.InferenceSession.create(bytes, { executionProviders: ["wasm"] });
   }));
+}
+
+// The timing network beside the bar network. Its second half, the part that depends on the level, takes 0.4-1 s a level
+// and there are 19; run before the rhythm it was a third of the wait. It now runs in a second worker (placer.js) with
+// threads of its own: the generator asks for a level's timing just before that level's rhythm, and as soon as a batch
+// of windows is known every level of it is asked of the helper, in the order the generator will ask, so the answer is
+// usually waiting. Needs threads (a cross-origin-isolated page) and at least four cores; otherwise all of it runs here.
+let helper = null, songNo = 0, order = [], slotOf = {};        // order: the levels as the generator asks for them
+function startHelper(model, cfg) {
+  return new Promise((ok) => {
+    let w;
+    try { w = new Worker(here("placer.js")); } catch (e) { return ok(null); }
+    const waiting = new Map();                                 // "song:batch:level" -> the promise's two ends
+    w.onerror = () => ok(null);
+    w.onmessage = ({ data: m }) => {
+      if (m.type === "ready") return ok({
+        send: (msg) => w.postMessage(msg),
+        ask: (song, chunk, meter, at, feeds) => new Promise((ok, no) => { waiting.set(`${song}:${chunk}:${meter}`, { ok, no }); w.postMessage({ type: "level", song, chunk, meter, order: at, feeds }); }) });
+      if (m.song === undefined) return ok(null);               // it could not start: everything here, as without it
+      const k = `${m.song}:${m.chunk}:${m.meter}`, p = waiting.get(k);
+      if (!p) return;
+      waiting.delete(k);
+      if (m.type === "prob") p.ok([m.dims, m.data]); else p.no(new Error(m.message));
+    };
+    w.postMessage({ type: "init", ortjs: cfg.ortjs, ort: cfg.ort, threads: cfg.threads, model });   // (copied, not handed over: needed here if it fails)
+  });
 }
 
 async function loadPython(files, meta) {
@@ -121,6 +148,7 @@ function treeWalker(t) {
 // The timing network's first half does not depend on the level (src/export_onnx.py placer_front), so it runs once per
 // batch of windows of the song and its output is reused for every level; only placer_back runs per level.
 let fronts = [];                                               // [{mel, beat, front}] of the song being analysed
+let kept = null, KV = null;                                    // the bar network's kept work [layers, 2, rows, heads, bars, width]; KV = meta.bars_kv [layers, heads, width]
 const same = (a, b) => {                                       // exactly the same numbers (bit for bit)
   if (a.byteLength !== b.byteLength) return false;
   const x = new Int32Array(a.buffer, a.byteOffset, a.byteLength >> 2), y = new Int32Array(b.buffer, b.byteOffset, b.byteLength >> 2);
@@ -132,15 +160,35 @@ const same = (a, b) => {                                       // exactly the sa
 async function run(name, x) {
   if (name === "placer") {
     const mel = x.mel[1], beat = x.beat[1];
-    let f = fronts.find((f) => same(f.mel, mel) && same(f.beat, beat));
+    let c = fronts.findIndex((f) => same(f.mel, mel) && same(f.beat, beat)), f = fronts[c];
     if (!f) {
       const out = await sessions.placer_front.run({ mel: new ort.Tensor(...x.mel), beat: new ort.Tensor(...x.beat) });
-      fronts.push((f = { mel, beat, front: out.front }));
+      c = fronts.push((f = { mel, beat, front: out.front, probs: new Map() })) - 1;
+      if (helper) {                                            // every level of this batch, asked now
+        helper.send({ type: "front", song: songNo, chunk: c, data: out.front.data, dims: out.front.dims });
+        const B = x.mel[2][0], all = (v) => ["int64", new BigInt64Array(B).fill(BigInt(v)), [B]];
+        order.forEach((lv, at) => { const p = helper.ask(songNo, c, lv, at, { slot: all(slotOf[lv]), style: x.style, pack: x.pack, meter: all(lv), lognps: x.lognps, told: x.told });
+          p.catch(() => {}); f.probs.set(lv, p); });           // (a failure is reported when the generator asks for that level)
+      }
+    }
+    if (helper) {
+      const lv = Number(x.meter[1][0]), p = f.probs.get(lv);
+      if (p && Number(x.slot[1][0]) === slotOf[lv]) return [await p];
+      return [await helper.ask(songNo, c, "as asked " + lv + " " + x.slot[1][0], -1, { slot: x.slot, style: x.style, pack: x.pack, meter: x.meter, lognps: x.lognps, told: x.told })];
     }
     x = { ...x, front: f.front };
     name = "placer_back";
   }
   const s = sessions[name], feeds = {};
+  if (name === "bars" && x.keep) {       // one new bar: what each layer made of the earlier ones (kept here) goes in, and comes back grown
+    const keep = Number(x.keep[1][0]), B = x.prev[2][0];
+    if (!keep) kept = new ort.Tensor("float32", new Float32Array(0), [KV[0], 2, B, KV[1], 0, KV[2]]);
+    if (!kept || kept.dims[4] !== keep || kept.dims[2] !== B) throw new Error(`bars: asked to build on ${keep} kept bars of ${B} rows, holding ${kept ? kept.dims[4] + " of " + kept.dims[2] : "none"}`);
+    for (const k of s.inputNames) feeds[k] = k === "kv" ? kept : new ort.Tensor(...x[k]);
+    const out = await s.run(feeds);
+    kept = out.kv_out;
+    return [[out.scores.dims, out.scores.data]];
+  }
   for (const k of s.inputNames) feeds[k] = x[k] instanceof ort.Tensor ? x[k] : new ort.Tensor(...x[k]);
   const out = await s.run(feeds);
   return s.outputNames.map((k) => [out[k].dims, out[k].data]);
@@ -156,7 +204,15 @@ const ready = (async () => {
   // worker.js?threads=N overrides the count (to measure others).
   const threads = +new URL(self.location.href).searchParams.get("threads") || Math.min(navigator.hardwareConcurrency || 1, 8);
   ort.env.wasm.numThreads = self.crossOriginIsolated ? threads : 1;
-  const [webgen] = await Promise.all([loadPython(files, meta), loadNetworks(meta)]);
+  KV = meta.bars_kv || null;
+  const top = Math.max(...meta.levels);                        // generate.timing_steps asks for the hardest level first, then from the easiest up
+  order = [top, ...meta.levels.filter((l) => l !== top)]; slotOf = meta.level_slots;
+  // Off unless asked for (worker.js?beside=1, hthreads=N its threads): on the processor the helper's threads crowd out the
+  // bar network's - a 2-minute song took 17.5-25 s with it against 19.8 s without, on 12 cores. It is here for a helper
+  // that runs on the graphics chip instead.
+  const beside = self.crossOriginIsolated && threads >= 4 && new URL(self.location.href).searchParams.get("beside") === "1"
+    ? { ortjs: here(files.ort + "ort.wasm.min.js"), ort: here(files.ort), threads: +new URL(self.location.href).searchParams.get("hthreads") || threads } : null;
+  const [webgen] = await Promise.all([loadPython(files, meta), loadNetworks(meta, beside)]);
   postMessage({ type: "progress", stage: "load", done: got, total: Math.max(got, total), text: "ready" });
   return webgen;
 })();
@@ -170,7 +226,7 @@ onmessage = ({ data: m }) => {
     const webgen = await ready;
     const progress = (stage, done, total, text) => postMessage({ type: "progress", id: m.id, stage, done, total, text });
     if (m.type === "analyse") {
-      fronts = [];
+      fronts = []; songNo++;
       const out = JSON.parse(await webgen.analyse(m.id, m.wav, m.rate, m.title ?? "", m.artist ?? "", m.music, run, progress));
       fronts = [];                                             // only the analysis uses it
       postMessage({ type: "levels", id: m.id, ...out });

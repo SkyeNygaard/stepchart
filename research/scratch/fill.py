@@ -30,6 +30,8 @@ BITS = torch.from_numpy(fine_lib.bits_of(vp))
 key = lambda r: (r["song"], r["slot"], int(r["meter"]), int(r["b0"]), len(r["pat"]))
 CODE = os.environ.get("CODE", "")               # how a chart's style is chosen when writing: "" = one per song by overall share (as the generator has done), "level" = level_styles(), "none" = none told
 OWN = os.environ.get("OWN", "")                 # evaluate only: "code" and/or "below" = told the human chart's own style / given the human's easier chart
+LTR = bool(os.environ.get("LTR"))               # f5: the whole song HEARD at once (2 layers: every half bar hears every other, and sees the whole easier chart), the chart WRITTEN
+                                                # left to right (4 layers that look backwards only) - every draw exact, no settling order (set by load() from the saved network)
 POINT = bool(os.environ.get("POINT"))     # f4: each half bar is also handed the bar before, the bar after and its later sound-alike (set by load() from the saved network)
 
 
@@ -61,7 +63,9 @@ def level_styles():
 
 
 def net():
-    m = fine_lib.build(V, len(PACK_INDEX), P, EXTRA, 256, 6, C=1)
+    m = fine_lib.build(V, len(PACK_INDEX), P, EXTRA, 256, 4 if LTR else 6, C=1)
+    if LTR:
+        m.enc = torch.nn.TransformerEncoder(torch.nn.TransformerEncoderLayer(256, 4, 1024, 0.1, "gelu", batch_first=True, norm_first=True), 2)
     if POINT:
         m.more = torch.nn.ModuleList([torch.nn.Embedding(V + 2, 256) for _ in range(3)]); m.sim2 = torch.nn.Linear(2, 256)
     return m.to(dev)
@@ -69,14 +73,19 @@ def net():
 
 def load(name):
     """The trained network `name`, ready to write; with the extra pointers if it was trained with them."""
-    global POINT
-    ck = torch.load(f"runs/{name}/best.pt", map_location="cpu", weights_only=False)["model"]; POINT = any(k.startswith("more.") for k in ck)
+    global POINT, LTR
+    ck = torch.load(f"runs/{name}/best.pt", map_location="cpu", weights_only=False)["model"]; POINT = any(k.startswith("more.") for k in ck); LTR = any(k.startswith("enc.") for k in ck)
     m = net(); m.load_state_dict(ck); m.eval(); return m
 
 
 def run(m, x):
     """bars.Bars with nothing hidden from view: every half bar sees every other. x: pack_rows' list."""
     m.feat.meter = x[7]
+    if LTR:                                                         # heard both ways, written looking backwards only; x[1] is then the half bar BEFORE (pack_rows)
+        meta = (m.slot(x[6]) + m.meter(x[7]) + m.pack(x[8]) + m.fam(x[9]) + m.code(x[10])).unsqueeze(1)
+        h = m.enc(m.feat(x[0]) + m.pos(x[4]) + m.phase(x[5]) + meta, src_key_padding_mask=x[11]) + m.prev(x[1]) + m.ref(x[2]) + m.refsim(x[3])
+        if POINT: h = h + m.more[0](x[12])
+        L = h.shape[1]; return m.out(m.norm(m.tf(h, mask=torch.triu(torch.full((L, L), float("-inf"), device=h.device), 1))))    # (padding lies after the chart: never looked at)
     h = m.feat(x[0]) + m.prev(x[1]) + m.ref(x[2]) + m.refsim(x[3]) + m.pos(x[4]) + m.phase(x[5])
     if POINT:
         h = h + m.more[0](x[12]) + m.more[1](x[13]) + m.more[2](x[14]) + m.sim2(x[15])
@@ -94,13 +103,14 @@ def pack_rows(rows, toks, a0s, drop=None, code=None):
         n = min(len(r["tok"]) - a, L); idx = np.r_[r["idx"], 0.0]
         feat[i, :n, 0] = idx[a:a + n]; feat[i, :n, P] = idx[a + 1:a + n + 1]         # the store numbers of this half bar and the next (fine_lib.Front)
         feat[i, :n, 2 * P:] = 0 if (drop is not None and drop[i, 0]) else r["below"][a:a + n]
-        tok[i, :n] = t[a:a + n]; pad[i, :n] = False
+        tok[i, :n] = np.r_[t[a - 1] if a else MASK, t[a:a + n - 1]] if LTR else t[a:a + n]; pad[i, :n] = False      # LTR: what the network is shown at a half bar is the one before it
         tw = r["twin"][a:a + n]; has = tw >= a                    # the earlier half bar that sounds most alike, if it lies inside the window
         ref[i, :n] = np.where(has, t[np.maximum(tw, 0)], NONE); refsim[i, :n] = np.stack([r["alike"][a:a + n] * has, has], 1)
         pos[i, :n] = np.minimum(np.arange(a, a + n), 255); phase[i, :n] = (r["b0"] + np.arange(a, a + n)) % 8
         if POINT:                                                   # as known so far, inside the window: one bar before, one bar after, the later sound-alike
             j = np.arange(a, a + n); at = lambda q, ok: np.where(ok, t[np.clip(q, 0, len(t) - 1)], NONE); t2 = r["twin2"][a:a + n]; has2 = (t2 >= a) & (t2 < a + n)
-            bef[i, :n] = at(j - 2, j - 2 >= a); aft[i, :n] = at(j + 2, j + 2 < a + n); ref2[i, :n] = at(t2, has2); sim2[i, :n] = np.stack([r["alike2"][a:a + n] * has2, has2], 1)
+            bef[i, :n] = at(j - 2, j - 2 >= a)
+            if not LTR: aft[i, :n] = at(j + 2, j + 2 < a + n); ref2[i, :n] = at(t2, has2); sim2[i, :n] = np.stack([r["alike2"][a:a + n] * has2, has2], 1)    # (nothing later is ever shown to a left-to-right network)
         meta[:, i] = [r["slot"], r["meter"], 0 if (drop is not None and drop[i, 1]) else r["pack"], r["style"], 0 if (drop is not None and drop[i, 2]) else r["code"] if code is None else code[i]]
     ten = lambda z: torch.from_numpy(z).to(dev)
     return [ten(feat), ten(tok), ten(ref), ten(refsim), ten(pos), ten(phase)] + [ten(z) for z in meta] + [ten(pad)] + ([ten(bef), ten(aft), ten(ref2), ten(sim2)] if POINT else [])
@@ -114,9 +124,9 @@ def train(name, steps):
     opt = torch.optim.AdamW(m.parameters(), lr=5e-4, weight_decay=0.05); sched = torch.optim.lr_scheduler.OneCycleLR(opt, 5e-4, total_steps=steps, pct_start=0.05)
     def loss_of(rows, g, share):
         a0 = [int(g.integers(0, max(len(r["tok"]) - CTX, 0) + 1)) if m.training else 0 for r in rows]
-        hide = [g.random(len(r["tok"])) < s for r, s in zip(rows, share)]
+        hide = [np.ones(len(r["tok"]), bool) if LTR else g.random(len(r["tok"])) < s for r, s in zip(rows, share)]      # LTR: every half bar is guessed from those before it
         drop = np.stack([g.random(len(rows)) < 0.3, g.random(len(rows)) < 0.25, g.random(len(rows)) < 0.15], 1) if m.training else None      # as bars.train: the easier chart, the release, the style
-        x = pack_rows(rows, [np.where(h, MASK, r["tok"]) for r, h in zip(rows, hide)], a0, drop); L = x[1].shape[1]
+        x = pack_rows(rows, [r["tok"] if LTR else np.where(h, MASK, r["tok"]) for r, h in zip(rows, hide)], a0, drop); L = x[1].shape[1]
         tgt = np.zeros((len(rows), L), np.int64); hid = np.zeros((len(rows), L), np.float32)
         for i, (r, h, a) in enumerate(zip(rows, hide, a0)):
             n = min(len(r["tok"]) - a, L); tgt[i, :n] = r["tok"][a:a + n]; hid[i, :n] = h[a:a + n]

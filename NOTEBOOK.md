@@ -4077,6 +4077,78 @@ freeze lengths from h1) is not on the site.
   state it meets when writing (its own half-written ones), which is the next thing in the literature I listed
   (revision trained in, not bolted on).
   *Cost:* about 30 minutes of GPU.
+- **FRONTIER (11-17, 2:55 pm; Skye, 2:45 pm: "I want to make sure we aren't losing a lot of ground at other
+  things. Model that distinguishes our charts from humans. I want to find architecture that runs relatively
+  efficiently and scales with more data and accurately reflects human things while still being fun in the ways we
+  talked about.").** Skye's four headings are the scoreboard from here; the first is a veto, not one rule of six.
+  *1. Told from a human? - we HAVE been losing ground, and my rules let it through.* Everything on one harness
+  (382 validation charts, rhythm written from nothing, the detector on rhythm measures, 0.5 = cannot tell):
+
+  | rhythm written by | detector | agreement | a bar as the one before (33.4%) | as its sound-alike (60.9%) | favourites (69.9%) | network passes per chart |
+  |---|---|---|---|---|---|---|
+  | today's two stages, left to right (base) | **0.643** (seeds 0.034 apart) | 0.704 | 31.0% | - | 68.0% | 1 per half bar (cheap: only the newest goes through) |
+  | left to right, own ears (f1s, 6,000 steps, the morning's pilot) | 0.683 (0.031) | 0.688 | 32.4% | 57.9% | 68.2% | the same |
+  | fill-in f4, by the place, 32 passes | 0.726 | 0.704 | 36.0% | 63.7% | 70.4% | 32 whole-chart passes |
+  | fill-in f4, at random + 64 sweeps | 0.704 | 0.691 | 29.7% | 59.7% | 65.9% | 96 |
+  | fill-in f4, style for the level, at random + 32 sweeps | 0.747 | 0.694 | 28.2% | 58.2% | 63.0% | 64 |
+  | fill-in f2, by the draw, 16 passes (this morning's "passes all four") | 0.77 (one seed) | 0.717 | 33.3% | 64.9% | 71.3% | 16 |
+
+  In the generator on the test songs the same order: cleaned pipeline 0.691, g1 0.742, g2 0.803. What gives the
+  fill-in charts away there, in human spreads (ours minus the human chart of the same song, 24 rhythm measures;
+  the cleaned pipeline's largest is +0.28): g1 is too EVEN - spread of steps per bar -0.34, change from bar to bar
+  -0.30, 16ths -0.29, busiest bar against average -0.24; g2 too UNREPEATED - bars repeating an earlier bar -0.37,
+  different rhythms per 100 bars +0.29, 16ths -0.24. The whole-chart critic leaned the other way (0.579 / 0.586
+  against 0.606), and I let that offset it. It does not: the critic is one network's opinion, the detector is
+  the thing Skye named.
+  *What today's work on the fill-in network amounts to.* Twelve orders, three inputs, sweeps, the style draw: all
+  to get a chart written in arbitrary order to repeat itself like a human's - which both left-to-right networks do
+  untouched (31-32% against 33.4%, favourites 68% against 70%), because left to right every draw is exact: the
+  chart so far is always the true condition, nothing is ranked, nothing needs revising. The fill-in network's
+  real gains in the generator - a third of the long gaps, steps following the song's intensity with no loudness
+  push, a step on beat 1 where a line enters - are what a network gets from HEARING THE SONG ITSELF with no timing
+  network or filter in front of it; none of them needs the chart to be written out of order. (Inferred, not yet
+  tested: f1s has never been in the generator.)
+  *2. Efficient.* Left to right: the song is heard once, then one small step per half bar. Fill-in with sweeps:
+  64-96 whole-chart passes per level. On the GPU both are seconds; in a browser the second is the whole budget.
+  *3. Scales with data.* Open. f3 (6,611 songs against 4,152) was at 6,000 steps where every network is still
+  gaining; to be run on whichever design leads, long.
+  *4. Fun (the play report).* Long gaps, strong sounds without a step, similar sections alike, entries, freezes:
+  `play_measures.py`, on every generator test.
+  *Options now.* (A) fill-in + sweeps (the day's line; behind on 1 and 2). (B) **hear the whole song at once,
+  write left to right:** two layers in which every half bar hears every other one's sound and sees the WHOLE
+  easier chart, then four layers that write in order, each draw exact; the bar before and the earlier
+  sound-alike handed in as inputs (f4's lesson); the style drawn for the level. "Shaped together" on the side it
+  can be had for free: the whole song is in view before the first step is written. Different from f1s in what it
+  can see (f1s hears this half bar and the next, and the easier chart only up to here), not in a setting. (C) A
+  left-to-right draft revised by the fill-in network (`rev`, this morning: 0.719 but repeats 50%): parked. (D) The
+  two-stage pipeline as it is: the reference every candidate must not lose to.
+  *Choice:* B, the cheapest test that could move all four headings at once.
+- **Mistake found while building B (43): the plain settling ways ignored the style weight.** `once`, `rand<N>`,
+  `conf<N>`, `ltr<N>` go through `fill.decode`, whose style weight defaulted to 1.5; `GUIDE=1` only reached the ways
+  written in `fill2.py`. So every "at random" row of today is with the style counted 1.5 times, and the sweeps
+  rows beside them once. What stands: the comparisons among plain ways (the two conditions, the style for the
+  level - and the level fix shows at weight 1 too: sweeps 1.03 / 1.00 / 1.02 / 0.96 against 1.03 / 0.99 / 0.94 /
+  0.88). What does not: "no sweeps 23.6% -> 32 sweeps 28.4%" compares two weights. Fixed (the plain ways take
+  `GUIDE`); the clean row (`sweep_15_0`) is in queue85.
+- **Plan: B (f5; queue85, behind g3; written 11-17, 3:00 pm, before it trains).** *What.* (1) No training: f1s
+  through the harness with the style drawn for the level (its top levels were thin this morning, 0.90 / 0.83 -
+  the fault found at 2:33 pm). (2) f4 at random at style weight 1, no sweeps (the clean row). (3) f5: f2's data
+  and 6,000 steps, `LTR=1 POINT=1` (checked on the processor: rewriting half bars 40 onwards changes no score at
+  half bars 0-40, and does at 41). Then `fill_copy.py` (the bar before, the earlier sound-alike) and the 382
+  validation charts written left to right (`write`), two seeds, style for the level and style by overall share,
+  by level band and by family.
+  *Rules for f5, fixed now* (style for the level, weight 1): detector not above 0.683 (f1s; the goal is today's
+  0.643); agreement at least 0.700; a bar as the one before 28-38% and as its sound-alike 57-65%; steps per human
+  step 0.95-1.05 in every level band; Hard 16ths within a quarter of the human's in three families; copying
+  within 2 points of the human with the chart in view.
+  *What each outcome means.* All pass -> B goes into the generator on the validation songs beside g3 and the
+  cleaned pipeline, then the long training on both data sizes (heading 3). Level with f1s on agreement and
+  detector -> hearing the whole song adds nothing to a left-to-right writer at this training length; B is then
+  still the cheaper equal of f1s, and what separates own ears from the timing network (0.69 against 0.704) has
+  to be looked for in the listening layers or in training length, not in the design of the writer. Worse than
+  f1s -> the split into two and four layers costs more than the hearing gives; try 2 + 6 before dropping it.
+  *Cost:* 35 minutes of training, about 25 of scoring (the prototype pushes the whole network through for every
+  half bar; a kept version would not).
 
 ## Measuring mistakes made, so they are not repeated
 
@@ -4291,6 +4363,11 @@ Added after the README snapshot (2026-11-15):
     official arcade. I wrote "(b) and the 16ths recover"; they did not. *Lesson: before predicting a test set from
     a validation table, split the table by what the test set is made of; and one seed that "wobbles between 4.9
     and 6.5" in the band that matters is the finding, not a footnote.*
+43. **A setting that reached half the code** (11-17). `GUIDE=1` was read by the ways in `fill2.py` and not by the
+    plain ways it hands down to `fill.decode` (default 1.5). A whole afternoon's "at random" rows carry a
+    different style weight from the sweeps rows beside them. *Lesson: when a setting comes in by the environment,
+    print what took effect on the result line itself; a default buried in a function's signature is a second
+    source of truth.*
 
 ## Open questions the README names
 

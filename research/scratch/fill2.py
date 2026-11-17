@@ -13,6 +13,7 @@
   e<shape>_<noise>_<N>  the same, but "how sure" is how sure the network is of the HALF BAR (how narrow its chances are there),
               whatever rhythm was drawn. Ordering by the draw's own likelihood keeps likely rhythms and throws rare ones back
               (a cooler draw in disguise: occasional 16th notes vanish); ordering by the place draws every rhythm at its true rate
+  write       for a network trained with LTR=1 (hears the whole song, writes left to right): one half bar a pass, in order
   sweep_<percent>_<K>   REVISION with nothing ranked: written at random over 32 passes, then K sweeps, each hiding a random
               <percent> of the half bars again and drawing them anew with the rest of the chart in view
   python research/scratch/fill2.py <fill-in network> <way> [...] [songs=120] [seeds=2] [panel=val|valx]"""
@@ -54,6 +55,7 @@ def settle(m, rows, toks, N, pick, g):
                 draw = (lp[j, hid] + g.gumbel(size=(len(hid), V))).argmax(1); take = int(math.ceil(len(hid) / (N - k)))
                 q = lp[j, hid]; doubt = -(np.exp(q) * np.where(np.isfinite(q), q, 0.0)).sum(1)
                 keep = pick(k, N, lp[j, hid, draw], g, doubt)[:take]; toks[i][a + hid[keep]] = draw[keep]
+            if all((toks[i][a:a + nn_] != MASK).all() for (i, a), nn_ in zip(sg, n)): break     # nothing left hidden in this batch
     return toks
 
 
@@ -64,6 +66,8 @@ def decode(m, rows, way, seed):
         return [fill.vp[t] for t in settle(m, rows, blank(), num, lambda k, N, sure, g, *_: np.argsort(-(sure + g.gumbel(size=len(sure)))), g)]
     if order == "mg":
         return [fill.vp[t] for t in settle(m, rows, blank(), num, lambda k, N, sure, g, *_: np.argsort(-(sure + 4.5 * (1 - (k + 1) / N) * g.gumbel(size=len(sure)))), g)]
+    if way == "write":                                          # a left-to-right network (fill.LTR): one half bar a pass, leftmost first - each draw exact
+        return [fill.vp[t] for t in settle(m, rows, blank(), CTX, lambda k, N, sure, g, *_: np.arange(len(sure)), g)]
     if way.startswith("sweep_"):                                 # sweep_<percent>_<K>: at random over 32 passes, then K times a random <percent> hidden again and drawn anew
         pct, K = (int(x) for x in way.split("_")[1:]); anyhow = lambda k, N, sure, g, *_: g.permutation(len(sure)); toks = settle(m, rows, blank(), 32, anyhow, g)
         for _ in range(K):
@@ -95,7 +99,7 @@ def decode(m, rows, way, seed):
                 t[np.argsort(l)[:int(round(len(t) * num / 100))]] = MASK
             toks = settle(m, rows, toks, 8, lambda k, N, sure, g, *_: g.permutation(len(sure)), g)
         return [fill.vp[t] for t in toks]
-    return plain_decode(m, rows, way, seed)
+    return plain_decode(m, rows, way, seed, guide=GUIDE)       # (until 11-17 2:50 pm this passed no guide: once / rand / conf / ltr ran with the style counted 1.5 times whatever GUIDE said)
 
 
 if __name__ == "__main__":

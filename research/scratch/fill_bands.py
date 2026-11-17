@@ -14,8 +14,8 @@ for way in [a for a in fill2.ARGV[2:] if "=" not in a]:
     CAP.clear(); fill.evaluate(fill2.ARGV[1], [way], 120, int(opt.get("seeds", 1)))
     fam = {v: k for k, v in __import__("generate").STYLES.items()}; SLOT = ("Beginner", "Easy", "Medium", "Hard", "Challenge")
     groups = [(f"levels {lo:2d}-{hi:2d}", lambda r, lo=lo, hi=hi: lo <= int(r["meter"]) <= hi) for lo, hi in ((1, 5), (6, 9), (10, 13), (14, 19))]
-    if opt.get("by") == "style":                                # by the chart's family of releases and its difficulty: is a level plain everywhere, or in one family?
-        groups = [(f"{fam.get(f, f)} {SLOT[sl]}", lambda r, f=f, sl=sl: int(r["style"]) == f and int(r["slot"]) == sl) for f in sorted({int(r["style"]) for r, _ in CAP}) for sl in (2, 3, 4)]
+    if opt.get("by") in ("style", "both"):                      # by the chart's family of releases and its difficulty: is a level plain everywhere, or in one family? (both: after the level bands)
+        groups = (groups if opt["by"] == "both" else []) + [(f"{fam.get(f, f)} {SLOT[sl]}", lambda r, f=f, sl=sl: int(r["style"]) == f and int(r["slot"]) == sl) for f in sorted({int(r["style"]) for r, _ in CAP}) for sl in (2, 3, 4)]
     for label, sel in groups:
         rs = [(np.asarray(r["pat"]), g) for r, g in CAP if sel(r)]; ok = [h >= 0 for h, _ in rs]
         if not rs: continue

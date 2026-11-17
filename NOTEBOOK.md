@@ -3107,6 +3107,41 @@ freeze lengths from h1) is not on the site.
   *Also in this queue - the filter on the new kinds of music (A0 against the same pipeline with it off):* charts with
   a 6 s gap 20 / 22 with the filter, 14 / 13 without; overlap 0.635 / 0.629 against 0.638 / 0.633. A second test set
   on which the filter costs gaps and buys nothing.
+- **The sound test (queue67; 11-17, 7:25 am): the sound adds nothing to the rhythm network, and the sound alone does
+  almost as well as the timing network's opinion.** `train_sound.py`, b11s's recipe, 14,016 training charts, 816
+  validation charts, one run per arm with the same seed; each arm's best round. The network alone on the human
+  chart's own bar lines, shown the human's earlier half bars.
+
+  | arm | choices it is in effect picking between (lower is better) | first choice exactly the human's | the same on half bars where the rhythm changes (64% of them) | with the easier chart hidden: choices / exact |
+  |---|---|---|---|---|
+  | b11s itself (best round) | 2.73 | 71.3% | | |
+  | **base**: today's three inputs | 2.743 | 71.38% | 64.59% | 2.950 / 69.75% |
+  | **plus**: those and the sound | 2.735 | 71.16% | 64.15% | 2.915 / 69.73% |
+  | **only**: the sound alone, no timing network | 2.814 | 71.06% | 63.93% | 3.028 / 69.37% |
+
+  *Control:* base lands on b11s (0.013 choices, 0.08 points apart) - which is also the size of what two runs of the
+  same thing differ by. *plus against base:* -0.008 choices, -0.2 points: **nothing.** By the rule, the sound at the
+  positions adds nothing the timing network's one number did not carry; whatever is lost in this pipeline is not
+  lost at this hand-off - the same answer the arrow network gave when it was let hear the sound (57.7% -> 57.6%).
+  *only against base:* +0.07 choices (2.6% worse), -0.3 points exact - inside the half point the rule calls "no
+  difference". So a rhythm network given 24 numbers of raw sound per position does about as well, on this test, as
+  one given the timing network's opinion.
+  *What this test can and cannot carry.* It is teacher-forced: the network always sees the human's earlier half
+  bars, and those (with the easier chart and the sounds-alike pointer) may be doing nearly all the work - in which
+  case all three arms would look alike whatever they heard. Two checks decide that, both written before reading
+  further: **blind** (`train_sound.py ... blind`: the same network with nothing about the sound at all) gives the
+  floor - if blind is at 70% too, this test cannot tell good hearing from none, and "only is as good as base"
+  means nothing; and **`free_run.py`**: each network writes whole charts by itself (its own earlier half bars, its
+  own easier chart, generator's style strength, none of the generator's rules) on 120 validation songs, two seeds,
+  scored against the human chart - agreement of steps, exact half bars, steps per human step, and a detector on
+  the bar-rhythm measures. *Rule for the merge question:* only within 0.01 agreement and 0.02 judge of base when
+  free-running, and blind clearly worse than both (0.03 agreement or more) -> the timing network is not needed for
+  rhythm and a pipeline without it is the next build (it would also take out rules 15-19 and 24 of
+  `HAND_WRITTEN_RULES.md`, and the per-level timing passes that are most of the browser's wait). Only worse than
+  base by 0.03 or more -> the timing network earns its place when the network writes on its own; merging then
+  means passing on more of what it knows, not less. First look, 6 songs on the processor: agree 0.736 against
+  0.712, exact half bars 37% against 32% - too few songs to mean anything, and in the direction of "it matters
+  more when free-running".
 
 ## Measuring mistakes made, so they are not repeated
 

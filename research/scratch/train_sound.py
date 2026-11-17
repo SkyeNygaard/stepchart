@@ -4,19 +4,21 @@
    plus  those and the sound (24 more per position: 12 pitch bands, how loud and how fast rising)
    only  the sound alone - no timing network's opinion, no loudness-rise curve, no "a sound starts here" flag:
          the two stages merged, in the cheapest form
+   blind nothing about the sound at all (three inputs, all zero): how far the human's earlier half bars, the easier
+         chart and the sounds-alike pointer carry it on their own - the floor the other three are read against
 After training, the best round on the validation charts (model alone, human bar lines, shown the human's earlier half
 bars): as trained, and with the easier chart hidden (how a song's first level is written); each also for the half bars
 whose rhythm differs from the one before (where something in the music changed).
-  python research/scratch/train_sound.py <name> <base|plus|only> [steps]"""
+  python research/scratch/train_sound.py <name> <base|plus|only|blind> [steps]"""
 import sys, os
-mode = sys.argv.pop(2); assert mode in ("base", "plus", "only")
+mode = sys.argv.pop(2); assert mode in ("base", "plus", "only", "blind")
 os.environ["DATA"] = "data/bars24hs"; sys.argv[2:2] = ["none", "sound"]         # what train_aim reads: name, aim, flags
 sys.path[:0] = ["src", "research/scratch"]
 import argparse, numpy as np, torch, torch.nn.functional as F, bars, train_aim as TA
-bars.SCALE = {"base": bars.SCALE[:3], "plus": np.r_[bars.SCALE[:3], np.ones(24, np.float32)], "only": np.ones(24, np.float32)}[mode].astype(np.float32); KEEP = {}
+bars.SCALE = {"base": bars.SCALE[:3], "blind": bars.SCALE[:3], "plus": np.r_[bars.SCALE[:3], np.ones(24, np.float32)], "only": np.ones(24, np.float32)}[mode].astype(np.float32); KEEP = {}
 
 def more(tr, va, P):
-    for r in tr + va: r["feats"] = r["feats"][..., :3] if mode == "base" else r["feats"][..., 3:] if mode == "only" else r["feats"]
+    for r in tr + va: r["feats"] = r["feats"][..., :3] if mode == "base" else r["feats"][..., 3:] if mode == "only" else np.zeros_like(r["feats"][..., :3]) if mode == "blind" else r["feats"]
     TA.more(tr, va, P); KEEP["va"] = va
 
 torch.manual_seed(0)

@@ -227,8 +227,9 @@ def demo():
     eb = np.concatenate([np.arange(0, 8, 1.0), [8, 9.5, 10, 11.0], np.arange(12, 16, 1.0)])
     tg, md = echo_plan(eb, np.random.default_rng(0), mirror=1.0)
     assert tg.tolist() == [-1] * 4 + [0, 1, 2, 3] + [-1] * 4 + [4, 5, 6, 7] and md.tolist() == [0] * 4 + [1] * 4 + [0] * 4 + [1] * 4
-    tg, md = echo_plan(eb, np.random.default_rng(0), copy=1.0, far=(np.array([-1] * 12 + [0, 1, 2, 3]), np.array([0.0] * 12 + [0.9] * 4)))
-    assert tg.tolist() == [-1] * 12 + [0, 1, 2, 3] and md.tolist() == [0] * 12 + [2] * 4
+    eb2 = np.concatenate([np.arange(0, 4, 1.0), [4, 5.5, 6, 7.0], [8, 9, 10.5, 11.0], np.arange(12, 16, 1.0)])     # bar 3 = bar 0's rhythm three bars on: no near bar, only the "far" one
+    tg, md = echo_plan(eb2, np.random.default_rng(0), mirror=0.01, far=(np.array([-1] * 12 + [0, 1, 2, 3]), np.array([0.0] * 12 + [0.9] * 4)))   # (its draw is 0.0165: between mirror and 2 x mirror)
+    assert tg.tolist() == [-1] * 12 + [0, 1, 2, 3] and md.tolist() == [0] * 12 + [1] * 4
     d = {"beats": [[round(0.5 * k + 0.0004, 3), 0] for k in range(20)]}       # a chart read back from a file: steps on every beat of bars 1 and 2
     t, b, st = from_notes(d, {"notes": [[round(0.5 * k + 0.0001, 4), 0, 4, 0] for k in range(4, 12)]})
     assert b.tolist() == list(range(4, 12)) and repeats(b, st)[0] == 1, b    # the second bar repeats the first: exactly one repeat
@@ -287,7 +288,7 @@ if __name__ == "__main__":
         from arrows import Charts, write_arrows_many, step_audio, load_model
         meta = __import__("json").load(open("runs/meta.json")); dev = torch.device(sys.argv[2] if len(sys.argv) > 2 else "cpu")
         opt = dict(zip(("split", "jack", "jump", "model", "ref", "mirror", "copy"), sys.argv[3:]))   # defaults: test charts, the generator's own settings; ref=off blanks the "last time" input
-        jack, jump = float(opt.get("jack", meta.get("jack_bias", 0.0))), float(opt.get("jump", meta.get("jump_bias", 0.0)))
+        jump = float(opt.get("jump", meta.get("jump_bias", 0.0)))      # ("jack" and "copy" keep their places on the command line; both dials are gone)
         gold = {s["id"] for s in pickle.load(open("data/index.pkl", "rb")) if s.get("gold")}
         te = Charts(opt.get("split", "test"), augment=False); model = load_model(opt.get("model", meta["arrows"]), dev)
         items = [x for x in te.items if x[0]["song"] in gold and x[1] >= 1 and len(x[0]["t"]) >= 60]
@@ -295,8 +296,8 @@ if __name__ == "__main__":
         auds = [step_audio(np.load(f"data/feat/{arr['song']}.npy", mmap_mode="r"), np.round(arr["t"] * 100).astype(int) + arr["lag"]) for arr, *_ in pick]
         outs = write_arrows_many(model, [dict(t=arr["t"], beat=arr["beat"], slot=slot, style=style, nps=math.exp(lognps), audio=aud, pack=arr["pack"], meter=arr["meter"],
                                               seed=j, sty=(10 * arr["jump_share"], 10 * arr["hold_share"], 1), no_ref=opt.get("ref") == "off") for j, ((arr, slot, style, lognps), aud) in enumerate(zip(pick, auds))],
-                                 dev, jump_bias=jump, jack_bias=jack, mirror=float(opt.get("mirror", meta.get("echo_mirror", 0.0))), copy=float(opt.get("copy", meta.get("echo_copy", 0.0))))
-        print(f"arrow model {opt.get('model', meta['arrows'])}, {opt.get('split', 'test')} charts, jack bias {jack}, jump bias {jump}, mirror {opt.get('mirror', meta.get('echo_mirror', 0.0))}" + (", 'last time' input blanked" if opt.get("ref") == "off" else ""))
+                                 dev, jump_bias=jump, mirror=float(opt.get("mirror", meta.get("echo_mirror", 0.0))))
+        print(f"arrow model {opt.get('model', meta['arrows'])}, {opt.get('split', 'test')} charts, jump bias {jump}, mirror {opt.get('mirror', meta.get('echo_mirror', 0.0))}" + (", 'last time' input blanked" if opt.get("ref") == "off" else ""))
         for (arr, slot, style, lognps), aud, out in zip(pick, auds, outs):
             group = "Easy-Medium" if slot < 3 else "Hard-Challenge"
             h = critique(arr["t"], arr["beat"], arr["state"], aud); h["jumps, % of steps"] = 100 * arr["jump_share"]

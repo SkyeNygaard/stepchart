@@ -212,7 +212,7 @@ def main(a):
     ref_track, ref_prob = ref["whole song"]
     charts = [sm_chart(c, meta, mel) for c in sorted(read_charts(SONG_SM)[1], key=lambda c: -c["n_steps"])[:2]]   # the two busiest side
                                                                      # by side: the batch shrinks when one ends
-    kw = dict(jump_bias=meta.get("jump_bias", 0.0), jack_bias=meta.get("jack_bias", 0.0))
+    kw = dict(jump_bias=meta.get("jump_bias", 0.0))
     ref_arrows = drive(arrows.arrow_steps(charts, **kw), run)
     if bar_net is not None:                                      # the whole analysis, which is where the bar network runs
         ref_song = drive(generate.timing_steps(mel, wav22, "T", "A", "t.ogg", meta), run)

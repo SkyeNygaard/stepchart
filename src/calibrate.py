@@ -21,11 +21,11 @@ MODERN = {6335, 9611, 901, 9777, 9778, 1112, 1185, 9609, 9604, 5208}     # arcad
 # 2026-11-16: the same-panel penalty (0.3) is off. It had been set while freezes ran past the next step 42% of the time
 # (one foot holds, the other repeats a panel); with freezes of human length (src/holdlen.py) it left 1.9 repeats per 100
 # steps at Hard and up where human charts have 3.0. Without it, whole pipeline on 54 test songs: 3.5 / 0.9 (human 3.0 / 0.85).
-JACK_BIAS, JUMP_BIAS = 0.0, 0.1
+JUMP_BIAS = 0.1
 # Echo rules for the arrows (arrows.echo_plan), set 2026-11-14 on validation songs in the whole pipeline: a bar that
 # repeats a recent bar's rhythm mirrors it with chance 0.05 (0.10 overshot the judge's liking); a bar where the music
 # returns repeats the earlier bar's arrows with chance 0.07 and mirrors them with chance 0.05.
-EXTRA = {"echo_mirror": 0.05, "echo_copy": 0.0,       # copies of a returning bar's arrows: off (we made them twice as often as human charts)
+EXTRA = {"echo_mirror": 0.05,                          # (was also "echo_copy": 0.0)  # copies of a returning bar's arrows: off (we made them twice as often as human charts)
          # Round of 2026-11-14 evening (README, Results 14). Each moves one habit of human charts to the human rate on validation and
          # test songs; a judge of the whole chart is neutral on them (better on 100 validation songs, slightly worse on 62 test songs).
          "bars_own": 3,                    # a difficulty only gets bar rhythms that human charts of that difficulty or an easier one use 3+ times
@@ -79,7 +79,7 @@ if __name__ == "__main__":
             # from these (generate.style_shares); asked for the average, charts had half the variety of human ones.
             "arrow_style_q": {str(k): [[round(float(x) * float(np.mean(np.array(v)[:, j])) / float(np.mean(np.percentile(np.array(v)[:, j], np.arange(5, 100, 5)))), 4)
                                         for x in np.percentile(np.array(v)[:, j], np.arange(5, 100, 5))] for j in (0, 1)] for k, v in sty.items()},
-            "jump_bias": JUMP_BIAS, "jack_bias": JACK_BIAS, **EXTRA}
+            "jump_bias": JUMP_BIAS, **EXTRA}
     json.dump(meta, open("runs/meta.json", "w"), indent=1)
     print(json.dumps({k: v for k, v in meta.items() if k != "level_nps"}))
     print("wrote runs/meta.json")

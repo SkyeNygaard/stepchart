@@ -34,7 +34,6 @@ HOLD = (TOK_PANELS == 2).any(1).astype(np.float32)               # choices that 
 # official charts: 79% have none inside, and these are the 99th percentiles. Without this cap the sampler sometimes
 # started an 8-beat hold in a dense passage, which leaves a one-footed tap stream to play around it.
 HOLD_INSIDE = [0, 2, 3, 4, 4, 4]
-JACK = 0.25           # seconds: hitting the same panel again sooner than this is a "jack" (same number as the critic's FAST)
 
 
 def dur_class(beats):
@@ -301,19 +300,19 @@ def cached(model):
     return run
 
 
-def echo_plan(beat, rng, mirror=0.0, copy=0.0, far=None, shape=0.0):
+def echo_plan(beat, rng, mirror=0.0, far=None, shape=0.0):
     """Decide bar by bar, before any arrow is written, which bars will echo an earlier one. For a bar (4 beats) with at
     least 3 steps one draw decides:
       - with chance `mirror` it becomes the left-right mirror image of the nearest bar 1, 2, 4 or 8 bars back that has
         exactly its rhythm (human charts: 14-18% of such bars; the arrow model, choosing step by step: 5-12%);
       - otherwise, if the music has been here before - far = reference_steps(...): the most alike-sounding earlier bar
-        with this rhythm, likeness at least 0.7 - with chance `copy` it repeats that bar and with chance `mirror` it
-        mirrors it (a returning section gets its arrows back);
+        with this rhythm, likeness at least 0.7 - with chance `mirror` it mirrors that bar (exact copies were tried and
+        overshot: 8.2% of such bars against 6.6% in human charts);
       - otherwise, with chance `shape`, it takes over only the shape of that nearest same-rhythm bar: a jump where that
         bar has a jump, a freeze where it has a freeze, the panels free (human hard charts: 68% of such bars; ours 46%).
-    Returns (for every step the earlier step it echoes, or -1; 1 = mirror it, 2 = copy it, 3 = same shape, 0 = free)."""
+    Returns (for every step the earlier step it echoes, or -1; 1 = mirror it, 3 = same shape, 0 = free)."""
     n = len(beat); target = np.full(n, -1, dtype=np.int64); mode = np.zeros(n, dtype=np.int64)
-    if n == 0 or mirror + copy + shape <= 0:
+    if n == 0 or mirror + shape <= 0:
         return target, mode
     pos = np.round(np.asarray(beat) * 48).astype(np.int64); bar = pos // 192
     starts = np.flatnonzero(np.diff(bar, prepend=bar[0] - 1)); span = {}
@@ -326,8 +325,8 @@ def echo_plan(beat, rng, mirror=0.0, copy=0.0, far=None, shape=0.0):
         u = rng.random()
         if near and u < mirror:
             target[a:b] = near[0] + np.arange(b - a); mode[a:b] = 1
-        elif far is not None and far[0][a] >= 0 and far[1][a] >= 0.7 and mirror <= u < 2 * mirror + copy:
-            target[a:b] = far[0][a:b]; mode[a:b] = 2 if u < mirror + copy else 1
+        elif far is not None and far[0][a] >= 0 and far[1][a] >= 0.7 and mirror <= u < 2 * mirror:
+            target[a:b] = far[0][a:b]; mode[a:b] = 1
         elif near and u >= 1 - shape:
             target[a:b] = near[0] + np.arange(b - a); mode[a:b] = 3
     return target, mode
@@ -342,7 +341,7 @@ def write_arrows_many(model, charts, dev, **kw):
     return drive(arrow_steps(charts, **kw), torch_runner(dev, arrow=model))
 
 
-def arrow_steps(charts, temperature=1.0, max_feet=2, jump_bias=0.0, hold_bias=0.0, jack_bias=0.0, mirror=0.0, copy=0.0, down_jump=0.0, shape=(0.0, 0.0), inst=(0.0, 0.0, 0.0, 0.0, 0.0), hold_temp=1.0, hold_fit=None, hold_model=None):
+def arrow_steps(charts, temperature=1.0, max_feet=2, jump_bias=0.0, hold_bias=0.0, mirror=0.0, down_jump=0.0, shape=(0.0, 0.0), inst=(0.0, 0.0, 0.0, 0.0, 0.0), hold_model=None):
     """Generator (nets.drive): write arrows for several charts of one song at once (one network pass per step position
     instead of per chart).
     charts: list of dicts with t, beat (arrays over the chart's steps), slot, style, nps, and optionally audio
@@ -353,20 +352,10 @@ def arrow_steps(charts, temperature=1.0, max_feet=2, jump_bias=0.0, hold_bias=0.
     jump_bias: added to the score of every plain jump (two taps). Writing from its own earlier output the model drifts
     to slightly fewer jumps than humans use; a small positive value (set on validation charts) brings the rate back.
     hold_bias: added to the score of every choice that starts a hold (negative = fewer holds).
-    hold_model: the freeze-length network's weights (src/holdlen.py). Given, every freeze length comes from it and the
-    arrow model's own length guess, hold_fit and hold_temp are not used.
-    hold_fit = (on, past): a hold's length chances are multiplied by `on` for the length that ends exactly on the next
-    step and by `past` for those that run past it (lengths that end before it: 1). Drawn plainly the model alone ends a
-    freeze before / on / past the next step 33 / 25 / 42% of the time; human charts 31 / 51 / 19%; with (2, 0.45)
-    35 / 48 / 18%, the same mean length as human (1.74 beats) and the human mix of lengths. hold_temp 0.5 fixed "past"
-    by making a third of all freezes exactly one beat and almost none shorter than half a beat - which a critic
-    network then recognised our charts by (README, Results 17).
-    hold_temp: under 1, a hold's length is drawn closer to the likeliest one. Drawn plainly, the model alone on human step
-    times ran a hold past the next step 32-49% of the time (human 14-22%; at 0.5: 14-29%) - it starts holds where
-    humans do and makes them too long.
-    jack_bias: subtracted from the score of hitting one panel again within JACK seconds of a single step on that same
-    panel. Writing from its own output the model does this about twice as often as human charts (src/flow.py).
-    mirror, copy: chance that a bar repeating a recent bar's rhythm mirrors / repeats that bar's arrows (echo_plan).
+    hold_model: the freeze-length network's weights (src/holdlen.py). Given, every freeze length comes from it; without
+    it the arrow model's own length guess is drawn plainly (it ends a freeze exactly on the next step 25% of the time,
+    human charts 51%; two patches on that guess were each recognised by a critic and are gone).
+    mirror: chance that a bar repeating a recent bar's rhythm mirrors that bar's arrows (echo_plan).
     down_jump: added to the score of a plain jump on the first beat of a bar, Hard and Challenge only (human hard charts
     open 15% of bars with one). shape: echo_plan's chance of repeating a bar's jumps and freezes, as (Beginner to Medium,
     Hard and Challenge).
@@ -392,7 +381,7 @@ def arrow_steps(charts, temperature=1.0, max_feet=2, jump_bias=0.0, hold_bias=0.
     feet = (TOK_PANELS > 0).sum(1)
     refs = [reference_steps(c["beat"], a) for c, a in zip(charts, aud)]
     refs = [(np.full_like(r[0], -1), r[1]) if c.get("no_ref") or c.get("audio") is None else r for r, c in zip(refs, charts)]    # no_ref: test what the model does without it
-    echo = [echo_plan(c["beat"], np.random.default_rng(np.r_[np.atleast_1d(c.get("seed", 0)), 1]), mirror, copy, far=r, shape=shape[c["slot"] >= 3]) for c, r in zip(charts, refs)]
+    echo = [echo_plan(c["beat"], np.random.default_rng(np.r_[np.atleast_1d(c.get("seed", 0)), 1]), mirror, far=r, shape=shape[c["slot"] >= 3]) for c, r in zip(charts, refs)]
     softmax = lambda x: (lambda e: e / e.sum())(np.exp(x - x.max()))
     def ref_inputs(j, a, i):                                    # arrows written at each step's reference step, and how alike the bars sound
         r, sm = refs[j][0][a:i + 1], refs[j][1][a:i + 1]
@@ -431,13 +420,11 @@ def arrow_steps(charts, temperature=1.0, max_feet=2, jump_bias=0.0, hold_bias=0.
                 lg[HOLD == 0] = -np.inf                          # the chart asks for a freeze here (a sung note that rings on) and a foot is free
             if down_jump and charts[j]["slot"] >= 3 and charts[j]["beat"][i] % 4 < 1e-6:
                 lg += down_jump * JUMP
-            if jack_bias and i and (state[j][i - 1] > 0).sum() == 1 and charts[j]["t"][i] - charts[j]["t"][i - 1] < JACK:
-                lg[TOK_PANELS[:, int(state[j][i - 1].argmax())] > 0] -= jack_bias
             if echo[j][1][i] == 3 and state[j][echo[j][0][i]].any():   # ... or only towards its shape: as many panels, a freeze or not
                 was = state[j][echo[j][0][i]]
                 lg[(feet == (was > 0).sum()) & ((HOLD > 0) == bool((was == 2).any()))] += ECHO
             elif echo[j][1][i] and state[j][echo[j][0][i]].any():  # this bar echoes an earlier one: pull towards its arrows
-                want = state[j][echo[j][0][i]][[3, 1, 2, 0]] if echo[j][1][i] == 1 else state[j][echo[j][0][i]]
+                want = state[j][echo[j][0][i]][[3, 1, 2, 0]]      # (left and right swapped: its mirror image)
                 lg[int(want @ POW3)] += ECHO                    # (a choice the hard rules forbid stays forbidden: -inf + 4)
             k = int(rngs[j].choice(NTOK, p=softmax(lg)))
             state[j][i] = TOK_PANELS[k]
@@ -455,10 +442,7 @@ def arrow_steps(charts, temperature=1.0, max_feet=2, jump_bias=0.0, hold_bias=0.
                     if hold_model is not None:                    # lengths over the cap are ruled out, not cut back to it
                         pr = holdlen.chances(hold_model, holdlen.inputs(bj, charts[j]["t"], i, charts[j]["slot"], charts[j].get("meter", 0), charts[j]["style"], (state[j][i] > 0).sum() > 1, lasts[j]), room)
                     else:
-                        pr = softmax(dl[q, p].astype(np.float64) / hold_temp)
-                        fit = charts[j].get("hold_fit", hold_fit)     # (a chart may carry its own weights: the easy levels leave air after a freeze)
-                        if fit is not None and i + 1 < n[j]:          # ends before / exactly on / past the next step, re-weighted to the human rates
-                            gap = bj[i + 1] - bj[i]; pr = pr * np.where(DUR_BEATS < gap - 1e-3, 1.0, np.where(DUR_BEATS <= gap + 1e-3, fit[0], fit[1])); pr = pr / pr.sum()
+                        pr = softmax(dl[q, p].astype(np.float64))
                     hold_len[j][i, p] = min(asked or dur_beats(int(rngs[j].choice(NDUR, p=pr))), room)
                     lasts[j].insert(0, (hold_len[j][i, p], bj[i]))
                     ends[j][p] = bj[i] + hold_len[j][i, p]

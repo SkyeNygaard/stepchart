@@ -256,9 +256,7 @@ def with_memory(net, bar, wanted, probs, grid, beats, downs, mel, events, lead, 
 def bar_rhythms(meta, wanted, probs, grid, mel, events, style, honest, seed, title, pack, density=1.0, lead=None, alive=None, lift=None, sure=None, later=None):
     """Generator (nets.drive): rhythm one bar at a time (src/bars.py) instead of step by step. Easiest level first; every
     harder level is shown, bar by bar, the level written just before it (models trained with --link: they learned from
-    human chart sets how a harder chart builds on an easier one). Older models are instead rewarded for each step of the
-    level below that they keep (meta "bars_keep", per step; 0 = levels are written independently): by hand that either
-    made hard charts run on in sixteenths or made them square. The song
+    human chart sets how a harder chart builds on an easier one). The song
     draws one style code - which of the ways human charts are put together it will be written in - and keeps it for all
     its levels (meta "style_code" fixes it). A bar has as many positions as the model was built for (16 = sixteenths
     only, 48 = also the triplet and swung positions between them); Beginner and Easy stay on quarter and eighth notes.
@@ -282,7 +280,6 @@ def bar_rhythms(meta, wanted, probs, grid, mel, events, style, honest, seed, tit
     fr = np.clip(np.round(grid.time_at(tick / TICKS) * FPS).astype(int), 0, T - 1)
     bits = lambda m: (m.reshape(nu, P).astype(np.int64) << np.arange(P)).sum(1)       # one number per choice: bit k = position k
     z = bars.onset_z(mel, T)
-    low = bars.level_below(mel, T) if "C" in stock and int(stock["C"]) == 4 else None   # a network trained with the mix's level as a fourth input
     told = bars.sound_twins(mel, grid.time_at(2.0 * (u0 + np.arange(nu + 1))), u0) if U == 2 and "pointer" in stock else None   # a network pointed at the half bar that sounds most alike
     if lift is not None:                                            # where the vocal carries the song, its sound starts count too (vocal_led)
         z = np.maximum(z, lift)
@@ -305,21 +302,19 @@ def bar_rhythms(meta, wanted, probs, grid, mel, events, style, honest, seed, tit
         ok = (fr >= first) & (fr <= last) & ((tick % int(GRID_STEP[slot] * TICKS) == 0) | (slot >= 2))   # inside the chart; this difficulty's note values
         if honest:                                              # only where something audibly starts, or the timing model is itself confident
             ok &= heard | ((wide(probs[level]) if reach else bars.near(probs[level], fr)) >= meta.get("bars_sure", 0.05)) | (False if led is None else led)
-        chart = dict(feats=bars.position_feats(probs[level], z, fr, P, low), b0=u0, ctx=U * bars.CTX, slot=slot, meter=level, pack=pack, style=STYLES[style], code=code,
-                     seed=[seed, zlib.crc32(title.encode()), level], own=None if own is None else own[:, slot], guide=meta.get("bars_guide", 1.0), keep_fair=meta.get("bars_keep_fair", False),
-                     allowed=bits(ok), keep=None if linked else above, keep_weight=meta.get("bars_keep", 0.5), like=None if led is None else bits(led),
+        chart = dict(feats=bars.position_feats(probs[level], z, fr, P), b0=u0, ctx=U * bars.CTX, slot=slot, meter=level, pack=pack, style=STYLES[style], code=code,
+                     seed=[seed, zlib.crc32(title.encode()), level], own=None if own is None else own[:, slot], guide=meta.get("bars_guide", 1.0),
+                     allowed=bits(ok), like=None if led is None else bits(led),
                      below=(below if len(below) else np.zeros((nu, P + 3), np.float32)) if linked else None,
                      budget=None if not stam else (int((FAST - 1e-4) / (bar_sec / (P * U))), stam["run"][level - 1], stam["per8"][level - 1] * n8 * bar_sec / 8.0, n8 * U))
         if told is not None:
             chart["twin"], chart["alike"] = told
-        if "aim" in stock:                                      # a network told what to aim for (train_aim.py: the level's typical busiest 8 s,
-            chart["below"] = np.concatenate([chart["below"], np.full((nu, 1), float(stock["aim"][level - 1]) + np.log(density), np.float32)], 1)   # or steps a second): no dial
         # The density dial: the model is asked for this level and for a few easier and harder ones (same draws), and the
         # version whose step count is closest to what is typical of the level is kept. (A flat bonus per step, tried
         # first, pushed every bar towards "busier" alike and erased the contrast between bars.) The allowed positions
         # cap how far it can go, so a sparse song still tops out lower.
         want = meta["level_nps"][str(level)] * density * seconds
-        if meta.get("bars_dial", "level") in ("level", "feel") and "aim" not in stock:
+        if meta.get("bars_dial", "level") in ("level", "feel"):
             asks = sorted({int(np.clip(level + d, 1, 19)) for d in meta.get("bars_asks", (-2, -1, 0, 1, 2, 3, 5, 7))})
             pats = yield from bars.rhythm_steps([dict(chart, meter=m) for m in asks], vocab, temp)
         else:                                                   # "none": take the model's own idea of the level (one draft: half the time for a
@@ -332,9 +327,6 @@ def bar_rhythms(meta, wanted, probs, grid, mel, events, style, honest, seed, tit
                 felt.append(feel_level(grid.time_at(tk / TICKS), np.isin(tk % 48, (12, 36)), meta["feel"]) if len(tk) >= 8 else 0.0)
             near = np.argsort([abs(f - level) for f in felt], kind="stable")
         above = pats[int(near[0])]    # (keeping the level's own draft whenever it is within 10% or 20% of the count changed nothing: 11-16)
-        if meta.get("bars_critic") and len(pats) > 1:           # of the few closest, the one a critic finds most human (src/critic.py)
-            few = near[:meta.get("bars_critic_keep", 4)]
-            above = pats[int(few[critic_pick(meta["bars_critic"], [pats[k] for k in few], chart["feats"], intensity(mel)[fr].reshape(nb, 48), b0, level, slot)])]
         below = bars.below_feats(above, u0, level, nu, u0, P) if linked else below
         ticks = tick[((above[:, None] >> np.arange(P)) & 1).astype(bool).ravel()]
         if len(ticks) >= 8:
@@ -344,22 +336,6 @@ def bar_rhythms(meta, wanted, probs, grid, mel, events, style, honest, seed, tit
 
 _BARS = {}
 _ARROWS_CPU = {}                                                  # the arrow network on the CPU, for arrows.cached (fast_runner)
-_CRITIC = {}
-
-
-def critic_pick(name, drafts, feats, arc, b0, level, slot):
-    """Which of several rhythm drafts of one chart a rhythm critic (src/critic.py, trained --rhythm) finds most human.
-    drafts: rhythm numbers per choice (two half bars are joined into a bar); feats [choices, positions, 3]
-    (bars.position_feats); arc [bars, 48]: the song's intensity at every position; b0: the first bar."""
-    import critic
-    from place3 import meter_index
-    if name not in _CRITIC:
-        _CRITIC[name] = critic.load_model(name, "cpu")
-    model, ck = _CRITIC[name]; f4 = critic.feats4(np.ascontiguousarray(feats).reshape(-1, 48, 3), arc); pictures = []
-    for d in drafts:
-        d = np.asarray(d, np.int64); d = d if feats.shape[1] == 48 else d[0::2] | (d[1::2] << 24)
-        g = np.zeros((len(d), 48, 4), np.uint8); g[..., 0] = (d[:, None] >> np.arange(48)) & 1; pictures.append((g, f4, b0, meter_index(level), slot))
-    return int(np.argmax(critic.score(model, ck, pictures, "cpu")))
 
 
 def fast_runner(meta, dev, placer, arrow):
@@ -558,22 +534,18 @@ def arrow_charts(song, which):
     asked = lambda c, k: (c.get("sty") or (0, 0))[k] / 10             # (a chart asked to be jumpy or freeze-heavy has not run away by being so)
     off = lambda c, steps: (share(steps, lambda st: sum(v > 0 for v in st) > 1) > max(0.2, asked(c, 0) + 0.08) or share(steps, lambda st: 2 in st) > max(0.15, asked(c, 1) + 0.06)
                             or len(steps) < 0.97 * len(c["t"]))
-    echo = dict(mirror=meta.get("echo_mirror", 0.0), copy=meta.get("echo_copy", 0.0), down_jump=meta.get("down_jump", 0.0), shape=tuple(meta.get("echo_shape", (0.0, 0.0))),
-                inst=tuple(meta.get("inst_bias", (0.0,) * 5)))   # bars that mirror / repeat a recent bar (arrows.echo_plan); jumps on bar starts
-    echo["hold_temp"] = meta.get("hold_temp", 1.0)                # under 1: freeze lengths closer to the likeliest one (arrows.arrow_steps)
-    echo["hold_fit"] = meta.get("hold_fit")                       # weights on freeze lengths that end on / run past the next step
+    echo = dict(mirror=meta.get("echo_mirror", 0.0), down_jump=meta.get("down_jump", 0.0), shape=tuple(meta.get("echo_shape", (0.0, 0.0))),
+                inst=tuple(meta.get("inst_bias", (0.0,) * 5)))   # bars that mirror a recent bar or take its shape (arrows.echo_plan); jumps on bar starts
     if meta.get("hold_model"):                                    # freeze lengths from their own small network (src/holdlen.py)
         echo["hold_model"] = dict(np.load(f"runs/{meta['hold_model']}.npz"))
     echo["temperature"] = meta.get("arrow_temp", 1.0)             # below 1: the arrow model keeps to its likeliest choices; above: bolder
-    easy = meta.get("hold_fit_easy")                              # levels 1-5: after a freeze human charts leave about a beat of air (a step follows
-    ch = lambda i: dict(todo[i], hold_fit=tuple(easy)) if easy and todo[i]["level"] <= 5 else todo[i]     # within 0.15 s of its end 4% of the time; 50-77% above)
-    out = yield from arrow_steps([ch(i) for i in idx], jump_bias=meta.get("jump_bias", 0.0), jack_bias=meta.get("jack_bias", 0.0), **echo)
+    out = yield from arrow_steps([todo[i] for i in idx], jump_bias=meta.get("jump_bias", 0.0), **echo)
     for attempt in (1, 2, 3):
         redo = [k for k, st in enumerate(out) if off(todo[idx[k]], st)]
         if not redo:
             break
-        again = yield from arrow_steps([dict(ch(idx[k]), seed=[*np.atleast_1d(todo[idx[k]].get("seed", seed)).tolist(), attempt]) for k in redo],
-                                       jump_bias=meta.get("jump_bias", 0.0) - 0.3 * attempt, hold_bias=-0.6 * attempt, jack_bias=meta.get("jack_bias", 0.0), **echo)
+        again = yield from arrow_steps([dict(todo[idx[k]], seed=[*np.atleast_1d(todo[idx[k]].get("seed", seed)).tolist(), attempt]) for k in redo],
+                                       jump_bias=meta.get("jump_bias", 0.0) - 0.3 * attempt, hold_bias=-0.6 * attempt, **echo)
         for k, st in zip(redo, again):
             out[k] = st
     last = float(np.floor(song["grid"].beat_at(len(song["mel"]) / FPS))) - 1.0      # a whole beat before the music's last beat

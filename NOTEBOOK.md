@@ -3727,6 +3727,10 @@ freeze lengths from h1) is not on the site.
   stays: first-beat jump 0.06 + 0.75 = 0.81 against the nudge's 0.31 + 0.92 = 1.23. **Rule 46 (the nudge) is
   deleted; rule 52 stays.** Freezes are still above the human rate in every column: the leftover of the density
   fix, not yet traced.
+  *Cleanup 5 (12:30 pm):* the nudge is out of `src/generate.py` and the four files that read it (the argument stays
+  in `arrows.arrow_steps`: the run-away guard uses it to make jumps LESS likely on a second attempt). Proof, whole
+  pipeline on the GPU: the 62 test songs at seed 0 against the run with the nudge switched off - 54 chart files, 0
+  differ.
 
 ## Measuring mistakes made, so they are not repeated
 

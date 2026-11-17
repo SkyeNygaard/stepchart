@@ -288,7 +288,7 @@ if __name__ == "__main__":
         from arrows import Charts, write_arrows_many, step_audio, load_model
         meta = __import__("json").load(open("runs/meta.json")); dev = torch.device(sys.argv[2] if len(sys.argv) > 2 else "cpu")
         opt = dict(zip(("split", "jack", "jump", "model", "ref", "mirror", "copy"), sys.argv[3:]))   # defaults: test charts, the generator's own settings; ref=off blanks the "last time" input
-        jump = float(opt.get("jump", meta.get("jump_bias", 0.0)))      # ("jack" and "copy" keep their places on the command line; both dials are gone)
+        jump = float(opt.get("jump", 0.0))      # ("jack" and "copy" keep their places on the command line; both dials are gone)
         gold = {s["id"] for s in pickle.load(open("data/index.pkl", "rb")) if s.get("gold")}
         te = Charts(opt.get("split", "test"), augment=False); model = load_model(opt.get("model", meta["arrows"]), dev)
         items = [x for x in te.items if x[0]["song"] in gold and x[1] >= 1 and len(x[0]["t"]) >= 60]

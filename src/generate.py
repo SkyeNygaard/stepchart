@@ -418,13 +418,13 @@ def arrow_charts(song, which):
     if meta.get("hold_model"):                                    # freeze lengths from their own small network (src/holdlen.py)
         echo["hold_model"] = dict(np.load(f"runs/{meta['hold_model']}.npz"))
     echo["temperature"] = meta.get("arrow_temp", 1.0)             # below 1: the arrow model keeps to its likeliest choices; above: bolder
-    out = yield from arrow_steps([todo[i] for i in idx], jump_bias=meta.get("jump_bias", 0.0), **echo)
+    out = yield from arrow_steps([todo[i] for i in idx], **echo)
     for attempt in (1, 2, 3):
         redo = [k for k, st in enumerate(out) if off(todo[idx[k]], st)]
         if not redo:
             break
         again = yield from arrow_steps([dict(todo[idx[k]], seed=[*np.atleast_1d(todo[idx[k]].get("seed", seed)).tolist(), attempt]) for k in redo],
-                                       jump_bias=meta.get("jump_bias", 0.0) - 0.3 * attempt, hold_bias=-0.6 * attempt, **echo)
+                                       jump_bias=-0.3 * attempt, hold_bias=-0.6 * attempt, **echo)
         for k, st in zip(redo, again):
             out[k] = st
     last = float(np.floor(song["grid"].beat_at(len(song["mel"]) / FPS))) - 1.0      # a whole beat before the music's last beat

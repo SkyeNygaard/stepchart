@@ -338,7 +338,7 @@ def write_arrows(rc, pats, dev, seed=0, batch=96):
     from place3 import meter_index
     from generate import style_shares
     meta = json.load(open("runs/meta.json")); model = load_arrows(meta["arrows"], dev)
-    kw = dict(jump_bias=meta["jump_bias"], mirror=meta["echo_mirror"], down_jump=meta["down_jump"],
+    kw = dict(mirror=meta["echo_mirror"], down_jump=meta["down_jump"],
               shape=tuple(meta["echo_shape"]), hold_model=dict(np.load(f"runs/{meta['hold_model']}.npz")) if meta.get("hold_model") else None)
     todo = []
     for j, ((r, s, c), pat) in enumerate(zip(rc, pats)):

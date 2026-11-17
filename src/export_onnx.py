@@ -212,8 +212,7 @@ def main(a):
     ref_track, ref_prob = ref["whole song"]
     charts = [sm_chart(c, meta, mel) for c in sorted(read_charts(SONG_SM)[1], key=lambda c: -c["n_steps"])[:2]]   # the two busiest side
                                                                      # by side: the batch shrinks when one ends
-    kw = dict(jump_bias=meta.get("jump_bias", 0.0))
-    ref_arrows = drive(arrows.arrow_steps(charts, **kw), run)
+    ref_arrows = drive(arrows.arrow_steps(charts), run)
     if bar_net is not None:                                      # the whole analysis, which is where the bar network runs
         ref_song = drive(generate.timing_steps(mel, wav22, "T", "A", "t.ogg", meta), run)
 
@@ -274,7 +273,7 @@ def main(a):
         diff = float(np.abs(p1 - p0).max())
         rows.append((f"placer, {k}: step probability, Medium level 9", f"{diff:.2e}; peaks identical: {np.array_equal(peaks(p1, 0.02)[0], peaks(p0, 0.02)[0])}",
                      diff < 1e-4))                                        # it also reads the beat tracker's activations
-    got = drive(arrows.arrow_steps(charts, **kw), ort)
+    got = drive(arrows.arrow_steps(charts), ort)
     if bar_net is not None:                                      # the whole analysis, twice
         # (a) the bar network alone from ONNX Runtime, everything else as in the reference: the same song to the step. This is
         #     the exported "one new bar" network with its bookkeeping, running freely on its own output.

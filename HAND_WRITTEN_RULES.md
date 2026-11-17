@@ -421,9 +421,10 @@ copy still has to be rebuilt from it).
 
 **Still being decided:**
 
-- **46 nudge towards jumps, 52 jump on a bar's first beat.** One of them is needed for the hard levels' jumps. Both
-  are being run alone on three sets of random draws; the one that lands nearer the human rate stays, the other
-  goes.
+- **46 nudge towards jumps: deleted (cleanup 5). 52 jump on a bar's first beat: stays.** Each was run alone on three
+  sets of random draws. With the first-beat jump alone the charts have 7.03 jumps per 100 steps at the easier levels
+  (human 7.09) and 7.85 at the hard levels (human 8.60); with the nudge alone 7.40 and 7.68. Proof of the deletion:
+  54 chart files from the whole pipeline, none differ from the run with the nudge switched off.
 - **20 the sound-start filter.** On 17 full songs, 1.20% of steps land in near-silence without it and 0.96% with
   it. So it removes about a tenth of all steps to get rid of a quarter of the ones it is for. It stays until
   something better does that job.

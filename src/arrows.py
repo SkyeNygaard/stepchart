@@ -349,8 +349,9 @@ def arrow_steps(charts, temperature=1.0, max_feet=2, jump_bias=0.0, hold_bias=0.
     how jump- and hold-heavy the chart should be. Told that, the model no longer has to guess the chart's character
     from its own first few arrows, which is what let some samples run away into 40% jumps.
     Returns, per chart, a list of (beat, panel states[4], hold lengths in beats[4]).
-    jump_bias: added to the score of every plain jump (two taps). Writing from its own earlier output the model drifts
-    to slightly fewer jumps than humans use; a small positive value (set on validation charts) brings the rate back.
+    jump_bias: added to the score of every plain jump (two taps); negative when a run-away chart is written again
+    (generate.arrow_charts). (A small positive value was used as a standing nudge until 2026-11-17: three seeds showed
+    the first-beat jump alone lands nearer the human rate.)
     hold_bias: added to the score of every choice that starts a hold (negative = fewer holds).
     hold_model: the freeze-length network's weights (src/holdlen.py). Given, every freeze length comes from it; without
     it the arrow model's own length guess is drawn plainly (it ends a freeze exactly on the next step 25% of the time,

@@ -3427,6 +3427,36 @@ freeze lengths from h1) is not on the site.
   the 16-pass ways and 15 for the one-per-pass ways. GPU, after the pilot's queue.
   *Built and tried small:* `fill.py` - 12 steps on the processor, then charts for 6 songs three ways and through
   `ar:f1s`; all run.
+- **The merged rhythm network, result (queue71; 11-17, 9:57 am): 0.688 against 0.704 - closer than coarse sound,
+  not there, and its ears are not the reason.** f1s: b11s's network hearing the song itself (96 slices a half bar,
+  40 bands, four convolution layers), trained on two jobs, no timing network; 6,000 steps, best round 2,500. The
+  382 validation charts of 120 songs written by each network alone, two seeds (`runs/free_run_f1s.log`).
+
+  | | agreement with the human's steps | two seeds differ by | exact half bars | steps per human step | a bar the same as the one before (human 33.4%) |
+  |---|---|---|---|---|---|
+  | base: the timing network's opinion (rerun, the control) | 0.704 | 0.014 | 32.9% | 0.99 | 31.0% |
+  | **f1s: its own ears** | **0.688** | 0.009 | 31.5% | 0.95 | 32.4% |
+  | coarse sound alone (earlier) | 0.680 | 0.013 | 29.9% | 0.98 | 30.5% |
+  | nothing (earlier) | 0.620 | 0.009 | 24.0% | 0.99 | 32.3% |
+
+  *Rules.* (a) Control: base 0.704 again - pass. (b) 0.694 or more - **not reached.** (c) 0.686-0.693 - this is
+  the band it lands in. (d)/(e): the one-job arm was not run (the queue's own rule).
+  *The hearing check:* on 106,970 validation half bars a position with a step is ranked above one without 0.9875
+  of the time by f1s's listening layers, 0.9841 by the timing network's opinion. Its ears place steps within a
+  half bar at least as well. So by the plan no second round on the listener.
+  *Shown the human's chart so far* it is the best network yet (2.715 choices, 71.85% exact; base 2.743, 71.38%) -
+  and writing alone it is 0.016 behind. The second time today that score has pointed the wrong way (mistake 39).
+  *What I can and cannot say.* Observed: with its own ears the rhythm network recovers 0.068 of the 0.084 that
+  hearing is worth, the timing network's opinion the remaining 0.016; fine listening and the second job together
+  bought 0.008 over coarse sound, which is inside what two seeds differ by. Observed: it writes 5% fewer steps than
+  the human where base writes 1% fewer. Not known: whether the 0.016 is the missing steps (how busy to be, which
+  the timing network settles per level and the generator's density dial would also correct) or steps in the wrong
+  places - the hearing check only ranks positions inside one half bar and says nothing about how many steps a half
+  bar should have. That split is one processor run (`pr_split.py`, next). Not concluded: "one network cannot do
+  both jobs" - this is one small listener, one weight on the second job, the best round picked on a score that
+  barely hears.
+  *For the choice Skye was offered:* the timing network is not dispensable for rhythm on this evidence. The
+  fill-in network (queue72) uses these same ears, so its result is read against 0.688 as well as 0.704.
 
 ## Measuring mistakes made, so they are not repeated
 

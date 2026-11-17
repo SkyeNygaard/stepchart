@@ -3300,6 +3300,133 @@ freeze lengths from h1) is not on the site.
   that is knowing which grid line a position is (a quarter line beats a triplet line without hearing anything), and
   my second job's head was not told the position. It is now (the level and the position, added to the 32 numbers),
   so the two are compared with the same knowledge. Queue: `queue71.sh`.
+- **The six-rule rerun and the filter, read (queue70; 11-17, 9:20 am): the three rhythm rules can go; the three
+  arrow dials miss one rule by a hair; the filter does its one job badly.** Cleaned code, 62 test songs / 231
+  charts, seeds 0-2: **C** the audit's base settings, **D** the same without vocal-led stretches, instrument
+  pushes, the jump nudge, the first-beat jump, style strength and rhythms-per-difficulty (`runs/queue70.log`).
+
+  | three-seed mean | C | D | C's own seeds differ by | rule (a) |
+  |---|---|---|---|---|
+  | judge / rhythm part / arrow part | 0.677 / 0.645 / 0.616 | 0.680 / 0.653 / 0.627 | 0.027 / 0.018 / 0.039 | pass |
+  | whole-chart critic | 0.604 | 0.602 | 0.015 | pass |
+  | overlap with the human chart | 0.714 | 0.719 | 0.012 | pass (better) |
+  | steps per human step, distance from 1.00 (B-E / Medium / H-C) | 0.037 / 0.010 / 0.010 | 0.050 / 0.017 / 0.013 | 0.02 | pass |
+  | charts with a rest over 6 s / over 10 s | 13.7 / 2.7 | 15.7 / 3.3 | 3 / 1 | pass |
+  | stray steps per 100 | 1.36 | 1.09 | 0.74 | (no rule) |
+  | jumps per 100 steps, up to Medium (human 7.09) | 8.01 | 7.00 | | rule (b): closer to human - pass |
+  | jumps per 100 steps, Hard up (human 8.60) | 8.56 | 7.47 | | rule (b): 1.09 further from human, limit 1 - **miss** |
+  | freezes per 100 steps, up to Medium / Hard up (human 5.34 / 4.92) | 6.28 / 5.65 | 6.40 / 5.35 | | (no rule) |
+
+  *Reading.* The three rhythm rules (25, 28, 29) cannot move the jump share and pass everything else: **to be
+  deleted.** The arrow dials: without all three the hard levels are a point short of jumps. The rule's remedy is
+  "the nudge alone goes back"; the audit's single runs (old code, seed 0) say the hard-level jumps come from all
+  three - nudge off -0.34, first-beat jump off -0.55, instrument pushes off -0.70 - while up to Medium the nudge
+  (-0.51) and the pushes (-0.75) are what overshoot. So two candidates are rerun on three seeds before anything is
+  cut: D + the nudge (the rule), D + the first-beat jump (hard levels only; my guess at the better one).
+  *What the density fix did (rule d).* Arrow part of the judge 0.616 against the old code's 0.618: no stop. But it
+  is not free: freezes rise at every seed, 5.67 -> 6.28 per 100 steps up to Medium and 5.12 -> 5.65 at Hard up
+  (human 5.34 / 4.92), and jumps up to Medium 7.59 -> 8.01 (human 7.09). The network is now told the density it was
+  trained with and writes more of both than a human does - which says something else downstream was tuned to the
+  wrong input (mistake 28 again). Not yet found; the per-chart shares (rule 45) are where I would look first.
+  *The filter (rule e).* The 17 full songs, level 12: steps in near-silence 96 of 9,995 with the filter (0.96%),
+  133 of 11,119 without (1.20%); steps with no sound start within 60 ms 5.98% and 8.73%. Over the 0.2% line, so it
+  is not deleted on this evidence - but it removes 1,124 steps to get rid of 37 in near-silence, and leaves 96
+  there. It is a poor tool for the one job it has. Where those 96 fall is to be read before deciding what replaces
+  it.
+- **Skye, 11-17 about 9:25 am:** "I still want to carry info about previous sections, since past behavior
+  influences future ... Or should we potentially try to do more of the song at once?" and then: "We still want to
+  be efficient about cleanup. But I want to step back now that we have a bunch of tests and criteria and know what
+  we are looking for. Can we explore different models. I was curious about diffusion ... Or a bi-directional
+  transformer. I want to use latest model research and advancements to train the model. I do want the whole thing
+  to be shaped together, not one phrase at a time. Can we also consult the research logs, what experiments have
+  been tried and everything."
+  *A correction owed to Skye:* I said we repeat the sound-alike half bar "49% of the time against a human 54%".
+  Those were two different counts. Like for like (entry of 11-16, `play_measures.py`): a bar's rhythm is exactly
+  that of the earlier bar that sounds most alike in 62 / 54 / 50 / 41% of our bars (b11s; levels 1-5 / 6-9 / 10-13 /
+  14+) and 70 / 73 / 63 / 57% of human bars. A wider gap than I gave, at every level.
+- **FRONTIER (mode: frontier; 11-17, 9:45 am): a chart shaped together.**
+  *What the record says* (a helper read all of this notebook and the README; the catalogue is in the session log,
+  the points that bear on this choice are here). (1) One all-at-once model was ever trained: `mask_bars.py` /
+  `runs/b4m`, 11-15, whole bars (6,049 choices), 7 minutes, hidden bars settled in random order. Judged by the old
+  rhythm judge it lost badly (0.87-0.90 against 0.718) and repeated too little (a bar the same as the one before
+  0.22, human 0.33); by agreement with the human chart, at a cooler draw, it was ahead (0.751 against 0.726 - not
+  like for like: a cooler draw raises agreement for any model). Left "open: train longer"; the README files it
+  under "dropped". It was never trained longer, never on half bars, never with the sound pointer, never scored by
+  the chained writing test. And the yardstick it lost on is the one that cannot tell a deaf network from ours
+  (entry above). (2) Diffusion on a note-grid picture was never built, only set aside from reading. (3) Where
+  left-to-right is known to hurt: small mistakes compound (11-13); a chart's repeat gap "is all there in the first
+  quarter"; fed its own easier chart instead of the human's a level loses 0.021 agreement; and the largest gap any
+  yardstick has shown is repeating where the music repeats (figures above). (4) Plans handed to the network as a
+  number do not steer it: a step count (b9), a busiest-8-seconds target (b11p); and the song explains only 16-20%
+  of where a charter gets busy - the rest is the charter's choice, which a chart has to make ONCE for the whole
+  song. That is an argument for shaping together, and it is also exactly where settling many half bars in one
+  pass goes wrong (each is drawn as if the others were not being drawn). (5) The earlier reading
+  (`research/models_and_methods.md`, `adversarial_and_speed.md`): fill-in-the-blanks "is the only family that both
+  fits the browser and adds editing"; in translation such models needed a left-to-right teacher's output to train
+  on and peaked at 8-12 passes.
+  *What is new outside since then* (searched today; read = the page was opened, listed = seen in results only).
+  ITGPT (2607.14148, July 2026, DDR / In the Groove; read): places steps for the WHOLE SONG in one pass - audio per
+  beat, a hierarchy of bar / 4-bar / 8-bar / 64-beat attention, then attention over everything; 48 positions a
+  beat; each position decided on its own (no shaping between them); arrows left to right. F1 0.78 against Dance
+  Dance Convolution's 0.50; the hierarchy is worth 0.03; one author's 253 songs. Transfer from music
+  transcription (2610.14955, Oct 2026; abstract read): a frozen note-transcription network as the ears beats ears
+  trained from scratch. ChartGenEval (2607.12857, July 2026; abstract read): agreement with the one human chart
+  "measures reconstruction, not the full design problem"; every yardstick is first shown to catch planted damage.
+  A student project on discrete diffusion for 4-key charts (README read): bar repetition 0.18 -> 0.26 against a
+  human 0.27 after extra sampler passes; no comparison with a left-to-right model. General method: remasking
+  samplers that let a fill-in model take back an early choice (ReMDM, NeurIPS 2025; listed); hybrids that sketch
+  with fill-in and finish left to right (Eso-LM, 2025; listed); a fill-in model whose last layer drafts jointly,
+  halving the passes (self-speculative masked diffusion, ICLR 2026; abstract read); whole songs in one diffusion
+  with section labels as input (PhraseLDM, Dec 2025; listed). On plain text fill-in models still predict worse
+  than left-to-right ones (listed, unverified numbers); with strong conditioning (speech, music audio) they are
+  the standard fast choice. **Still no published side-by-side of the two families on charts.**
+  *Options, genuinely different.* **A. Fill-in network over the whole chart** (a bidirectional transformer; in its
+  discrete form this IS diffusion: hide, guess, reveal - Skye's two ideas are one family). Every half bar sees all
+  the sound and every half bar already settled, before and after. **B. Diffusion on the note grid as a picture**,
+  rhythm, arrows and freezes in one model. The largest build, the slowest in a browser, no evidence yet that it
+  beats tokens; worth it only if A shows that shaping together pays. **C. Hear the whole song, decide each
+  position on its own** (ITGPT's placement). No shaping at all - it is the first pass of A, so A measures it for
+  free. **D. Hear the whole song, still write left to right.** The safe upgrade; not what Skye asked for, kept as
+  the fallback. **E. Draft left to right, then revise with everything in view** (A's network as editor). Free to
+  test once A exists. **F. A plan first** (sections, how busy), then fill. Our own record is against handing the
+  network a plan as a number (b9, b11p); in A the plan is implicit - the sure half bars settle first.
+  *Choice: A first,* because it is the cheapest (the merged pilot's data, ears and scorer are reused; one script,
+  `fill.py`), it is what was asked, and one trained network answers four questions by changing only how a chart
+  is settled: all in one pass (= C: is there any shaping to gain?), 16 passes at random / surest first / left to
+  right (does the order matter?), 64 passes and one half bar per pass (does drawing several at once hurt - the
+  known weak point?). Half the effort here, the rest on E and D if A falls short.
+- **Plan: the fill-in rhythm network f2 (queue72; written 11-17, 9:45 am, before it is trained).**
+  *What.* The merged pilot's network (hears the song itself, no timing network, the second job on its ears) with
+  nothing hidden from view between half bars, trained to guess hidden half bars: per chart a share between 5% and
+  100% hidden at random, loss on the hidden ones. Windows of 256 half bars (97% of charts whole), 32 charts a
+  batch, 6,000 steps, the other settings b11s's. Then the 382 validation charts of 120 songs, chained as
+  `free_run.py` chains them (each level on the network's own easier chart), draw 1.0, style strength 1.5, two
+  seeds: `once`, `rand16`, `conf16`, `ltr16`, `conf64`; and one seed of `conf0` / `ltr0` (one half bar per pass).
+  A longer chart is written window by window (3% of charts).
+  *Measures:* agreement with the human's steps, exact half bars, steps per human step, steps per bar, favourites,
+  a bar the same as the one before (human 33.4%), and new here: a half bar exactly as the earlier one that sounds
+  most alike (the gap of 11-16). The rhythm detector is printed and not used (it cannot hear).
+  *Control on the harness:* `ar:f1s` - the left-to-right pilot through this script's chain and scorer must give
+  what `free_run.py` gives for it (within 0.002), else nothing is read.
+  *Capacity check, read first:* in training, hidden half bars guessed exactly when 15% are hidden must beat the
+  left-to-right 71.4% (it sees both neighbours; if not, the build is wrong); with everything hidden it shows what
+  the sound alone decides.
+  *Rules, fixed now.* Reference: base 0.704, the pilot f1s (pending), two seeds 0.003-0.014 apart. (a) Best 16-pass
+  way at 0.694 or more: the family is alive at equal size and training - next is the same test through the whole
+  generator on the test cuts, and option E. At 0.714 or more: it is ahead. (b) Under 0.680 (no better than coarse
+  sound left to right): not competitive as built; before dropping it, the one-per-pass ways say whether the
+  network or the settling is at fault - `conf0` at 0.694 or more with `conf16` under it means the drawing-several-
+  at-once problem, which has known remedies (remasking, a teacher, the joint last layer); both low means the
+  network. (c) Order: `conf16` against `rand16` and `ltr16`, over 0.01 apart counts. (d) Shaping: `once` against
+  the best 16-pass way in agreement and in the two repeat measures. (e) Steps per human step inside 0.95-1.05,
+  else the count is the first thing to fix (drawing at once can over- or under-fill). (f) No draw is cooled to win:
+  everything at 1.0.
+  *Boring outcome:* about 0.69-0.70 with repeats lower than left to right - "as good on agreement, worse on
+  pattern", which would point at E (left-to-right draft, fill-in revision) rather than at replacing the writer.
+  *Cost:* 300 steps as a speed test (over 0.6 s a step stops the queue), about 35 min of training, about 10 min for
+  the 16-pass ways and 15 for the one-per-pass ways. GPU, after the pilot's queue.
+  *Built and tried small:* `fill.py` - 12 steps on the processor, then charts for 6 songs three ways and through
+  `ar:f1s`; all run.
 
 ## Measuring mistakes made, so they are not repeated
 

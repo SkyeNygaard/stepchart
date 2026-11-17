@@ -1,0 +1,184 @@
+"""A whole chart's rhythm SHAPED TOGETHER (NOTEBOOK 11-17, "frontier: whole-song models"; Skye: "I do want the whole thing
+to be shaped together, not one phrase at a time"). The merged network of train_fine.py - it hears the song itself
+(fine_lib.Front on data/bars24hf), no timing network - but trained to FILL IN hidden half bars from everything around
+them, earlier and later (a discrete "masked" diffusion; mask_bars.py of 11-15 on whole bars was the first probe), and a
+chart is written by starting with every half bar hidden and settling them over a number of passes.
+  train    half bars hidden at random (a share between 5% and 100% of a chart), the network guesses them; and the second
+           job of train_fine.py (which positions carry a step, from the listening layers alone). Windows of 256 half
+           bars: 97% of charts whole.
+  eval     the 382 validation charts of free_run.py, chained the same way (each level on the network's own easier chart),
+           same measures, and one more: half bars written exactly as the earlier half bar that sounds most alike. Ways of settling, all from the one network, all at draw 1.0:
+             once         everything in one pass (each half bar on its own: no shaping)
+             rand16 / conf16 / ltr16    16 passes, an equal share settled per pass: at random / the ones the network is
+                          surest of first / left to right
+             conf64       the same in 64 passes
+             conf0 / ltr0 one half bar per pass: surest first / left to right
+           and  ar:<name> a left-to-right network of train_fine.py through this script's chain and scorer - it must give
+                          what free_run.py gives for it (the check on this harness)
+  python research/scratch/fill.py train <name> [steps]                        (BATCH=4 DEV=cpu: a trial on the processor)
+  python research/scratch/fill.py eval <name> <way> [<way> ...] [songs=120] [seeds=2]"""
+import sys, os, math, pickle, time, pathlib
+sys.path[:0] = ["src", "research/scratch"]
+import numpy as np, torch, torch.nn.functional as F
+import bars, halfbar, fine_lib
+from place3 import PACK_INDEX
+dev = torch.device(os.environ.get("DEV", "mps")); P, CTX, DATA = 24, 256, "data/bars24hf"
+ck0 = torch.load("runs/s_base/best.pt", map_location="cpu", weights_only=False); vocab, st = ck0["vocab"], ck0["styles"]      # the stock and styles of today's networks
+V = len(vocab); tok_of = {int(k): i for i, k in enumerate(vocab)}; MASK, NONE, EXTRA = V, V + 1, P + 3; vp = np.maximum(vocab, 0).astype(np.int64)
+BITS = torch.from_numpy(fine_lib.bits_of(vp))
+key = lambda r: (r["song"], r["slot"], int(r["meter"]), int(r["b0"]), len(r["pat"]))
+
+
+def prepare(rows):
+    twins = pickle.load(open(f"{DATA}/sound_twins.pkl", "rb")); bars.link(rows, P)
+    for r in rows:
+        r["tok"] = np.array([tok_of.get(int(x), 0) if x >= 0 else 0 for x in r["pat"]], np.int64); r["code"] = bars.style_code(r["pat"], r["slot"], st, P)
+        r["twin"], r["alike"] = twins[key(r)]; r["idx"] = r["feats"][:, 0, 0].astype(np.float32)
+
+
+def net():
+    return fine_lib.build(V, len(PACK_INDEX), P, EXTRA, 256, 6, C=1).to(dev)
+
+
+def run(m, x):
+    """bars.Bars with nothing hidden from view: every half bar sees every other. x: pack_rows' list."""
+    m.feat.meter = x[7]
+    h = m.feat(x[0]) + m.prev(x[1]) + m.ref(x[2]) + m.refsim(x[3]) + m.pos(x[4]) + m.phase(x[5])
+    h = h + (m.slot(x[6]) + m.meter(x[7]) + m.pack(x[8]) + m.fam(x[9]) + m.code(x[10])).unsqueeze(1)
+    return m.out(m.norm(m.tf(h, src_key_padding_mask=x[11])))
+
+
+def pack_rows(rows, toks, a0s, drop=None, code=None):
+    """Network inputs for windows of charts. toks: per chart, its half bars as known so far (MASK where hidden)."""
+    B = len(rows); L = min(CTX, max(len(r["tok"]) - a for r, a in zip(rows, a0s)))
+    feat = np.zeros((B, L, 2 * P + EXTRA), np.float32); tok = np.full((B, L), MASK, np.int64); ref = np.full((B, L), NONE, np.int64); refsim = np.zeros((B, L, 2), np.float32)
+    pos = np.zeros((B, L), np.int64); phase = np.zeros((B, L), np.int64); pad = np.ones((B, L), bool); meta = np.zeros((5, B), np.int64)
+    for i, (r, t, a) in enumerate(zip(rows, toks, a0s)):
+        n = min(len(r["tok"]) - a, L); idx = np.r_[r["idx"], 0.0]
+        feat[i, :n, 0] = idx[a:a + n]; feat[i, :n, P] = idx[a + 1:a + n + 1]         # the store numbers of this half bar and the next (fine_lib.Front)
+        feat[i, :n, 2 * P:] = 0 if (drop is not None and drop[i, 0]) else r["below"][a:a + n]
+        tok[i, :n] = t[a:a + n]; pad[i, :n] = False
+        tw = r["twin"][a:a + n]; has = tw >= a                    # the earlier half bar that sounds most alike, if it lies inside the window
+        ref[i, :n] = np.where(has, t[np.maximum(tw, 0)], NONE); refsim[i, :n] = np.stack([r["alike"][a:a + n] * has, has], 1)
+        pos[i, :n] = np.minimum(np.arange(a, a + n), 255); phase[i, :n] = (r["b0"] + np.arange(a, a + n)) % 8
+        meta[:, i] = [r["slot"], r["meter"], 0 if (drop is not None and drop[i, 1]) else r["pack"], r["style"], 0 if (drop is not None and drop[i, 2]) else r["code"] if code is None else code[i]]
+    ten = lambda z: torch.from_numpy(z).to(dev)
+    return [ten(feat), ten(tok), ten(ref), ten(refsim), ten(pos), ten(phase)] + [ten(z) for z in meta] + [ten(pad)]
+
+
+def train(name, steps):
+    fine_lib.use(("val", "train")); tr, va = (pickle.load(open(f"{DATA}/{s}.pkl", "rb")) for s in ("train", "val")); prepare(tr); prepare(va)
+    torch.manual_seed(0); m = net(); rng = np.random.default_rng(0); w = np.array([r["q"] for r in tr]); w = w / w.sum(); bits = BITS.to(dev); batch = int(os.environ.get("BATCH", 32))
+    opt = torch.optim.AdamW(m.parameters(), lr=5e-4, weight_decay=0.05); sched = torch.optim.lr_scheduler.OneCycleLR(opt, 5e-4, total_steps=steps, pct_start=0.05)
+    def loss_of(rows, g, share):
+        a0 = [int(g.integers(0, max(len(r["tok"]) - CTX, 0) + 1)) if m.training else 0 for r in rows]
+        hide = [g.random(len(r["tok"])) < s for r, s in zip(rows, share)]
+        drop = np.stack([g.random(len(rows)) < 0.3, g.random(len(rows)) < 0.25, g.random(len(rows)) < 0.15], 1) if m.training else None      # as bars.train: the easier chart, the release, the style
+        x = pack_rows(rows, [np.where(h, MASK, r["tok"]) for r, h in zip(rows, hide)], a0, drop); L = x[1].shape[1]
+        tgt = np.zeros((len(rows), L), np.int64); hid = np.zeros((len(rows), L), np.float32)
+        for i, (r, h, a) in enumerate(zip(rows, hide, a0)):
+            n = min(len(r["tok"]) - a, L); tgt[i, :n] = r["tok"][a:a + n]; hid[i, :n] = h[a:a + n]
+        tgt, hid = torch.from_numpy(tgt).to(dev), torch.from_numpy(hid).to(dev)
+        lg = run(m, x); ce = F.cross_entropy(lg.transpose(1, 2), tgt, reduction="none"); known = ((tgt > 0) & ~x[11]).float()
+        z = m.feat.steps(m.feat.heard, x[7][:, None].expand_as(tgt))                # the second job: 0.5 x the summed loss of the 24 positions, as train_fine.py
+        job = (F.binary_cross_entropy_with_logits(z, bits[tgt], reduction="none").sum(-1) * known).sum() / known.sum().clamp(min=1)
+        return (ce * hid).sum() / hid.sum().clamp(min=1), job, ((lg.argmax(-1) == tgt).float() * hid).sum() / hid.sum().clamp(min=1)
+    best, run_l, t0 = 1e9, 0.0, time.time(); out = pathlib.Path("runs") / name; out.mkdir(exist_ok=True)
+    for step in range(1, steps + 1):
+        rows = [tr[i] for i in rng.choice(len(tr), batch, p=w)]; l, job, _ = loss_of(rows, rng, rng.uniform(0.05, 1.0, len(rows)))
+        opt.zero_grad(set_to_none=True); (l + 0.5 * job).backward(); torch.nn.utils.clip_grad_norm_(m.parameters(), 1.0); opt.step(); sched.step()
+        run_l = l.item() if step == 1 else 0.98 * run_l + 0.02 * l.item()
+        if step % 500 == 0 or step == steps:
+            m.eval(); res = {}
+            with torch.no_grad():
+                for s in (0.15, 0.5, 1.0):                         # few hidden (both neighbours in view) / half / everything (the sound alone)
+                    g = np.random.default_rng(1); res[s] = np.mean([[z.item() for z in loss_of(va[i:i + 64], g, np.full(64, s))] for i in range(0, len(va), 64)], 0)
+            m.train(); v = float(res[0.5][0])
+            print(f"step {step} train {run_l:.3f} | validation, hidden half bars guessed exactly: 15% hidden {100 * res[0.15][2]:.1f}%, half {100 * res[0.5][2]:.1f}% (choices {math.exp(v):.2f}), all {100 * res[1.0][2]:.1f}% | "
+                  f"second job {res[0.5][1] / P:.3f} a position | {(time.time() - t0) / step:.2f} s/step", flush=True)
+            if v < best:
+                best = v; torch.save({"model": m.state_dict(), "step": step, "val": v}, out / "best.pt")
+    ck = torch.load(out / "best.pt", map_location="cpu", weights_only=False); m.load_state_dict(ck["model"]); m.eval()
+    for r in va: r["feats"] = r["idx"][:, None, None]
+    mine, theirs, n = fine_lib.hearing(m, va, dev)
+    print(f"FINAL {name}: best round {ck['step']}. HEARING on {n} validation half bars - a position with a step ranked above one without (0.5 = chance): this network's listening layers {mine:.4f} | the timing network's opinion {theirs:.4f}", flush=True)
+
+
+def decode(m, rows, way, seed, guide=1.5):
+    """Whole charts, every half bar hidden at first. way = "once", or <order><passes> with order rand / conf / ltr and
+    passes 0 = one half bar per pass. Each pass the network scores every hidden half bar, a rhythm is drawn for each (draw
+    1.0), and a share of the draws is kept so that none is hidden after the last pass: an equal share per pass, chosen at
+    random / where the drawn rhythm was likeliest / leftmost. The style counts `guide` times (as bars.rhythm_steps).
+    A chart longer than the window is written window by window. -> a rhythm (number) per half bar, per chart."""
+    order, passes = ("rand", 1) if way == "once" else (way.rstrip("0123456789"), int(way[len(way.rstrip("0123456789")):])); g = np.random.default_rng(seed)
+    segs = [(i, a) for i, r in enumerate(rows) for a in range(0, len(r["tok"]), CTX)]; toks = [np.full(len(r["tok"]), MASK, np.int64) for r in rows]
+    for b in range(0, len(segs), 64):
+        sg = segs[b:b + 64]; rs = [rows[i] for i, _ in sg]; a0 = [a for _, a in sg]; n = [min(len(r["tok"]) - a, CTX) for r, a in zip(rs, a0)]; N = passes or max(n)
+        for k in range(N):
+            tk = [toks[i] for i, _ in sg]
+            with torch.no_grad():
+                told = run(m, pack_rows(rs, tk, a0)); plain = run(m, pack_rows(rs, tk, a0, code=[0] * len(rs)))
+                lp = torch.log_softmax((plain + guide * (told - plain)).double().index_fill(2, torch.tensor([bars.OTHER], device=dev), -1e9), -1).cpu().numpy()   # never "a rhythm outside the stock"
+            for j, ((i, a), nn_) in enumerate(zip(sg, n)):
+                hid = np.flatnonzero(toks[i][a:a + nn_] == MASK)
+                if not len(hid): continue
+                draw = (lp[j, hid] + g.gumbel(size=(len(hid), V))).argmax(1); sure = lp[j, hid, draw]; take = int(math.ceil(len(hid) / (N - k)))
+                keep = np.arange(len(hid)) if take >= len(hid) else g.permutation(len(hid))[:take] if order == "rand" else np.argsort(-sure)[:take] if order == "conf" else np.arange(take)
+                toks[i][a + hid[keep]] = draw[keep]
+    return [vp[t] for t in toks]
+
+
+def evaluate(name, ways, n_songs, seeds):
+    from sklearn.ensemble import HistGradientBoostingClassifier
+    from sklearn.metrics import roc_auc_score
+    from sklearn.model_selection import GroupKFold
+    fine_lib.use(("val",)); rows = pickle.load(open(f"{DATA}/val.pkl", "rb")); prepare(rows)
+    ok = lambda r: np.mean(np.asarray(r["pat"]) >= 0) > 0.9 and len(r["pat"]) >= 32                 # the songs and charts of free_run.py
+    songs = sorted({r["song"] for r in rows}); good = [s for s in songs if all(ok(r) for r in rows if r["song"] == s)]; keep = good[::max(1, len(good) // n_songs)][:n_songs]
+    R = [r for r in rows if r["song"] in set(keep)]; human = [np.asarray(r["pat"]) for r in R]; slot = np.array([r["slot"] for r in R]); group = np.array([r["song"] for r in R]); n = len(R); pop = bars.pop
+    Dh = np.array([halfbar.describe48(halfbar.whole(h), 48) for h in human]); by = {}
+    for r in R: by.setdefault(r["song"], []).append(r)
+    todo = {s: sorted(by[s], key=lambda r: r["meter"]) for s in keep}
+    def alike(Gs):                                              # half bars written exactly as the earlier half bar that SOUNDS most alike (the largest gap of 11-16), %
+        num = den = 0
+        for x, r, h in zip(Gs, R, human):
+            t = r["twin"]; on = (t >= 0) & (h >= 0) & (h[np.maximum(t, 0)] >= 0); num += (x[on] == x[t[on]]).sum(); den += on.sum()
+        return 100 * num / max(den, 1)
+    print(f"{n} validation charts of {len(keep)} songs; human charts: steps per bar {Dh[:, 5].mean():.2f}, bars filled by the 4 favourite rhythms {Dh[:, 8].mean():.1f}%, a bar the same as the one before {100 * Dh[:, 0].mean():.1f}%, a half bar the same as the one that sounds most alike {alike(human):.1f}%", flush=True)
+    m = net(); m.load_state_dict(torch.load(f"runs/{name}/best.pt", map_location="cpu", weights_only=False)["model"]); m.eval(); m.feat.tabulate(dev)
+    def chain(write, seed):                                     # as free_run.chain: one style per song, each level on the written easier chart
+        out = {}; rng = np.random.default_rng(seed)
+        for s in keep:
+            code = int(rng.choice(bars.NSTYLE, p=st["share"])) + 1
+            for r in by[s]: r["code"] = code
+        for depth in range(max(len(v) for v in todo.values())):
+            batch = [todo[s][depth] for s in keep if len(todo[s]) > depth]; charts = []
+            for r in batch:
+                prev = todo[r["song"]][depth - 1] if depth else None
+                charts.append(dict(r, below=np.zeros_like(r["below"]) if prev is None else bars.below_feats(out[id(prev)], prev["b0"], prev["meter"], len(r["pat"]), r["b0"], P)))
+            for r, w in zip(batch, write(charts, seed)): out[id(r)] = np.asarray(w, np.int64)
+        return [out[id(r)] for r in R]
+    for way in ways:
+        if way.startswith("ar:"):                               # the check on this harness: a left-to-right network, written by bars.write_rhythms
+            bars.CTX = 128; am, ack = bars.load_model(way[3:], dev); am.feat.tabulate(dev)
+            write = lambda charts, seed: bars.write_rhythms(am, ack, [dict(c, guide=1.5, feats=c["idx"][:, None, None].repeat(P, 1)) for c in charts], dev, seed=seed)
+        else:
+            write = lambda charts, seed, way=way: decode(m, charts, way, seed)
+        res = []; t0 = time.time()
+        for seed in range(1, 1 + seeds):
+            G = chain(write, seed); Dg = np.array([halfbar.describe48(halfbar.whole(x), 48) for x in G])
+            agree = np.mean([2 * pop(h[h >= 0] & x[h >= 0]).sum() / max(pop(h[h >= 0]).sum() + pop(x[h >= 0]).sum(), 1) for h, x in zip(human, G)])
+            exact = np.mean([np.mean(x[h >= 0] == h[h >= 0]) for h, x in zip(human, G)]); steps = np.median([pop(x[h >= 0]).sum() / max(pop(h[h >= 0]).sum(), 1) for h, x in zip(human, G)])
+            X = np.concatenate([np.column_stack([Dh, slot]), np.column_stack([Dg, slot])]); y = np.r_[np.zeros(n), np.ones(n)]; p = np.zeros(2 * n)
+            for a, b in GroupKFold(5).split(X, y, np.r_[group, group]):
+                p[b] = HistGradientBoostingClassifier(max_iter=150, learning_rate=0.06, max_leaf_nodes=8, l2_regularization=1.0, random_state=0).fit(X[a], y[a]).predict_proba(X[b])[:, 1]
+            res.append((agree, 100 * exact, steps, roc_auc_score(y, p), Dg[:, 5].mean(), Dg[:, 8].mean(), 100 * Dg[:, 0].mean(), alike(G)))
+        q = np.mean(res, 0); sp = np.ptp(np.array(res), 0)
+        print(f"  {way:10s} agree {q[0]:.3f} (seeds differ by {sp[0]:.3f}) | exact half bars {q[1]:.1f}% | steps per human step {q[2]:.2f} | judge {q[3]:.3f} ({sp[3]:.3f}) | steps per bar {q[4]:.2f}, favourites {q[5]:.1f}%, "
+              f"same as the bar before {q[6]:.1f}%, as its sound-alike {q[7]:.1f}% | {(time.time() - t0) / seeds:.0f} s a seed", flush=True)
+
+
+if __name__ == "__main__":
+    opt = dict(a.split("=") for a in sys.argv[3:] if "=" in a); rest = [a for a in sys.argv[3:] if "=" not in a]
+    if sys.argv[1] == "train": train(sys.argv[2], int(rest[0]) if rest else 6000)
+    else: evaluate(sys.argv[2], rest, int(opt.get("songs", 120)), int(opt.get("seeds", 2)))

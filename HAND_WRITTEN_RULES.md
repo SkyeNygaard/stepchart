@@ -339,7 +339,60 @@ does: hard charts lose a sixth of their 16th notes (11.0% to 9.2%; human 13.0%) 
 (1.65% to 0.92%; human 2.49%), and four more charts in 231 have a 6-second gap. What is left to measure is how many
 steps land on real silence in full songs without it.
 
-**Still to do, in order:** the rule audit (section 9a, queued); the settings file brought up to the notebook
-(mismatch 8.5); the site's copy rebuilt from `src/` (mismatch 8.4); the timing network retrained without the
-place-in-song inputs so that rule 15 has nothing to overwrite, and the rhythm network retrained on what it will
-actually be given (mismatch 8.1).
+### The rule audit: each live rule switched off in turn (2026-11-17, morning)
+
+**What was done.** The pipeline that would ship wrote charts for the same 62 test songs (231 charts) fifteen
+times, each time with one rule switched off and everything else, including the random draws, the same.
+
+**How to read it.** Three kinds of measure:
+
+- *The judge* is a small program trained to tell our charts from human ones using 39 counted properties (how many
+  16th notes, how often a bar repeats, how many jumps, and so on). 0.5 means it cannot tell them apart; 1.0 means
+  it always can. Lower is better. It can be limited to the rhythm properties or to the arrow properties.
+- *The critic* is a network shown the human chart and ours for one song and asked which is human. Same scale.
+- *Counted things*: steps written per 5 seconds, charts with a long rest, the longest unbroken stream of fast steps.
+
+**What counts as an effect.** Running the unchanged pipeline three times with different random draws moves the
+judge by up to 0.019, its arrow part by 0.012, its rhythm part by 0.011 and the critic by 0.015. A rule "shows"
+only where switching it off moves something by more than twice that. Each rule was run once, so these are first
+readings, and the ones that rest on the judge alone are "probably".
+
+| # | Rule | With it switched off | Verdict |
+|---|---|---|---|
+| 45 | Each chart gets its own share of jumps and freezes | judge 0.690 to 0.743, arrow part 0.625 to 0.675, critic 0.612 to 0.644: all clearly worse | **earns its place** (the clearest result of the fifteen) |
+| 50 | Repeat a bar's jump-and-freeze shape | arrow part of the judge 0.625 to 0.661: worse | **earns its place** |
+| 48 | Mirror a repeated bar | arrow part of the judge 0.625 to 0.657: worse | **earns its place** |
+| 58 | Freeze lengths from their own network | critic 0.612 to 0.649: worse. (The judge counts no property of freeze length, so it cannot see this.) | **earns its place** |
+| 32 | Stamina budget | On the Medium charts of four very fast songs (185-205 beats a minute) the longest unbroken stream of fast steps grows from 39-67 steps to 114-168; the human charts have 32-45. Nothing changes on the other 157 easier charts | **earns its place, narrowly**; and even with it we are longer than the human on three of the four |
+| 37 | Density dial (write several drafts, keep the one with the right step count) | On full songs the chart has 12.0 steps per 5 seconds where the timing network expects 14.2; with the dial it has 13.8. Charts with a rest over 10 seconds: 2 becomes 5. Against it: the arrow part of the judge is *better* without (0.625 to 0.591) | **does its job, at a cost**: it is also most of the time the rhythm stage takes. Worth replacing with a network that is told the count |
+| 24 | Loudness push | Charts with a rest over 10 seconds: 2 becomes 5. Full songs: 13.1 steps per 5 seconds instead of 13.8. Against it: the arrow part of the judge is better without (0.625 to 0.574), and I cannot yet say why an arrow measure moves | **mixed**: what it buys belongs in the network as an input, not as a push on its output |
+| 29 | Rhythms allowed per difficulty | rhythm part of the judge 0.656 to 0.629: *better* without. Nothing else moves | **looks better without** |
+| 28 | Style strength 1.5 | nothing beyond chance; hard charts' variety drifts slightly towards human without it | **shows nothing** |
+| 25 | Vocal-led stretches | nothing | **shows nothing** |
+| 53 | Instrument pushes on arrows | nothing | **shows nothing** |
+| 46 | Nudge towards jumps | nothing. Jumps per 100 steps by difficulty without it: 5 / 6 / 9 / 8 / 10; with it 5 / 7 / 10 / 7 / 12; human 6 / 7 / 8 / 8 / 10 | **shows nothing** |
+| 52 | Jump on a bar's first beat | nothing | **shows nothing** |
+
+Two more runs switched off groups at once. All five arrow dials off (46, 48, 50, 52, 53): the arrow part of the
+judge goes from 0.625 to 0.677, about what 48 and 50 lose between them, which fits the other three carrying
+nothing. All five rhythm rules and the filter off: the rhythm part of the judge is worse than with the filter off
+alone (0.671 against 0.633) although no single rule moved it that way. So either those rules lean on each other, or
+the rhythm part of the judge wobbles more than three reruns showed. I trust the counted measures more than the
+judge's third decimal.
+
+**One thing the stamina row hides.** With every rhythm rule off, those four charts' streams are 41-94 steps, not
+114-168. So the budget is partly cleaning up after another rule. Which one is not yet separated.
+
+**Not covered:** the tempo-grid rules (they need a different test), the fixed note values per difficulty and the
+freeze caps (no switch to turn), and the renumbering of levels (it needs full songs).
+
+**What happens next.** The six that show nothing or look better without (25, 28, 29, 46, 52, 53) are being rerun,
+switched off together, on three sets of random draws. If the pipeline without them is no worse they are deleted.
+With 25 and 53 gone, nothing separates a song into instruments any more, so the app and the site become one
+pipeline. The same queue counts, on 17 full songs, how many steps land in near-silence with the sound-start filter
+off, which decides rule 20.
+
+**Still to do, in order:** the three-rerun confirmation above (queued); the settings file brought up to the
+notebook (mismatch 8.5); the site's copy rebuilt from `src/` (mismatch 8.4); the timing network retrained without
+the place-in-song inputs so that rule 15 has nothing to overwrite, and the rhythm network retrained on what it will
+actually be given, with the song's loudness as an input in place of the push if rule 24 is to go (mismatch 8.1).

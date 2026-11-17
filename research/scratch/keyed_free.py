@@ -21,8 +21,9 @@ if not os.path.exists(out):
     rows = pickle.load(open(f"{fill.DATA}/val.pkl", "rb"))                      # the same charts as fill.evaluate picks
     ok = lambda r: np.mean(np.asarray(r["pat"]) >= 0) > 0.9 and len(r["pat"]) >= 32
     songs = sorted({r["song"] for r in rows}); good = [s for s in songs if all(ok(r) for r in rows if r["song"] == s)]; keep = good[::max(1, len(good) // 120)][:120]
-    R = [r for r in rows if r["song"] in set(keep)]; n = len(R); D = np.array(seen); assert len(D) == 3 * n, (len(D), n)
-    pickle.dump(dict(human=D[:n], written=[D[n:2 * n], D[2 * n:]], slot=np.array([r["slot"] for r in R]), group=np.array([r["song"] for r in R])), open(out, "wb"))
+    R = [r for r in rows if r["song"] in set(keep)]; n = len(R); D = np.array(seen)        # (the style tables call it too: the written charts are the last 2n, one seed after the other)
+    Dh = np.array([orig(halfbar.whole(np.asarray(r["pat"])), 48) for r in R]); print(f"human steps per bar {Dh[:, 5].mean():.2f}, favourites {Dh[:, 8].mean():.1f}% (as fill.evaluate prints)")
+    pickle.dump(dict(human=Dh, written=[D[-2 * n:-n], D[-n:]], slot=np.array([r["slot"] for r in R]), group=np.array([r["song"] for r in R])), open(out, "wb"))
 K = pickle.load(open(out, "rb")); Dh, slot, group = K["human"], K["slot"], K["group"]; n = len(Dh)
 
 

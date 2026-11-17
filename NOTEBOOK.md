@@ -3065,6 +3065,48 @@ freeze lengths from h1) is not on the site.
   site is rebuilt from `src/` once the cleanup is merged and the settings adopted (it is what Skye judges by); and
   the three rules that need separated instruments have never run where Skye plays - the audit says what they are
   worth, and unless that is clear they are removed, which also makes the app and the site one pipeline.
+- **Verdict on teaching the rhythm network with planted off-grid stretches (b13p; queue66 part 2; 11-17, 6:49 am):
+  it does what it was taught, and it costs on arcade songs. Not adopted; one adjustment is owed.** `prep_shift.py`,
+  half the training songs with one or two planted stretches (6,954 charts of 14,016), b11s's recipe otherwise.
+  *(a) Alone on the clean validation charts:* 2.83 choices and 71.2% exact at the last round, the same as b11s.
+  **Pass** - planting cost nothing on clean music by this measure.
+  *(b) The 17 full songs, level 12, filter off, steps per 5 s expected -> written:*
+
+  | windows | b11s | b13p | rule |
+  |---|---|---|---|
+  | pulse on our lines | 14.1 -> 14.3 | 14.1 -> 15.6 | within 5% of 14.3: **fail** (+9%) |
+  | pulse, shifted | 11.8 -> 6.9 | 11.8 -> 10.1 | 8.9 or more: **pass** |
+  | no pulse | 11.5 -> 8.4 | 11.6 -> 11.1 | 8.6 or more: **pass** |
+
+  Wesley's Theory 3:00-3:30, level 12, filter off: 11 steps -> 106 (the timing network expects 70; 81-89 are
+  written in the 30 s before). So a network can be TAUGHT to keep stepping on the lines when the sounds sit off
+  them, with no detector and no rule - human charters write 91-94% of their usual there, b13p writes 86-96% of what
+  is expected. With the filter on (wide reach) it is back to 7.5 and 7.1: once the network is taught, the filter is
+  the only thing emptying those stretches.
+  *(c) The 54 test cuts x 3 seeds, filter on with the wide reach (P1) against b11s with the filter on (A0):*
+
+  | | A0: b11s | P1: b13p | rule |
+  |---|---|---|---|
+  | overlap | 0.719 | 0.706 | not more than 0.006 lower: **fail** |
+  | steps per human step, Beginner-Easy | 0.96 | 0.92 | within 5%: **fail** |
+  | judge, all / rhythm measures only | 0.678 / 0.649 | 0.653 / 0.599 | pass (better) |
+  | whole-chart critic | 0.618 | 0.616 | pass |
+  | stray steps per 100 | 1.36 | 1.63 | not more than 0.15 above: **fail** |
+  | charts of 231 with over 6 s without a step | 16 / 12 / 13 | 20 / 15 / 24 | not above A0: **fail** |
+  | repeats at 10-13 / 14+ | 49 / 46% | 53 / 43% | pass |
+
+  *(d) The 63 held-out songs of the new kinds x 2 seeds:* overlap 0.633 / 0.628 against A0's 0.635 / 0.629 (pass);
+  charts with a 6 s gap **10 / 13 against 20 / 22** (pass; the fans' own charts: 6); stray steps 4.6 / 5.3 against
+  2.7 / 4.3 (no rule; worse).
+  *Reading.* On varied full-length music it halves the long gaps at no cost in agreement; on arcade cuts it is
+  harder to tell from human by the rhythm measures and yet agrees less with the human chart, leaves more gaps and
+  writes fewer steps at the easy levels. I do not know why the easy levels thin out; b13p was never run on the cuts
+  with the filter off or narrow, so the wide filter's part in it is not separated.
+  *Owed by the plan:* the planted share halved once (a quarter of the songs), and this time the cuts run with the
+  filter off as well as on.
+  *Also in this queue - the filter on the new kinds of music (A0 against the same pipeline with it off):* charts with
+  a 6 s gap 20 / 22 with the filter, 14 / 13 without; overlap 0.635 / 0.629 against 0.638 / 0.633. A second test set
+  on which the filter costs gaps and buys nothing.
 
 ## Measuring mistakes made, so they are not repeated
 

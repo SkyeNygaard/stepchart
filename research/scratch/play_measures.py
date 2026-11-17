@@ -111,11 +111,13 @@ for sid in songs:
     if not dirs: continue
     v = song_view(sid)
     for lv, rows, holds in human_charts(sid):
+        if not 1 <= lv <= 19: continue          # a level off the 1-19 scale (met on the validation songs): the generator writes none
         m = measure(v, rows, holds); m and res["human"][band(lv)].append(m)
     for d in dirs:
         j = chart_json(next(d.glob("*.sm"))); bt = np.array([b[0] for b in j["beats"]])
         w = v if GRID == "human" else song_view(sid, bt, np.arange(len(bt), dtype=float))      # ours on our own bar lines: a bar and its twin are cut the same way
         for lv, rows, holds in our_charts(j):
+            if not 1 <= lv <= 19: continue          # a level off the 1-19 scale (met on the validation songs): the generator writes none
             m = measure(w, rows, holds); m and res["ours"][band(lv)].append(m)
 
 avg = lambda xs: np.nanmean(np.array(xs, float), 0) if len(xs) else np.nan

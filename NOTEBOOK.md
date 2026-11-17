@@ -4149,6 +4149,35 @@ freeze lengths from h1) is not on the site.
   f1s -> the split into two and four layers costs more than the hearing gives; try 2 + 6 before dropping it.
   *Cost:* 35 minutes of training, about 25 of scoring (the prototype pushes the whole network through for every
   half bar; a kept version would not).
+- **The fill-in generator on validation songs, result (g3; queue84; 11-17, 3:12 pm): two rules of six, and it
+  fails the veto.** 62 official-arcade validation songs, 236 charts, seeds 0-2; f4, style for the level, at random
+  + 32 sweeps, against the cleaned pipeline on the same songs. (`play_measures.py` stopped on a chart whose level
+  is off the 1-19 scale; fixed to skip such charts and rerun - the generator writes none.)
+
+  | three-seed mean | cleaned pipeline | fill-in generator (g3) | the cleaned pipeline's seeds differ by | rule |
+  |---|---|---|---|---|
+  | **detector: judge / its rhythm part** | 0.713 / 0.702 | **0.791 / 0.780** | 0.039 | (c) **fails** |
+  | whole-chart critic | 0.606 | 0.586 | 0.032 | (c) fine |
+  | overlap (of our steps on a human step / of the human's written) | 0.726 (0.745 / 0.721) | **0.697** (0.747 / 0.673) | 0.015 | (a) **fails** |
+  | steps per human step, Beginner-Easy / Medium / Hard / Challenge | 0.97 / 0.99 / 0.96 / 0.98 | **0.87 / 0.94 / 0.91 / 0.89** | 0.03 | (b) **fails** everywhere |
+  | charts of 236 with a rest over 6 s / 8 s / 10 s | 12.7 / 5.0 / 1.0 | 8.7 / 2.3 / 1.3 | 6 / 2 / 2 | (d) pass (one seed had 16) |
+  | bars written as the bar that sounds most alike, levels 10-13 / 14+ (human 80 / 63%) | 60 / 52% | **43 / 35%** | | (e) **fails** |
+  | longest unbroken fast stream, up to Medium (human 1.67) | 1.88 | 2.31 | 0.44 | (f) pass, just |
+  | steps on 16th notes, Hard / Challenge (human 10.0 / 17.3%) | 7.8 / 13.7% | 8.7 / 14.1% | | the one gain |
+  | bars that repeat an earlier bar's rhythm, up to Medium / Hard up (human 26.0 / 29.9) | 24.3 / 30.0 | **16.2 / 18.9** | | |
+  | different bar rhythms per 100 bars (human 15.6 / 40.8) | 17.4 / 39.0 | **24.8 / 53.6** | | |
+  | strong sounds left without a step, by level band (human 71 / 43 / 24 / 11%) | 73 / 44 / 23 / 16 | 75 / 47 / 27 / 14 | | |
+
+  The 16ths are right for the first time (nothing ranked, the style for the level). Everything else that
+  matters is worse than the cleaned pipeline: easier to tell from a human, too few steps at every difficulty,
+  half the human's consistency on similar sections. And worse than the same network on the rhythm-only harness
+  (steps 1.03 / 1.00 / 1.02 / 0.96 there, 0.87-0.94 here; a bar as the one before 28% against the human's 33%
+  there, 16-19 against 26-30 here) - something in the generator's setting costs it more, not found (candidates:
+  the note-value and chart-extent masks pushing chances onto emptier rhythms and the sweeps feeding on that; our
+  grid on the 25 of 62 songs without one steady matched tempo - though the 37 same-tempo songs are thin too).
+  *Verdict by the plan:* "(c) or (e) fail -> a chart written from nothing still does not hold together." Option A
+  is parked on this and on the frontier table of 2:55 pm. The masks are shared with whatever goes into the
+  generator next, so their cost is measured there (B, with and without the style for the level).
 
 ## Measuring mistakes made, so they are not repeated
 

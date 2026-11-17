@@ -11,20 +11,27 @@
               end (mg16 is fade_4.5_16: loose early, strict late); grow = none at first, large at the end (the surest
               sections first, the rest more freely); flat = the same throughout
   python research/scratch/fill2.py <fill-in network> <way> [...] [songs=120] [seeds=2] [panel=val|valx]"""
-import sys, math
+import sys, math, os
 sys.path[:0] = ["src", "research/scratch"]
 import numpy as np, torch, bars
 sys.argv, ARGV = [sys.argv[0], "eval", sys.argv[1]] + sys.argv[2:], sys.argv
 import fill
 from fill import run, pack_rows, MASK, V, CTX, P, dev
 AR = {}; plain_decode = fill.decode; OTHER = torch.tensor([bars.OTHER])
+GUIDE = float(os.environ.get("GUIDE", 1.5))      # how many times the style counts (1 = as trained, one pass less; the generator dropped 1.5 on 11-17)
 
 
-def scores(m, rs, tk, a0, guide=1.5):
-    """Log-chance of every rhythm at every half bar of the windows, the style counting `guide` times [B, CTX, V]."""
+def scores(m, rs, tk, a0, guide=None):
+    """Log-chance of every rhythm at every half bar of the windows, the style counting `guide` times [B, CTX, V]. A chart
+    that carries "allowed" (per half bar, a number: bit k = position k may be used) gets no rhythm with a step elsewhere."""
+    guide = GUIDE if guide is None else guide
     with torch.no_grad():
-        told = run(m, pack_rows(rs, tk, a0)); plain = run(m, pack_rows(rs, tk, a0, code=[0] * len(rs)))
-    return torch.log_softmax((plain + guide * (told - plain)).cpu().double().index_fill(2, OTHER, -1e9), -1).numpy()
+        told = run(m, pack_rows(rs, tk, a0)); lg = told if guide == 1 else (lambda plain: plain + guide * (told - plain))(run(m, pack_rows(rs, tk, a0, code=[0] * len(rs))))
+    lp = torch.log_softmax(lg.cpu().double().index_fill(2, OTHER, -1e9), -1).numpy()
+    for j, (r, a) in enumerate(zip(rs, a0)):
+        if r.get("allowed") is not None:
+            ok = r["allowed"][a:a + CTX]; lp[j, :len(ok)][(fill.vp[None, :] & ~ok[:, None]) != 0] = -np.inf
+    return lp
 
 
 def settle(m, rows, toks, N, pick, g):

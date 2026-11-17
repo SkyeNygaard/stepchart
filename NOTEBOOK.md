@@ -3731,6 +3731,39 @@ freeze lengths from h1) is not on the site.
   in `arrows.arrow_steps`: the run-away guard uses it to make jumps LESS likely on a second attempt). Proof, whole
   pipeline on the GPU: the 62 test songs at seed 0 against the run with the nudge switched off - 54 chart files, 0
   differ.
+- **Without style strength the fill-in network is no worse (12:35 pm).** `GUIDE=1 fill2.py f2`, the 382 validation
+  charts, two seeds: `fade_4.5_16` agreement 0.723 (0.717 with the style counted 1.5 times), a bar as the one
+  before 33.5%, a half bar as its sound-alike 65.5%, steps per human step 0.99 - and one network pass per round
+  instead of two. The generator dropped style strength this morning; the fill-in network runs without it too.
+- **Plan: the fill-in network in the whole generator (g1; `e2e_fill.py`, queue79; written 11-17, 12:45 pm, before the
+  full run).** The step the f2 plan named for a pass: the same network through the real pipeline, on test songs.
+  *What.* `src/endtoend.py` on the 62 test songs, seeds 0-2, with `generate.bar_rhythms` replaced: the song's
+  spectrogram read on OUR tempo grid (the beat tracker's, not a human's), the fill-in network f2 settling each
+  level's whole chart in 16 passes (`fade_4.5_16`, style once), easiest level first, each level shown the one
+  before. Kept from the generator: where a chart starts and ends (the timing network's sure moments), the note
+  values a difficulty may use, the sounds-alike pointer; arrows and freezes untouched. **Not there:** the timing
+  network's opinion per position, the sound-start filter (rule 20), the loudness push (24), the density dial and
+  its drafts (37), the stamina budget (32). Only the hardest level's timing pass is run.
+  *Against:* the cleaned pipeline with everything it still has, the same songs and seeds (`dwn0-2`, queue73).
+  *Measures:* overlap; steps per human step by difficulty group; judge and its parts; whole-chart critic; charts
+  with a rest over 6 s and 10 s; the counts of `counts.py` (16ths, triplets, favourites, longest fast run,
+  following the song's intensity); and the four yardsticks made from Skye's play report (`play_measures.py`):
+  bars written as the bar that sounds most alike, bars where a new line enters, strong sounds left without a
+  step, freezes.
+  *Rules, fixed now* (the yardstick for "by chance" is what dwn's three seeds differ by). (a) Overlap not lower by
+  more than that gap. (b) Steps per human step inside 0.95-1.05 for each difficulty group - with no dial this is
+  the test of whether the network sets its own density. (c) Judge and critic not worse by more than the gap. (d)
+  Charts with a long rest not more than dwn's by more than the gap. (e) Bars written as their sound-alike higher
+  than dwn's at levels 10-13 and 14+ (towards the human). (f) Longest unbroken fast stream at the easier levels
+  not above dwn's by more than the gap (what the stamina budget was for). All six -> the rhythm stage can be
+  replaced, and rules 20, 24, 32 and 37 go with it; next are full-length songs and the browser. (b) alone fails ->
+  the network needs to be told how busy to be (an input, in training), nothing else changes. (d) or (f) fails ->
+  those rules were earning their place and need a training signal before they can go.
+  *What I have seen already, to be honest about it:* a 4-song trial for "does it run" (13 charts, 9 seconds in
+  all): overlap 0.704, and steps per human step 0.70 / 0.88 / 0.91 / 0.90 / 0.57 by difficulty - under-filled,
+  where the same network on human grids writes 0.99. So I expect (b) to fail; four songs do not settle it.
+  *Boring outcome:* level on everything except too few steps.
+  *Cost:* 3 runs of about 2 minutes and the measures: about 15 minutes of GPU.
 
 ## Measuring mistakes made, so they are not repeated
 

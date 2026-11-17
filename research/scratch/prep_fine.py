@@ -9,12 +9,14 @@ log units). Charts of one song on one grid share their half bars, so the store i
 Drums-down copies are left out (b11s was trained without them). CPU only.
 Check built in: position k of a half bar is slice M + 4k; the stored loudness-rise input, read again at those slices'
 frames, must come out exactly (as prep_sound.py checks).
-  python research/scratch/prep_fine.py [n charts per split, for a trial]"""
+  python research/scratch/prep_fine.py [n charts per split, for a trial]
+  python research/scratch/prep_fine.py extra [n]     the songs that are only in the wider set (data/bars24hy: the fan packs of
+                     11-16): valx_mel.npy / valx.pkl and extra_mel.npy / extra.pkl, numbered on after val and train"""
 import sys, pickle, pathlib, shutil, numpy as np
 sys.path[:0] = ["src", "research/scratch"]
 import bars
 SRC, DST, S, M, NB = "data/bars24hx", "data/bars24hf", 96, 4, 40
-index = {s["id"]: s for s in pickle.load(open("data/index.pkl", "rb"))}; n_try = int(sys.argv[1]) if len(sys.argv) > 1 else None
+index = {s["id"]: s for s in pickle.load(open("data/index.pkl", "rb"))}; n_try = next((int(a) for a in sys.argv[1:] if a.isdigit()), None); extra = "extra" in sys.argv[1:]
 
 def chart_of(r):                                                # as train_aim.chart_of
     cs = [c for c in index[r["song"]]["charts"] if c["slot"] == r["slot"] and c["is_step"].sum() >= 16 and not c["n_stops"]]
@@ -27,8 +29,11 @@ def frames(c, lag, T, u0, n):                                   # the 10 ms fram
     return np.clip(np.round(t * 100).astype(int) + lag, 0, T - 1)
 
 pathlib.Path(DST).mkdir(exist_ok=True); first = 1; PATCH = np.arange(S + 2 * M)
-for split in ("val", "train"):
-    rows = [r for r in pickle.load(open(f"{SRC}/{split}.pkl", "rb")) if not r.get("dd")][:n_try]; by = {}; same = []
+if extra:
+    old = {s: {r["song"] for r in pickle.load(open(f"{SRC}/{s}.pkl", "rb"))} for s in ("val", "train")}; SRC = "data/bars24hy"
+    first = 1 + sum(len(np.load(f"{DST}/{s}_mel.npy", mmap_mode="r")) for s in ("val", "train"))
+for split, name in ((("val", "valx"), ("train", "extra")) if extra else (("val", "val"), ("train", "train"))):
+    rows = [r for r in pickle.load(open(f"{SRC}/{split}.pkl", "rb")) if not r.get("dd") and not (extra and r["song"] in old[split])][:n_try]; by = {}; same = []
     for r in rows: by.setdefault(r["song"], []).append(r)
     store, out, at, n_grids = [], [], 0, 0
     for n, (song, group) in enumerate(by.items()):
@@ -47,13 +52,13 @@ for split in ("val", "train"):
                 same.append(float(np.mean(np.abs(np.clip(bars.near(z, pos), -2, 6).reshape(-1, 24) - r["feats"][..., 1].astype(np.float32)) < 0.02)))
             out.append(dict(r, tn=r["feats"][..., 0].copy(), feats=np.repeat((first + g[1] + a + np.arange(k, dtype=np.float32))[:, None, None], 24, 1)))
         n_grids += len(grids)
-        if n % 500 == 0: print(split, n, "of", len(by), "songs", flush=True)
+        if n % 500 == 0: print(name, n, "of", len(by), "songs", flush=True)
     store = np.concatenate(store); assert len(store) == at
-    print(f"{split}: {len(out)} charts on {n_grids} grids of {len(by)} songs; {at} half bars stored ({store.nbytes / 1e9:.2f} GB; a store per chart would be "
+    print(f"{name}: {len(out)} charts on {n_grids} grids of {len(by)} songs; {at} half bars stored ({store.nbytes / 1e9:.2f} GB; a store per chart would be "
           f"{sum(len(r['pat']) for r in out) * store[0].size / 1e9:.2f} GB) | round trip on {len(same)} charts: stored loudness-rise input reproduced at "
           f"{100 * np.mean(same):.2f}% of positions (worst chart {100 * np.min(same):.1f}%)", flush=True)
     assert np.mean(same) > 0.995, "the slices are not where the stored inputs were read"
     if not n_try:
-        np.save(f"{DST}/{split}_mel.npy", store); pickle.dump(out, open(f"{DST}/{split}.pkl", "wb"))
+        np.save(f"{DST}/{name}_mel.npy", store); pickle.dump(out, open(f"{DST}/{name}.pkl", "wb"))
     first += at
 if not n_try: shutil.copy(f"{SRC}/sound_twins.pkl", f"{DST}/sound_twins.pkl"); print("written", DST)

@@ -16,7 +16,8 @@ chart is written by starting with every half bar hidden and settling them over a
            and  ar:<name> a left-to-right network of train_fine.py through this script's chain and scorer - it must give
                           what free_run.py gives for it (the check on this harness)
   python research/scratch/fill.py train <name> [steps]                        (BATCH=4 DEV=cpu: a trial on the processor)
-  python research/scratch/fill.py eval <name> <way> [<way> ...] [songs=120] [seeds=2]"""
+  python research/scratch/fill.py eval <name> <way> [<way> ...] [songs=120] [seeds=2] [panel=val|valx]
+  WIDE=1 ... train: on the wider set as well (prep_fine.py extra); panel=valx: validation songs only the wider set has"""
 import sys, os, math, pickle, time, pathlib
 sys.path[:0] = ["src", "research/scratch"]
 import numpy as np, torch, torch.nn.functional as F
@@ -67,7 +68,9 @@ def pack_rows(rows, toks, a0s, drop=None, code=None):
 
 
 def train(name, steps):
-    fine_lib.use(("val", "train")); tr, va = (pickle.load(open(f"{DATA}/{s}.pkl", "rb")) for s in ("train", "val")); prepare(tr); prepare(va)
+    wide = bool(os.environ.get("WIDE")); fine_lib.use(("val", "train", "extra") if wide else ("val", "train"))     # WIDE=1: and the songs only the wider set has
+    tr, va = (pickle.load(open(f"{DATA}/{s}.pkl", "rb")) for s in ("train", "val")); tr = tr + (pickle.load(open(f"{DATA}/extra.pkl", "rb")) if wide else [])
+    print(f"{len(tr)} training charts of {len({r['song'] for r in tr})} songs", flush=True); prepare(tr); prepare(va)
     torch.manual_seed(0); m = net(); rng = np.random.default_rng(0); w = np.array([r["q"] for r in tr]); w = w / w.sum(); bits = BITS.to(dev); batch = int(os.environ.get("BATCH", 32))
     opt = torch.optim.AdamW(m.parameters(), lr=5e-4, weight_decay=0.05); sched = torch.optim.lr_scheduler.OneCycleLR(opt, 5e-4, total_steps=steps, pct_start=0.05)
     def loss_of(rows, g, share):
@@ -128,11 +131,11 @@ def decode(m, rows, way, seed, guide=1.5):
     return [vp[t] for t in toks]
 
 
-def evaluate(name, ways, n_songs, seeds):
+def evaluate(name, ways, n_songs, seeds, panel="val"):
     from sklearn.ensemble import HistGradientBoostingClassifier
     from sklearn.metrics import roc_auc_score
     from sklearn.model_selection import GroupKFold
-    fine_lib.use(("val",)); rows = pickle.load(open(f"{DATA}/val.pkl", "rb")); prepare(rows)
+    fine_lib.use((panel,)); rows = pickle.load(open(f"{DATA}/{panel}.pkl", "rb")); prepare(rows)       # panel=valx: validation songs only the wider set has
     ok = lambda r: np.mean(np.asarray(r["pat"]) >= 0) > 0.9 and len(r["pat"]) >= 32                 # the songs and charts of free_run.py
     songs = sorted({r["song"] for r in rows}); good = [s for s in songs if all(ok(r) for r in rows if r["song"] == s)]; keep = good[::max(1, len(good) // n_songs)][:n_songs]
     R = [r for r in rows if r["song"] in set(keep)]; human = [np.asarray(r["pat"]) for r in R]; slot = np.array([r["slot"] for r in R]); group = np.array([r["song"] for r in R]); n = len(R); pop = bars.pop
@@ -144,7 +147,7 @@ def evaluate(name, ways, n_songs, seeds):
         for x, r, h in zip(Gs, R, human):
             t = r["twin"]; on = (t >= 0) & (h >= 0) & (h[np.maximum(t, 0)] >= 0); num += (x[on] == x[t[on]]).sum(); den += on.sum()
         return 100 * num / max(den, 1)
-    print(f"{n} validation charts of {len(keep)} songs; human charts: steps per bar {Dh[:, 5].mean():.2f}, bars filled by the 4 favourite rhythms {Dh[:, 8].mean():.1f}%, a bar the same as the one before {100 * Dh[:, 0].mean():.1f}%, a half bar the same as the one that sounds most alike {alike(human):.1f}%", flush=True)
+    print(f"{n} validation charts of {len(keep)} songs ({panel}); human charts: steps per bar {Dh[:, 5].mean():.2f}, bars filled by the 4 favourite rhythms {Dh[:, 8].mean():.1f}%, a bar the same as the one before {100 * Dh[:, 0].mean():.1f}%, a half bar the same as the one that sounds most alike {alike(human):.1f}%", flush=True)
     m = net(); m.load_state_dict(torch.load(f"runs/{name}/best.pt", map_location="cpu", weights_only=False)["model"]); m.eval(); m.feat.tabulate(dev)
     def chain(write, seed):                                     # as free_run.chain: one style per song, each level on the written easier chart
         out = {}; rng = np.random.default_rng(seed)
@@ -181,4 +184,4 @@ def evaluate(name, ways, n_songs, seeds):
 if __name__ == "__main__":
     opt = dict(a.split("=") for a in sys.argv[3:] if "=" in a); rest = [a for a in sys.argv[3:] if "=" not in a]
     if sys.argv[1] == "train": train(sys.argv[2], int(rest[0]) if rest else 6000)
-    else: evaluate(sys.argv[2], rest, int(opt.get("songs", 120)), int(opt.get("seeds", 2)))
+    else: evaluate(sys.argv[2], rest, int(opt.get("songs", 120)), int(opt.get("seeds", 2)), opt.get("panel", "val"))

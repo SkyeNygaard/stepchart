@@ -8,7 +8,8 @@ lines, level and release) - as the generator chains them, without the generator'
 The teacher-forced score of train_sound.py asks "given the human's chart so far, the next half bar"; this asks what a
 whole chart comes out like.
   fine     a merged network (train_fine.py): it hears the song itself, from data/bars24hf, and no timing network
-  python research/scratch/free_run.py <device> <name>:<base|plus|only|blind|fine> [...] [songs=120] [seeds=2]"""
+  python research/scratch/free_run.py <device> <name>:<base|plus|only|blind|fine> [...] [songs=120] [seeds=2] [draw=1.0]
+  draw: below 1 the network keeps closer to the rhythms it finds likely (the control for fill.py's surest-first ways)"""
 import sys, pickle, numpy as np, torch
 sys.path[:0] = ["src", "research/scratch"]
 import bars, halfbar, fine_lib
@@ -40,7 +41,7 @@ def chain(model, ck, seed):
         for r in batch:
             prev = todo[r["song"]][depth - 1] if depth else None
             charts.append(dict(r, guide=1.5, below=np.zeros_like(r["below"]) if prev is None else bars.below_feats(out[id(prev)], prev["b0"], prev["meter"], len(r["pat"]), r["b0"], 24)))
-        for r, g in zip(batch, bars.write_rhythms(model, ck, charts, dev, seed=seed)): out[id(r)] = np.asarray(g, np.int64)
+        for r, g in zip(batch, bars.write_rhythms(model, ck, charts, dev, float(opt.get("draw", 1.0)), seed=seed)): out[id(r)] = np.asarray(g, np.int64)
     return [out[id(r)] for r in R]
 
 for spec in names:

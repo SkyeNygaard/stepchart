@@ -7,7 +7,7 @@
               network scores every half bar of it with all the others in view, the P% it finds least likely are hidden
               again and settled anew (8 passes, at random); done twice
   rnd<P>      the control for rev: the same, but the P% hidden are chosen at random
-  python research/scratch/fill2.py <fill-in network> <way> [...] [songs=120] [seeds=2]"""
+  python research/scratch/fill2.py <fill-in network> <way> [...] [songs=120] [seeds=2] [panel=val|valx]"""
 import sys, math
 sys.path[:0] = ["src", "research/scratch"]
 import numpy as np, torch, bars
@@ -73,4 +73,4 @@ def decode(m, rows, way, seed):
 
 if __name__ == "__main__":
     fill.decode = decode; opt = dict(a.split("=") for a in ARGV[2:] if "=" in a)
-    fill.evaluate(ARGV[1], [a for a in ARGV[2:] if "=" not in a], int(opt.get("songs", 120)), int(opt.get("seeds", 2)))
+    fill.evaluate(ARGV[1], [a for a in ARGV[2:] if "=" not in a], int(opt.get("songs", 120)), int(opt.get("seeds", 2)), opt.get("panel", "val"))

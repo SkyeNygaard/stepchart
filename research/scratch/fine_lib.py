@@ -7,7 +7,7 @@ bars.inputs, bars.rhythm_steps and free_run.py are used as they are.
   second_job(weight, rows)    training only: the listening layers also learn, from the sound and the level alone, on which of
                               the 24 positions the human chart steps (what the timing network learns, on the grid)
   hearing(model, rows, dev)   how well that second output ranks a half bar's positions, next to the timing network's opinion"""
-import sys
+import sys, pathlib
 sys.path[:0] = ["src", "research/scratch"]
 import numpy as np, torch, torch.nn as nn, torch.nn.functional as F, bars
 S, M, P, E, DATA = 96, 4, 24, 32, "data/bars24hf"
@@ -21,12 +21,12 @@ class Front(nn.Module):
         self.conv = nn.Sequential(*c(40, 64), *c(64, 64), *c(64, 64, 2), nn.Conv1d(64, E, 4, stride=4))    # 96 slices -> 24 positions
         self.lin = nn.Linear(2 * P * E + extra, d)
         self.level, self.where, self.step = nn.Embedding(26, E), nn.Embedding(P, E), nn.Sequential(nn.Linear(E, 64), nn.GELU(), nn.Linear(64, 1))    # the second job's head
-        self.heard = self.meter = self.table = None
+        self.heard = self.meter = self.table = None; self.t0 = 1
 
     def hear(self, idx):
         """Store numbers [N] -> what the convolutions make of those half bars [N, P * E]."""
-        if self.table is not None:
-            return self.table[idx]
+        if self.table is not None:                               # (a panel whose numbers do not start at 1: its table starts at t0)
+            return self.table[idx] if self.t0 == 1 else self.table[torch.where(idx > 0, idx - self.t0 + 1, 0)]
         num = idx.cpu().numpy(); x = np.zeros((len(num), S + 2 * M, 40), np.uint8)
         for first, mel in STORE:
             m = (num >= first) & (num < first + len(mel)); x[m] = mel[num[m] - first]
@@ -36,8 +36,12 @@ class Front(nn.Module):
 
     def tabulate(self, dev):                                     # writing charts: every stored half bar is read once, not once per half bar written
         with torch.no_grad():
-            n = sum(len(mel) for _, mel in STORE) + 1
-            self.table = torch.cat([self.hear(torch.arange(a, min(a + 4096, n), device=dev)) for a in range(0, n, 4096)])
+            n = sum(len(mel) for _, mel in STORE) + 1; lo = min(f for f, _ in STORE)
+            if lo == 1:
+                self.table = torch.cat([self.hear(torch.arange(a, min(a + 4096, n), device=dev)) for a in range(0, n, 4096)])
+            else:                                                # row 0 = no half bar, then the stored ones from number lo on
+                self.table = torch.cat([self.hear(torch.zeros(1, dtype=torch.long, device=dev))] + [self.hear(torch.arange(a, min(a + 4096, lo + n - 1), device=dev)) for a in range(lo, lo + n - 1, 4096)])
+            self.t0 = lo
 
     def forward(self, feat):                                     # feat [B, L, 24 numbers of this half bar, 24 of the next, the easier chart]
         B, L = feat.shape[:2]; idx = torch.cat([feat[..., 0], feat[:, -1:, P]], 1).round().long()      # the half bars in view, and the one after the last
@@ -63,7 +67,8 @@ def build(V, n_packs, P_=16, extra=0, d=256, layers=6, heads=4, drop=0.1, C=3):
 
 def use(splits=("val",)):
     first = 1; STORE.clear()
-    for s in ("val", "train"):                                   # numbered val first, then train (prep_fine.py)
+    for s in ("val", "train", "valx", "extra"):                  # numbered in this order (prep_fine.py; the last two: the wider set's own songs)
+        if not pathlib.Path(f"{DATA}/{s}_mel.npy").exists(): continue
         mel = np.load(f"{DATA}/{s}_mel.npy", mmap_mode="r")
         if s in splits: STORE.append((first, mel))
         first += len(mel)
@@ -133,4 +138,6 @@ if __name__ == "__main__":                                       # self-check: r
     assert (hit[5:10] > 0).all() and hit[:5].sum() == 0 and hit[10:].sum() == 0, hit      # it reaches positions 5-9 and no others: centred on 7
     feat = torch.zeros(3, 5, 2 * P + 27); feat[:, :, 0] = 1; feat[:, :, P] = 2
     assert f(feat).shape == (3, 5, 256) and f.heard.shape == (3, 5, P, E) and f.steps(f.heard, torch.zeros(3, 5, dtype=torch.long)).shape == (3, 5, P)
+    STORE.clear(); mel2 = np.random.default_rng(0).integers(0, 255, (5, S + 2 * M, 40)).astype(np.uint8); STORE.append((1000, mel2)); f.eval()
+    direct = f.hear(torch.tensor([0, 1000, 1004])); f.tabulate("cpu"); assert f.t0 == 1000 and torch.allclose(f.hear(torch.tensor([0, 1000, 1004])), direct, atol=1e-6)
     print("fine_lib: ok")

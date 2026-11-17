@@ -3199,7 +3199,7 @@ freeze lengths from h1) is not on the site.
   The budget is partly cleaning up after another rule (not yet separated which).
   *Not deleted yet,* as the plan said: the six that show nothing or look better without (25, 28, 29, 46, 52, 53)
   are rerun on three seeds first - next entry.
-- **Plan: confirm six removals on three seeds, and settle the filter (queue70; written 11-17, 8:55 am, before it
+- **Plan: confirm six removals on three seeds, and settle the filter (queue70; written 11-17, 8:42 am, before it
   runs).** *What:* from this checkout (the cleaned code, with the arrow network's density input as in training),
   the same 62 test songs, seeds 0 / 1 / 2: **C** - the settings of the audit's base; **D** - the same with six
   rules off together: vocal-led stretches, instrument pushes, the jump nudge, the first-beat jump, style strength

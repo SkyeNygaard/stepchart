@@ -3601,6 +3601,36 @@ freeze lengths from h1) is not on the site.
   *Boring outcome:* nothing on the standard panel, +0.01-0.02 on the wider one.
   *Cost:* preparation on the processor (about 3 min, 2 GB); GPU about 45 min after the cleanup queue, which is
   already waiting.
+  *Prepared (10:58 am):* `prep_fine.py extra` - 8,274 charts of 2,459 songs, 426,170 half bars, 1.77 GB; the wider
+  validation panel 462 charts of 137 songs; the stored loudness-rise input comes out again at 99.95% of positions.
+- **Skye, 11-17 about 11:00 am:** "At one point I had 0.789 or something overlap with humans. What was that model and
+  what was the problem with it? I do like biasing towards more sure sections I think. Adapting over time?"
+  *The 0.789, from the ledger.* It is the TIMING network by itself (v3, then v3e; rows of 11-15): on the 54 test
+  songs it scores 0.790 when it is allowed as many steps as the human chart has - it is told the count - and 0.789
+  in the control run of that test; 0.775-0.781 on its own cut-off. The whole pipeline built straight on it (the
+  step-by-step chooser, 11-13) reached 0.769, the highest any pipeline here has scored. The problem was not the
+  number but what it meant: two human charts of one song overlap about 0.70 (97 pairs), so 0.77-0.79 is closer to
+  the average charter than any charter is; the judge told those charts from human ones 90.5% of the time; and Skye
+  after playing (11-14): charts "blend together and feel samey". The bar model gave up overlap for that on
+  purpose (0.769 -> 0.711; judge 0.905 -> 0.844; change from bar to bar 0.83 -> 1.08, human 1.18). Mistake 18
+  records what was never done: checking by ear that the lower-overlap charts are the better ones.
+  *What it says about today:* `conf16` (0.728, 78% of bars the same as the one before) and `prop16` (0.737, 50%)
+  are the same thing in a new costume - agreement bought with the typical. That is why `mg16` is the one counted.
+- **Plan: how the bias towards sure half bars should run over the passes (queue77; written 11-17, 11:06 am, before
+  it runs).** What `mg16` does, in words: every pass the network re-reads the whole chart with what is settled so
+  far, so how sure it is of the rest changes from pass to pass; early on the draws that are kept are chosen almost
+  at random (noise 4.5 on "how sure"), by the last passes strictly the surest. Skye likes the bias towards the
+  sure. Not yet tried: the other direction (the surest sections first, the rest more freely), a steady middling
+  bias, and how sensitive the repeat rate is to the size of the noise.
+  *What:* f2, no retraining, 16 passes, two seeds, the 382 charts: `fade_4.5_16` (must reproduce `mg16` exactly -
+  the identity check), `grow_4.5_16`, `flat_2.25_16`, `fade_3_16`, `fade_6_16`, `grow_2_16`.
+  *Rules:* the four of the follow-up plan (agreement 0.694+, both repeat measures within 5 points of human, steps
+  per human step 0.95-1.05). `fade_4.5_16` stays the reference unless another way passes all four AND is closer to
+  the human on both repeat measures or more than 0.005 higher in agreement. If the repeat rate moves more than 10
+  points between noise 3 and 6, the noise is a dial that has to be set on data, and the write-up says so.
+  *Boring outcome:* the three shapes land within a few points of each other - the direction matters less than the
+  total amount of noise.
+  *Cost:* about 5 minutes of GPU, before the cleanup queue.
 
 ## Measuring mistakes made, so they are not repeated
 

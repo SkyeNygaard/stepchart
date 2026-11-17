@@ -7,6 +7,9 @@
               network scores every half bar of it with all the others in view, the P% it finds least likely are hidden
               again and settled anew (8 passes, at random); done twice
   rnd<P>      the control for rev: the same, but the P% hidden are chosen at random
+  <shape>_<noise>_<N>   N passes, surest first with a noise of that size on "how sure": fade = large at first, none at the
+              end (mg16 is fade_4.5_16: loose early, strict late); grow = none at first, large at the end (the surest
+              sections first, the rest more freely); flat = the same throughout
   python research/scratch/fill2.py <fill-in network> <way> [...] [songs=120] [seeds=2] [panel=val|valx]"""
 import sys, math
 sys.path[:0] = ["src", "research/scratch"]
@@ -41,12 +44,15 @@ def settle(m, rows, toks, N, pick, g):
 
 
 def decode(m, rows, way, seed):
-    order, num = way.rstrip("0123456789"), int(way[len(way.rstrip("0123456789")):] or 0); g = np.random.default_rng(seed)
+    order, num = (way.rstrip("0123456789"), int(way[len(way.rstrip("0123456789")):] or 0)) if "_" not in way else (way, 0); g = np.random.default_rng(seed)
     blank = lambda: [np.full(len(r["tok"]), MASK, np.int64) for r in rows]
     if order == "prop":
         return [fill.vp[t] for t in settle(m, rows, blank(), num, lambda k, N, sure, g: np.argsort(-(sure + g.gumbel(size=len(sure)))), g)]
     if order == "mg":
         return [fill.vp[t] for t in settle(m, rows, blank(), num, lambda k, N, sure, g: np.argsort(-(sure + 4.5 * (1 - (k + 1) / N) * g.gumbel(size=len(sure)))), g)]
+    if way.count("_") == 2:
+        shape, tau, N = way.split("_"); tau, N = float(tau), int(N); size = {"fade": lambda k: 1 - (k + 1) / N, "grow": lambda k: k / N, "flat": lambda k: 1.0}[shape]
+        return [fill.vp[t] for t in settle(m, rows, blank(), N, lambda k, N_, sure, g: np.argsort(-(sure + tau * size(k) * g.gumbel(size=len(sure)))), g)]
     if order in ("rev", "rnd"):
         if not AR:                                              # the left-to-right network, once
             bars.CTX = 128; AR["m"], AR["ck"] = bars.load_model("f1s", dev); AR["m"].feat.tabulate(dev)

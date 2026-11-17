@@ -4282,6 +4282,37 @@ freeze lengths from h1) is not on the site.
   the capacity check next (the same with twice the width or depth). Worse on the standard charts but better on the
   wider panel -> the fan packs pull it towards their own style; the release (`pack`) input should carry that, and
   how it is drawn in the generator matters. *Cost:* about 85 minutes of GPU.
+- **Rhythm stage against the timing network alone in the whole generator, result (queue86; 11-17, 4:14 pm).** 62
+  validation songs, 236 charts, seeds 0-2 each; the rhythm stage = `dwn0-2` (queue84), timing alone = `tim0-2`.
+
+  | three-seed mean | rhythm stage | timing alone | human | dwn's seeds differ by |
+  |---|---|---|---|---|
+  | **detector: judge / rhythm part / arrow part** (0.5 = cannot tell) | **0.713 / 0.702** / 0.599 | 0.856 / 0.865 / 0.602 | | 0.039 |
+  | whole-chart critic | 0.606 | 0.577 | | 0.032 |
+  | overlap (of our steps on a human step / of the human's written) | 0.726 (0.745 / 0.721) | **0.775** (0.784 / 0.776) | (two humans about 0.70) | 0.015 |
+  | **two draws of the same song: their steps overlap** | **0.763** | 0.999 (74% of charts identical) | | |
+  | steps per human step, B-E / Medium / Hard / Challenge | 0.97 / 0.99 / 0.96 / 0.98 | 0.97 / 1.00 / 0.98 / 1.03 | | 0.03 |
+  | charts of 236 with a rest over 6 s / 8 s / 10 s | **12.7 / 5.0 / 1.0** | 19.3 / 9.3 / 3.0 | | 6 / 2 / 2 |
+  | bars written as the bar that sounds most alike, levels 1-5 / 6-9 / 10-13 / 14+ | **70 / 60 / 60 / 52%** | 69 / 45 / 48 / 33% | 75 / 68 / 80 / 63% | |
+  | strong sounds left without a step, by band | 73 / 44 / 23 / 16% | **71 / 40 / 16 / 5%** | 71 / 43 / 24 / 11% | |
+  | at an entry, the rhythm changes from the bar before, levels 1-5 / 14+ | 59 / 84% | 47 / 90% | 63 / 82% | |
+  | 16ths, Medium / Hard / Challenge | 2.8 / 7.8 / 13.7% | 2.5 / 6.0 / 10.0% | 2.1 / 10.0 / 17.3% | |
+  | steps per bar, how alike a bar is to the next, up to Medium / Hard up | 0.25 / 0.34 | 0.36 / 0.40 | 0.17 / 0.26 | |
+  | rests of 2+ beats per 100 beats, Hard up | **2.89** | 1.67 | 3.37 | |
+  | longest fast stream, Hard up / up to Medium | 25.6 / 1.88 | 32.0 / 1.41 | 36.3 / 1.67 | |
+  | bars repeating an earlier bar, up to Medium / Hard up | 24.3 / 30.0 | 23.8 / 29.1 | 26.0 / 29.9 | |
+  | freezes per 100 steps, up to Medium / Hard up | 6.0 / 5.9 | 5.8 / 5.4 | 5.1 / 4.4 | |
+  | minutes for 62 songs (everything, GPU, alone) | 3.3 | 2.7 | | |
+
+  *Reading.* Timing alone wins overlap (+0.05); it LOSES on long rests (19 charts against 13); it wins on strong
+  sounds hit (it hits more than the human at Hard up, 5% missed against 11%), and is 20% faster. It loses
+  the detector by 0.14 - the whole of it in the rhythm measures, arrows equal - and the play-report yardsticks
+  that are about shape: similar sections alike (33-48% at the hard levels against 52-60%, human 63-80%), rests
+  inside hard charts (1.67 against 2.89, human 3.37), bar-to-bar evenness. And it writes the SAME chart every
+  time (two draws overlap 0.999) where the rhythm stage varies as much as two human charters do (0.763 against
+  about 0.70). The critic leans to timing alone, as it leaned to the fill-in charts: it rewards being near the
+  average, and is not the yardstick. Same picture as the rhythm-only harness and as 11-14. The rhythm network earns
+  its place; the output variable is the difference.
 
 ## Measuring mistakes made, so they are not repeated
 

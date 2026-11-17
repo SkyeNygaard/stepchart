@@ -4000,6 +4000,38 @@ freeze lengths from h1) is not on the site.
   drawn at random per song is the wrong draw (it could be drawn per family and level, or the chart's busyness
   taken from the song). Neither -> the network itself under-fills dense charts when it starts from nothing.
   *Cost:* about 5 minutes.
+- **The two conditions, result (queue83; 11-17, 2:33 pm): the thin top levels are the STYLE DRAW, not the chain and
+  not the network.** f4 at random over 32 passes, two seeds, 382 validation charts (flag off reproduces the line of
+  2:15 pm).
+
+  | f4, at random, 32 passes | agreement | steps per human step, levels 1-5 / 6-9 / 10-13 / 14+ | 16ths at 10-13 / 14+ (human 25.2 / 39.0%) | a bar as the one before |
+  |---|---|---|---|---|
+  | style drawn at random per song (as the generator does) | 0.687 | 1.07 / 1.02 / **0.94 / 0.84** | 21.4 / 30.5 | 23.6% |
+  | told the human chart's own style | 0.708 | 0.96 / 1.02 / 1.03 / 0.98 | 26.4 / 38.9 | 25.2% |
+  | given the human's easier chart | 0.704 | 1.06 / 1.02 / 0.94 / 0.83 | 21.7 / 30.5 | 23.9% |
+  | both | 0.723 | 0.96 / 1.03 / 1.03 / 0.98 | 27.2 / 38.7 | 25.7% |
+
+  The style is one of 12 kinds of chart, found by grouping training charts on how they differ from the average
+  chart of their difficulty (b10). It carries how busy a chart is FOR ITS DIFFICULTY - and "Challenge" runs from
+  level 9 to 19, so a level-16 chart is nearly always one of the busy kinds. Drawing the kind by its overall
+  share, whatever the level, hands a level-16 chart an average kind and it comes out thin (0.84), and a level-3
+  chart comes out a little full (1.07). Neither of these two conditions is available to the generator; what is
+  available is the level. (The two-stage pipeline makes the same draw; its density dial covers the step count.
+  This may be part of "inconsistent difficulty" in Skye's play report: not tested.)
+- **Plan: draw the style for the level, or tell none (queue84; written 11-17, 2:37 pm, before it runs).** *What.*
+  Two ways the generator could do it, both from what it has: (A) the style drawn from the TRAINING charts of the
+  same family of releases, difficulty and level (their counts; fewer than 20 charts -> the same difficulty and
+  level in any family -> the overall share) - `CODE=level`; (B) no style told at all (`CODE=none`; the network was
+  trained with the style withheld 15% of the time), so a chart takes its texture from the song, the level and
+  its own first draws. f4 at random over 32 passes, two seeds, by level band; then the better one with 32 sweeps
+  and by family and difficulty.
+  *Rules, fixed now.* Steps per human step 0.95-1.05 in every level band; 16ths at levels 10-13 and 14+ within
+  15% of the human's; agreement not under 0.687 (the random draw). Agreement at least 0.700 remains the bar for
+  "level with today's rhythm stage" and is reported.
+  *What each outcome means.* (A) or (B) passes -> that is how the generator chooses, and the generator test on
+  validation songs is next (f4, at random, sweeps). Both fail the bands -> within a level, how busy a chart is
+  depends on the song more than on the level; then the style has to be read from the song (a small trained
+  predictor), or the network told how busy to be in plain terms. *Cost:* about 8 minutes.
 
 ## Measuring mistakes made, so they are not repeated
 

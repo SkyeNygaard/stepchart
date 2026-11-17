@@ -28,6 +28,7 @@ ck0 = torch.load("runs/s_base/best.pt", map_location="cpu", weights_only=False);
 V = len(vocab); tok_of = {int(k): i for i, k in enumerate(vocab)}; MASK, NONE, EXTRA = V, V + 1, P + 3; vp = np.maximum(vocab, 0).astype(np.int64)
 BITS = torch.from_numpy(fine_lib.bits_of(vp))
 key = lambda r: (r["song"], r["slot"], int(r["meter"]), int(r["b0"]), len(r["pat"]))
+CODE = os.environ.get("CODE", "")               # how a chart's style is chosen when writing: "" = one per song by overall share (as the generator has done), "level" = level_styles(), "none" = none told
 OWN = os.environ.get("OWN", "")                 # evaluate only: "code" and/or "below" = told the human chart's own style / given the human's easier chart
 POINT = bool(os.environ.get("POINT"))     # f4: each half bar is also handed the bar before, the bar after and its later sound-alike (set by load() from the saved network)
 
@@ -44,6 +45,19 @@ def prepare(rows):
     for r in rows:
         r["tok"] = np.array([tok_of.get(int(x), 0) if x >= 0 else 0 for x in r["pat"]], np.int64); r["code"] = bars.style_code(r["pat"], r["slot"], st, P)
         r["twin"], r["alike"] = twins[key(r)]; r["idx"] = r["feats"][:, 0, 0].astype(np.float32); r["twin2"], r["alike2"] = later_twin(r["twin"], r["alike"])
+
+
+def level_styles():
+    """-> draw(family, difficulty, level, rng): a style for a chart, drawn from the TRAINING charts of that family, difficulty
+    and level (fewer than 20 of them: that difficulty and level in any family; then the overall share)."""
+    tr = pickle.load(open(f"{DATA}/train.pkl", "rb")); T = {}
+    for r in tr:
+        c = bars.style_code(r["pat"], r["slot"], st, P) - 1
+        for k in ((int(r["style"]), int(r["slot"]), int(r["meter"])), (int(r["slot"]), int(r["meter"]))): T.setdefault(k, np.zeros(bars.NSTYLE))[c] += 1
+    def draw(fam, slot, meter, rng):
+        cnt = next((T[k] for k in ((fam, slot, meter), (slot, meter)) if k in T and T[k].sum() >= 20), None)
+        return int(rng.choice(bars.NSTYLE, p=st["share"] if cnt is None else cnt / cnt.sum())) + 1
+    return draw
 
 
 def net():
@@ -174,11 +188,12 @@ def evaluate(name, ways, n_songs, seeds, panel="val"):
         return 100 * num / max(den, 1)
     print(f"{n} validation charts of {len(keep)} songs ({panel}); human charts: steps per bar {Dh[:, 5].mean():.2f}, bars filled by the 4 favourite rhythms {Dh[:, 8].mean():.1f}%, a bar the same as the one before {100 * Dh[:, 0].mean():.1f}%, a half bar the same as the one that sounds most alike {alike(human):.1f}%", flush=True)
     m = load(name); m.feat.tabulate(dev)
+    by_level = level_styles() if CODE == "level" else None
     def chain(write, seed):                                     # as free_run.chain: one style per song, each level on the written easier chart
         out = {}; rng = np.random.default_rng(seed)
         for s in keep:
             code = int(rng.choice(bars.NSTYLE, p=st["share"])) + 1
-            for r in by[s]: r["code"] = r.setdefault("own", r["code"]) if "code" in OWN else code       # OWN=code: the human chart's own style (a measurement, not a candidate)
+            for r in by[s]: r["code"] = r.setdefault("own", r["code"]) if "code" in OWN else 0 if CODE == "none" else by_level(int(r["style"]), int(r["slot"]), int(r["meter"]), rng) if by_level else code       # OWN=code: the human chart's own style (a measurement, not a candidate)
         for depth in range(max(len(v) for v in todo.values())):
             batch = [todo[s][depth] for s in keep if len(todo[s]) > depth]; charts = []
             for r in batch:

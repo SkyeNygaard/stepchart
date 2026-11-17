@@ -3631,6 +3631,26 @@ freeze lengths from h1) is not on the site.
   *Boring outcome:* the three shapes land within a few points of each other - the direction matters less than the
   total amount of noise.
   *Cost:* about 5 minutes of GPU, before the cleanup queue.
+  *Not before it after all, and a mistake on the way (11:06 am).* To put this test ahead of the cleanup queue I
+  stopped the script that was to start that queue - but it had already started it, a minute earlier. The cleanup
+  queue ran on as an orphan and my new queue took the GPU beside it: about 15 seconds of two jobs at once (a
+  6-song trial against `free_run.py`) before I saw the process list and stopped mine. Nothing was being timed and
+  nothing crashed; the cleanup queue carried on. **Mistake 41 below.** The schedules now run after it
+  (`queue78.sh`, which waits for every job of this project rather than for a queue it names).
+- **One half bar per pass (queue75; 11:05 am; one seed, about 4 minutes a way).** f2 on the same 382 charts:
+
+  | order, one half bar per pass | agreement | exact half bars | steps per human step | bar as the one before (human 33.4%) | half bar as its sound-alike (60.9%) |
+  |---|---|---|---|---|---|
+  | at random (`rand0`) | 0.693 | 31.3% | 1.02 | 23.6% | 53.6% |
+  | surest first (`conf0`) | 0.706 | 38.5% | 0.89 | 89.6% | 94.1% |
+  | left to right (`ltr0`) | 0.690 | 30.8% | 1.00 | 25.9% | 59.3% |
+
+  *Reading.* Settling 16 half bars at once instead of one costs little: at random 0.683 -> 0.693 agreement and
+  19.3% -> 23.6% of bars repeating. So the known weak point of this family (several half bars drawn in one pass as
+  if the others were not being drawn) is worth about 0.01 here and is not what separates the ways. Used strictly
+  left to right the fill-in network is a left-to-right network (0.690 against f1s's 0.688), a little short on
+  repeats. Surest first runs away whether one is settled per pass or sixteen (89.6%; 78.1%): the runaway is in the
+  ORDER, not in drawing at once.
 
 ## Measuring mistakes made, so they are not repeated
 
@@ -3832,6 +3852,13 @@ Added after the README snapshot (2026-11-15):
     slot, the other 35 minutes before the scoring could start. *Lesson: a trial on another device tests the logic,
     not the run. Put a few seconds of EVERY stage - a training step, the validation, the writing, the scoring - at
     the head of the queue itself, on the device it will use, so that such a failure stops it in the first minute.*
+
+41. **A queue reordered without looking at what was running** (11-17). I stopped a script to swap what came after
+    its current step; the step had ended a minute before and the next one - a GPU job - was already running as its
+    child, and lived on. My replacement started a second GPU job beside it. Caught in about 15 seconds from the
+    process list, by luck of having printed it. *Lesson: before stopping or reordering anything, list what is
+    running, not what the plan says should be; and a queue that takes the GPU waits until no job of the project is
+    alive, whatever its name.*
 
 ## Open questions the README names
 

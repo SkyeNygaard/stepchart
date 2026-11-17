@@ -13,6 +13,8 @@
   e<shape>_<noise>_<N>  the same, but "how sure" is how sure the network is of the HALF BAR (how narrow its chances are there),
               whatever rhythm was drawn. Ordering by the draw's own likelihood keeps likely rhythms and throws rare ones back
               (a cooler draw in disguise: occasional 16th notes vanish); ordering by the place draws every rhythm at its true rate
+  sweep_<percent>_<K>   REVISION with nothing ranked: written at random over 32 passes, then K sweeps, each hiding a random
+              <percent> of the half bars again and drawing them anew with the rest of the chart in view
   python research/scratch/fill2.py <fill-in network> <way> [...] [songs=120] [seeds=2] [panel=val|valx]"""
 import sys, math, os
 sys.path[:0] = ["src", "research/scratch"]
@@ -62,6 +64,12 @@ def decode(m, rows, way, seed):
         return [fill.vp[t] for t in settle(m, rows, blank(), num, lambda k, N, sure, g, *_: np.argsort(-(sure + g.gumbel(size=len(sure)))), g)]
     if order == "mg":
         return [fill.vp[t] for t in settle(m, rows, blank(), num, lambda k, N, sure, g, *_: np.argsort(-(sure + 4.5 * (1 - (k + 1) / N) * g.gumbel(size=len(sure)))), g)]
+    if way.startswith("sweep_"):                                 # sweep_<percent>_<K>: at random over 32 passes, then K times a random <percent> hidden again and drawn anew
+        pct, K = (int(x) for x in way.split("_")[1:]); anyhow = lambda k, N, sure, g, *_: g.permutation(len(sure)); toks = settle(m, rows, blank(), 32, anyhow, g)
+        for _ in range(K):
+            for t in toks: t[g.random(len(t)) < pct / 100] = MASK
+            toks = settle(m, rows, toks, 1, anyhow, g)
+        return [fill.vp[t] for t in toks]
     if way.count("_") == 2:
         shape, tau, N = way.split("_"); tau, N = float(tau), int(N); by_place = shape.startswith("e"); shape = shape[1:] if by_place else shape
         size = {"fade": lambda k: 1 - (k + 1) / N, "grow": lambda k: k / N, "flat": lambda k: 1.0}[shape]      # e...: order by how sure the network is of the PLACE, not of the draw

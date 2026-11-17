@@ -3910,6 +3910,59 @@ freeze lengths from h1) is not on the site.
   *Not closed by this:* f3's "more songs made no difference" was at equal, short training; a network that is still
   gaining cannot show what more data is worth. That question reopens with the longer training.
   *Cost:* 35 minutes of training, about 10 of scoring.
+- **f4, result (queue81; 11-17, 2:15 pm): rule (i) passes - handed its sources, the network copies as a human does;
+  rule (ii) fails - written from nothing it still repeats too little.** f2's recipe, data and 6,000 steps plus the
+  three inputs (35 minutes). Training, hidden half bars guessed exactly on validation: 76.0% with 15% hidden (f2
+  74.0), 70.5% with half hidden (70.0), 50.7% with all hidden (50.6) - the gain is where neighbours are in view.
+
+  | (i) source in view, human -> f4 (f2) | 15% hidden | 50% | 85% | 97% |
+  |---|---|---|---|---|
+  | the bar before | 48.0 -> 47.1 (43.5) | 48.4 -> 47.7 (43.5) | 48.3 -> 47.3 (42.9) | 48.0 -> 48.2 (43.1) |
+  | the bar after | 50.0 -> 48.4 (44.1) | 48.6 -> 48.0 (43.5) | 48.9 -> 48.5 (43.7) | 49.2 -> 49.0 (43.8) |
+  | the earlier sound-alike | 59.8 -> 58.8 (59.3) | 60.5 -> 59.7 (60.2) | 60.7 -> 60.3 (60.6) | 62.2 -> 62.3 (62.3) |
+  | a later sound-alike | 56.0 -> 56.8 (49.8) | 58.5 -> 57.9 (51.2) | 60.3 -> 59.5 (53.7) | 61.1 -> 62.2 (54.2) |
+
+  All sixteen cells within 1.6 points of the human (the rule: 2). Hard 16ths with the chart in view 10.4 -> 10.2%.
+
+  | (ii) written from nothing, 382 validation charts, two seeds | agreement | a bar as the one before (33.4%) | as its sound-alike (60.9%) | steps per human step by level band | judge |
+  |---|---|---|---|---|---|
+  | f2, at random, 32 passes | 0.690 | 21.0% | 50.9% | 1.08 / 1.01 / 0.93 / 0.87 | 0.814 |
+  | f4, at random, 32 passes | 0.687 | 23.6% | 51.7% | 1.06 / 1.01 / 0.93 / 0.85 | 0.797 |
+  | f4, at random, 64 passes | 0.682 | 24.2% | 52.8% | | 0.811 |
+  | f4, at random, one half bar a pass (one seed) | 0.692 | 25.8% | 53.9% | | 0.790 |
+  | f4, in one pass | 0.679 | 11.4% | 28.4% | | 0.969 |
+  | f4, by the place, 32 passes (shown, no rule) | 0.704 | 36.0% | 63.7% | | 0.726 |
+  | rule | 0.700 | 28% | 57% | 0.95-1.05 each | |
+
+  (ii) fails on every count, the exact sampler (one a pass) included, so by the plan it is not the number of
+  passes: **the first draws need revising.** (iii) Hard 16ths at random: official arcade 13.4 -> 12.1, ITG 6.9 ->
+  7.3, community 8.6 -> 7.5 pass; home versions 11.4 -> 5.6 fails (17 charts; f2 wrote 7.4 there, which also
+  fails the quarter - my "f2 passes this already" in the plan was wrong for that family; the whole training set's
+  home-version Hard charts carry 8.3%).
+  *Reading.* Copying is now right whenever the surroundings are a human's chart, at every share hidden. Written
+  from nothing the surroundings are the network's own first draws, each made blind and for its own place only; a
+  human's repeated bars are chosen to fit both places. A blind draw is a poorer thing to copy, the network
+  (rightly) copies it less, and the shortfall feeds itself. Ranking hid this by keeping only draws that agree.
+- **Plan: revise the chart after it is written (f4 with sweeps; queue82; written 11-17, 2:25 pm, before it runs).**
+  *What.* No training. f4 writes the chart at random over 32 passes as above; then K sweeps, each hiding a random
+  15% of the half bars again and drawing them anew with the other 85% in view (`sweep_15_K` in `fill2.py`). Nothing
+  is ranked; every half bar is redrawn about K x 0.15 times, each time in the setting where check (i) says the
+  network is calibrated - nearly the whole chart in view. K = 8, 16, 32, 64, two seeds; f2 with K = 32 beside it.
+  *Why.* The plan's branch for "(i) passes, (ii) fails". It is also the literal form of "shaped together": the
+  chart is gone over as a whole until it stops changing.
+  *Rules, fixed now* (at K = 32): a bar as the one before 28-38% (human 33.4), as its sound-alike 57-65% (60.9),
+  agreement at least 0.700, steps per human step 0.95-1.05 in every level band, Hard 16ths within a quarter of
+  the human's in at least the three families that pass now. And no runaway: K = 64 not more than 2 points above
+  K = 32 on either repeat measure (if it keeps climbing, the number of sweeps would be a dial tuned on these
+  charts, which is what I am trying to be rid of).
+  *What each outcome means.* All pass -> random order plus sweeps is the settling rule, nothing ranked; the
+  generator on validation songs is next. Repeats rise but run away -> the network's own fixed point over-repeats;
+  the remedy is in training (it has never seen its own charts), not a sweep count. Repeats do not rise -> the
+  shortfall is not the first draws; then the two things that still differ from check (i) - the style drawn at
+  random instead of the chart's own, and the easier chart being its own - are tested one at a time. f2 with
+  sweeps: expected to stay short (its copying is 5 points short even in plain sight); if it does not, the three
+  inputs were not needed.
+  *Cost:* about 15 minutes of GPU.
 
 ## Measuring mistakes made, so they are not repeated
 

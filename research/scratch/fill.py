@@ -118,7 +118,7 @@ def decode(m, rows, way, seed, guide=1.5):
             tk = [toks[i] for i, _ in sg]
             with torch.no_grad():
                 told = run(m, pack_rows(rs, tk, a0)); plain = run(m, pack_rows(rs, tk, a0, code=[0] * len(rs)))
-                lp = torch.log_softmax((plain + guide * (told - plain)).double().index_fill(2, torch.tensor([bars.OTHER], device=dev), -1e9), -1).cpu().numpy()   # never "a rhythm outside the stock"
+                lp = torch.log_softmax((plain + guide * (told - plain)).cpu().double().index_fill(2, torch.tensor([bars.OTHER]), -1e9), -1).numpy()   # never "a rhythm outside the stock"
             for j, ((i, a), nn_) in enumerate(zip(sg, n)):
                 hid = np.flatnonzero(toks[i][a:a + nn_] == MASK)
                 if not len(hid): continue

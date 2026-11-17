@@ -3223,6 +3223,33 @@ freeze lengths from h1) is not on the site.
   without a rule: these songs have no human chart to compare it with.
   *Boring outcome:* D = C everywhere and near-silence near zero - six rules and the filter deleted, 7 of the 73.
   *Cost:* 6 runs of 3 min, the measures, 2 surveys; about 30 min of GPU, after queue69.
+- **The floor: a rhythm network that hears nothing (queue69; 11-17, 8:52 am). Shown the human's chart so far it
+  scores 70% - so that test could never tell hearing from none. Writing by itself it falls to 0.620.** `s_blind`:
+  b11s's recipe with nothing about the sound (no timing network's opinion, no sound start, no bands), 6,000 steps,
+  best round 3,000; then all four networks writing whole charts on the same 382 validation charts of 120 songs,
+  two seeds (`runs/free_run.log`, on the GPU; the three earlier arms come out as on the processor).
+
+  | arm | shown the human's chart so far: choices / exact half bar | writing by itself: agreement with the human's steps | exact half bars | detector on rhythm measures (0.5 = cannot tell) |
+  |---|---|---|---|---|
+  | base: the timing network's opinion and a sound-start mark | 2.743 / 71.4% | 0.704 | 32.9% | 0.643 |
+  | plus: those and 24 numbers of sound per position | 2.735 / 71.2% | 0.696 | 32.3% | 0.705 |
+  | only: the 24 numbers of sound, no timing network | 2.814 / 71.1% | 0.680 | 29.9% | 0.665 |
+  | **blind: nothing about the sound** | 3.010 / 70.0% | **0.620** | 24.0% | 0.649 |
+
+  Two seeds differ by 0.003-0.014 in agreement.
+  *Reading.* (1) The teacher-forced score has a floor of 70.0% and a ceiling, so far, of 71.4%: 1.4 points separate
+  a deaf network from our best. Every rhythm-network comparison made on that score since b5 was made inside those
+  1.4 points. **Mistake 39 below.** (2) Writing by itself, hearing is worth 0.084 of agreement (0.620 -> 0.704). The
+  coarse sound alone recovers 0.060 of it, 71%; the timing network's opinion is the other 0.024. By the rule written
+  beforehand "only" is between the lines (0.01 = timing network not needed, 0.03 = earns its place): it earns
+  something, and most of what a rhythm network needs it can get from the sound directly. (3) The detector cannot
+  tell the deaf network's rhythms from human ones any better than ours (0.649 against 0.643): it measures whether
+  rhythms look like a charter's, not whether they fit the song. Agreement is the measure that hears.
+  *What it means for merging stages.* The cheap merge (drop the timing network, feed coarse sound) costs 0.024 and
+  is not taken. The real one - a single network that listens every 10 ms and writes half-bar rhythms - is not
+  ruled out by anything here: 71% of the benefit arrived through 24 coarse numbers. It is a new training setup,
+  not a switch, and it would retire rules 15-19 and 24 and the per-level timing passes that are most of the
+  browser's wait. Skye's call whether to build it.
 
 ## Measuring mistakes made, so they are not repeated
 
@@ -3409,6 +3436,14 @@ Added after the README snapshot (2026-11-15):
     retraining for variety was being judged on the one kind of music that had not changed. *Lesson: when writing
     rules, go down the user's complaint list and give each complaint a line; and test a change on the cases it was
     made for, not only on the standing benchmark.*
+39. **A score used for two days without knowing its floor** (11-15 to 11-17). Rhythm networks were ranked by how
+    often their first choice was the human's half bar when shown the human's chart so far: b5, b11s, b12s, b13p and
+    the three sound arms all landed between 71.1% and 71.4%, and tenths of a point were read as differences. A
+    network that hears nothing scores 70.0% on it. The human's own earlier half bars carry the test; the song
+    barely enters. Writing by itself the same deaf network drops to 0.620 agreement against 0.704, so the
+    difference was there to be measured all along. *Lesson: before ranking anything on a score, run the version
+    with the thing under test taken away (deaf, blind, random) and see where it lands. A score whose floor is next
+    to its ceiling is not measuring that thing.*
 
 ## Open questions the README names
 

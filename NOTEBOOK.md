@@ -3521,6 +3521,86 @@ freeze lengths from h1) is not on the site.
   *Boring outcome:* everything between 0.68 and 0.70 - the fill-in network is level with left to right on
   agreement, and the choice between them rests on the repeat measures, speed, and what Skye hears.
   *Cost:* about 5 minutes of GPU; a 6-song pass of every new way runs first, on the GPU.
+- **The fill-in network writing charts (queue74/75; 11-17, 10:53 am): one way of settling passes every rule - and is
+  ahead of today's rhythm stage.** f2, the 382 validation charts of 120 songs, chained, draw 1.0, style 1.5, two
+  seeds (`runs/fill_f2.log`, `runs/fill2_f2.log`). Human charts: a bar the same as the one before 33.4%, a half
+  bar as the earlier one that sounds most alike 60.9%, the four favourite rhythms fill 69.9% of bars.
+
+  | how the chart is written | agreement | exact half bars | steps per human step | bar as the one before | half bar as its sound-alike | favourites | pre-set rule |
+  |---|---|---|---|---|---|---|---|
+  | today's two stages, left to right (base) | 0.704 | 32.9% | 0.99 | 31.0% | - | 68.0% | reference |
+  | left to right, own ears (f1s; the harness check) | 0.688 | 31.5% | 0.95 | 32.4% | 57.9% | 68.2% | reference |
+  | fill-in, one pass (`once`) | 0.681 | 29.9% | 1.00 | 11.5% | 28.7% | 48.0% | fails: no repeats |
+  | 16 passes, at random (`rand16`) | 0.683 | 30.4% | 0.99 | 19.3% | 48.9% | 57.8% | fails: repeats low |
+  | 16 passes, left to right in blocks (`ltr16`) | 0.685 | 30.2% | 1.00 | 16.2% | 49.7% | 56.6% | fails: repeats low |
+  | 16 passes, surest first (`conf16`) | 0.728 | 40.0% | 0.95 | 78.1% | 89.0% | 88.3% | fails: runaway repeats |
+  | 64 passes, surest first (`conf64`) | 0.714 | 38.7% | 0.92 | 86.1% | 93.1% | 83.5% | fails: runaway, too few steps |
+  | 16 passes, kept in proportion to likelihood (`prop16`) | 0.737 | 39.1% | 0.99 | 50.1% | 75.8% | 81.8% | fails: repeats high |
+  | the same, 64 passes (`prop64`) | 0.736 | 38.8% | 0.98 | 56.6% | 80.4% | 84.0% | fails: repeats high |
+  | **16 passes, surest first with fading noise (`mg16`)** | **0.717** | **35.2%** | **0.99** | **33.3%** | **64.9%** | **71.3%** | **passes all four** |
+  | left-to-right draft, least likely 30% rewritten (`rev30`) | 0.719 | 36.8% | 0.95 | 50.0% | 70.7% | 77.9% | beats draft and control; fails repeats |
+  | the same, 60% (`rev60`) | 0.715 | 36.4% | 0.94 | 41.3% | 67.2% | 76.2% | beats draft and control; fails repeats |
+  | control: a random 30% / 60% rewritten (`rnd30` / `rnd60`) | 0.692 / 0.693 | 32.0 / 31.8% | 0.96 / 0.97 | 26.2 / 23.7% | 55.3 / 52.6% | | - |
+
+  Seeds differ by 0.001-0.004 for the fill-in ways, 0.011 for revision, 0.014 for base.
+  *Against the rules of the f2 plan.* Control: the left-to-right pilot through this harness gives 0.688 / 31.5% /
+  0.95, as `free_run.py` did - pass. (a) "0.714 or more: it is ahead" - `mg16` 0.717 with every repeat measure
+  inside the human band; `conf16` and `prop16` are higher still and are not counted, because they get there by
+  repeating far more than a human does (agreement rewards the typical: mistake 18). (c) Order matters enormously:
+  the same network gives 0.683 at random and 0.728 surest-first. (d) Shaping: one pass against 16 random passes
+  changes agreement by nothing and repeats from 11.5% to 19.3% - the passes are where pattern comes from, and
+  random order does not make enough of it. (e) Step count 0.92-1.00; only `conf64` leaves the band.
+  *Against the rules of the follow-up plan.* `mg16` **passes** (0.717 >= 0.694; 33.3% within 5 of 33.4; 64.9%
+  within 5 of 60.9; 0.99). Revision does what it should - `rev30` beats its draft by 0.031 and the random control
+  by 0.027 - and fails the repeat band (50.0%): rewriting the unlikely parts makes a chart more typical than a
+  human's.
+  *Reading (observed, then inferred).* Observed: agreement and repetition rise together along one axis - how
+  strongly the settling prefers what the network already finds likely. At random: too little pattern. Surest
+  first: once a common rhythm is settled its neighbours copy it and the chart runs away. The published recipe
+  (surest first, with noise that fades to nothing by the last pass; noise 4.5, its default, fixed before the run)
+  lands on the human rate of both repeat measures and 0.013 above today's rhythm stage, 0.029 above a
+  left-to-right network with the same ears. Inferred: this network writes a chart that agrees with the human one
+  more than anything before it while repeating as a human does - without the timing network, in 16 passes
+  instead of one per half bar. **Not yet shown:** (1) that it is not simply a cooler draw - surest-first keeping
+  favours likely rhythms, and a left-to-right network also gains agreement when its draw is cooled; the control is
+  the two left-to-right networks at draw 0.9, with their repeat measures (queued). (2) Anything in the whole
+  generator, on test songs, with arrows - this is rhythm alone on validation songs. (3) That the noise level is
+  not doing all the work: it is a dial, and it sets the repeat rate. (4) Speed in a browser: 16 whole-chart passes
+  against one small step per half bar; not measured.
+  *The one earlier attempt (b4m, 11-15) explained:* it settled at random, and at random this network too repeats
+  19% against 33%.
+- **Skye, 11-17 about 10:50 am:** "Am I training on all the data I have locally? I think this is a data problem
+  where I want to be providing a bunch of varying inputs."
+  *Counted.* The index holds 11,699 songs; 10,320 are in the training split (361 hours). The two new networks (f1s,
+  f2) were trained on 4,152 of them, 14,016 charts - the set b11s used, from before the fan packs. Eligible by the
+  standing rules and already prepared for the old networks (`data/bars24hy`): 6,611 songs, 22,290 charts. **So
+  2,459 songs with 8,274 charts - the rap, K-pop and rock packs fetched on 11-16 - are ready and unused by the new
+  networks.** Left out on purpose: 1,156 songs whose every chart has stops (the bar format cannot write a stop),
+  1,299 songs in 28 fan "mix" packs, 499 in 27 packs given quality weight 0, 755 not usable. The wider set was
+  tried once, on the old pair (v3f + b12s): no gain on arcade cuts or on 63 held-out songs of the new kinds - but
+  that rhythm network did not listen for itself, and its teacher-forced score has a floor (mistake 39).
+  *For the hypothesis:* f1s, learning to listen from 4,152 songs, was at its best after 2,500 of 6,000 steps and
+  got worse after (2.715 -> 2.89 choices) - the plain sign of too little data. f2 was still improving at the end:
+  hiding a different part of the chart every time is itself a way of varying the input.
+- **Plan: the fill-in network on all eligible songs (f3; queue76; written 11-17, 10:58 am, before it runs).**
+  *What.* `fill.py train` exactly as f2, 6,000 steps, on 22,290 charts of 6,611 songs instead of 14,016 of 4,152
+  (the extra songs' sound prepared by `prep_fine.py extra`, about 2 GB). Equal steps, so equal compute: the only
+  change is what it sees. Scored with `once`, `rand16`, `mg16` on two panels, f2 beside it on both: **standard** -
+  the 382 charts of 120 validation songs used all day; **wider** - validation songs that exist only in the wider
+  set (the new kinds of music), up to 120 songs.
+  *First, the control f2's lead still owes:* base and f1s left to right at draw 0.9 (`free_run.py draw=0.9`).
+  *Rules, fixed now.* (a) Wider panel, `mg16`: f3 above f2 by more than 0.01 agreement with the repeat measures in
+  band -> varied data helps on varied music; the wider set becomes the default for these networks. (b) Standard
+  panel: f3 within 0.01 of f2 or better; worse by more than 0.01 -> the new songs cost something on arcade music
+  and the weighting needs a look before adopting. (c) Training: hidden half bars guessed exactly on the old
+  validation charts (f2: 74.0 / 70.0 / 50.6% at 15% / half / all hidden) - reported. (d) Neither panel moves by
+  0.01 -> data is not what limits this network at this size and length; next lever is training length or the
+  listener, and varying the input by augmentation is tested on its own.
+  *The cooler-draw control, rule:* if base at draw 0.9 reaches 0.717 with its repeat measures still inside the
+  band, f2's `mg16` is level with today's stage, not ahead, and the claim above is withdrawn to "level".
+  *Boring outcome:* nothing on the standard panel, +0.01-0.02 on the wider one.
+  *Cost:* preparation on the processor (about 3 min, 2 GB); GPU about 45 min after the cleanup queue, which is
+  already waiting.
 
 ## Measuring mistakes made, so they are not repeated
 

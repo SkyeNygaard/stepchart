@@ -4011,7 +4011,7 @@ freeze lengths from h1) is not on the site.
   | given the human's easier chart | 0.704 | 1.06 / 1.02 / 0.94 / 0.83 | 21.7 / 30.5 | 23.9% |
   | both | 0.723 | 0.96 / 1.03 / 1.03 / 0.98 | 27.2 / 38.7 | 25.7% |
 
-  The style is one of 12 kinds of chart, found by grouping training charts on how they differ from the average
+  The style is one of 8 kinds of chart, found by grouping training charts on how they differ from the average
   chart of their difficulty (b10). It carries how busy a chart is FOR ITS DIFFICULTY - and "Challenge" runs from
   level 9 to 19, so a level-16 chart is nearly always one of the busy kinds. Drawing the kind by its overall
   share, whatever the level, hands a level-16 chart an average kind and it comes out thin (0.84), and a level-3
@@ -4032,6 +4032,51 @@ freeze lengths from h1) is not on the site.
   validation songs is next (f4, at random, sweeps). Both fail the bands -> within a level, how busy a chart is
   depends on the song more than on the level; then the style has to be read from the song (a small trained
   predictor), or the network told how busy to be in plain terms. *Cost:* about 8 minutes.
+- **The style draw, result (11-17, 2:41 pm): drawn for the level, the step counts are right at every level.** f4,
+  two seeds, 382 validation charts.
+
+  | f4 | agreement | steps per human step, levels 1-5 / 6-9 / 10-13 / 14+ | 16ths at 6-9 / 10-13 / 14+ (human 7.7 / 25.2 / 39.0%) | a bar as the one before (33.4%) | as its sound-alike (60.9%) | judge |
+  |---|---|---|---|---|---|---|
+  | one style per song by overall share, at random 32 passes | 0.687 | 1.07 / 1.02 / 0.94 / 0.84 | 8.0 / 21.4 / 30.5 | 23.6% | 51.7% | 0.797 |
+  | (A) drawn for family, difficulty and level | 0.694 | 1.03 / 1.01 / 1.04 / 0.96 | 7.6 / 26.8 / 35.9 | 24.2% | 53.0% | 0.796 |
+  | (B) no style told | 0.698 | 1.04 / 1.02 / 1.01 / **0.90** | 8.5 / 25.5 / 34.7 | 23.3% | 51.6% | 0.807 |
+  | (A) and 32 sweeps | 0.694 | 1.03 / 1.00 / 1.02 / 0.96 | 7.1 / 25.1 / 36.5 | 28.2% | 58.2% | 0.747 |
+
+  (A) passes its three rules; (B) misses the top band (15 charts a seed). Why it works, from the training charts:
+  community Challenge at level 17 is style 4 in 90% of 61 charts and at level 14 in 63% of 81; style 4's overall
+  share is 16%. With (A) and sweeps, Hard 16ths by family: official arcade 13.4 -> 12.3, community 8.6 -> 9.9, ITG
+  6.9 -> 5.1, home versions 11.4 -> 4.8 (as before; not chased). Agreement stays under the 0.700 bar.
+  *Known and left:* a song's neighbouring difficulties share a style in 40.8% of 9,864 training pairs; drawn each
+  on its own from its level's table they would in 21.9%. (A) draws each chart on its own.
+- **Plan: the whole generator again, on VALIDATION songs (g3; queue84; written 11-17, 2:45 pm, before it runs).**
+  *What.* `src/endtoend.py 62 val` (62 of the 64 official-arcade validation songs), seeds 0-2, twice: the cleaned
+  pipeline exactly as `dwn` was run on the test songs (b11s, the feel dial, loudness push 1.0); and the generator
+  with its rhythm stage replaced by f4 (`e2e_fill.py`): style drawn for the level (`CODE=level`), written at random
+  over 32 passes, then 32 sweeps of a random 15% (`sweep_15_32`), style once. As g1: no sound-start filter, no
+  loudness push, no density dial, no stamina budget; nothing ranked. The measuring scripts take `SPLIT=val` (on
+  the test songs they give the lines of queue80 unchanged).
+  *Why validation songs.* The test songs have been looked at twice for this stage and I changed the method in
+  answer both times. This is the development test; a held-out look comes after it, once.
+  *Honest notes.* The order, the sweeps and the style draw were chosen on these songs' rhythm-only scores, so the
+  fill-in side has seen them; the cleaned pipeline's feel dial was fitted on validation songs too (R-dial, 11-16);
+  the whole-chart critic picked its best round on 53 validation songs. "Same-tempo songs" for the counts are here
+  by rule (one human tempo, ours within 4%) instead of the hand-made list of four.
+  *Rules, fixed now - g1's six,* the yardstick for "by chance" being what the cleaned pipeline's three seeds
+  differ by: (a) overlap not lower by more than that gap; (b) steps per human step 0.95-1.05 for each difficulty
+  group; (c) judge and critic not worse by more than the gap; (d) charts with a long rest not more than the
+  cleaned pipeline's by more than the gap; (e) bars written as their sound-alike higher than the cleaned
+  pipeline's at levels 10-13 and 14+; (f) longest fast stream at the easier levels not above it by more than the
+  gap. Also read: 16ths on Hard and Challenge against the human and the cleaned pipeline.
+  *What I expect.* (b) and (d) pass; 16ths at Hard near the cleaned pipeline's or above; (a) at risk (rhythm alone
+  0.694 against 0.704, and no cooler draw now); (c) the judge better than g2's but I do not know if level; (e)
+  unknown - g2 was far under.
+  *What each outcome means.* All six -> the rhythm stage can be replaced; one held-out look, then full-length
+  songs and the browser. Only (a) short, by little -> a trade to put to Skye (a little less overlap with one
+  human's choices for four rules fewer, fewer long gaps). (c) or (e) fail -> a chart written from nothing still
+  does not hold together as a human's does, sweeps or not; then the network has to be trained on charts in the
+  state it meets when writing (its own half-written ones), which is the next thing in the literature I listed
+  (revision trained in, not bolted on).
+  *Cost:* about 30 minutes of GPU.
 
 ## Measuring mistakes made, so they are not repeated
 

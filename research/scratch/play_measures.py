@@ -13,13 +13,13 @@
 Human charts on their own bar lines, ours on our own (the chart file's beats), so a bar and its twin are cut alike in both;
 'human-grid' as a last argument puts ours on the human bar lines instead (then a misplaced bar line counts against us). Bands: levels 1-5, 6-9, 10-13, 14+.
   python research/scratch/play_measures.py tag [tag ...]      (runs/eval_<tag>_test; tags are pooled)"""
-import sys, pickle, pathlib, numpy as np
+import sys, pickle, pathlib, numpy as np; SPLIT = __import__("os").environ.get("SPLIT", "test")      # SPLIT=val: the validation songs
 sys.path.insert(0, "src")
 from place import usable
 from preview import chart_json
 import bars
 
-songs = {s["id"]: s for s in pickle.load(open("data/index.pkl", "rb")) if s["split"] == "test" and usable(s) and s["style"] == "ddr_ac"}
+songs = {s["id"]: s for s in pickle.load(open("data/index.pkl", "rb")) if s["split"] == SPLIT and usable(s) and s["style"] == "ddr_ac"}
 BANDS = ((1, 5), (6, 9), (10, 13), (14, 19)); band = lambda lv: next(i for i, (a, b) in enumerate(BANDS) if a <= lv <= b)
 rng = np.random.default_rng(0)
 GRID = "human" if "human-grid" in sys.argv else "own"; sys.argv = [a for a in sys.argv if a != "human-grid"]
@@ -107,7 +107,7 @@ def our_charts(j):
 
 res = {"human": [[] for _ in BANDS], "ours": [[] for _ in BANDS]}
 for sid in songs:
-    dirs = [pathlib.Path(f"runs/eval_{tag}_test/{sid}") for tag in sys.argv[1:]]; dirs = [d for d in dirs if d.exists()]
+    dirs = [pathlib.Path(f"runs/eval_{tag}_{SPLIT}/{sid}") for tag in sys.argv[1:]]; dirs = [d for d in dirs if d.exists()]
     if not dirs: continue
     v = song_view(sid)
     for lv, rows, holds in human_charts(sid):

@@ -3,7 +3,8 @@ generator"). Runs a script (src/endtoend.py, ...) with generate.bar_rhythms swap
 What the rhythm stage is then:
   - the song's spectrogram read on OUR tempo grid, 96 slices a half bar (as prep_fine.py stores it for training);
   - the fill-in network (fill.py; FILL=f2) settles every level's whole chart in passes (WAY=fade_4.5_16; fill2.py),
-    easiest level first, each level shown the one written before it; the style counts once (GUIDE=1);
+    easiest level first, each level shown the one written before it; the style counts once (GUIDE=1); the style is one
+    per song by overall share, or with CODE=level one per chart, drawn for its family, difficulty and level;
   - kept from the generator: where a chart starts and ends (the timing network's sure moments at the hardest level), the
     note values a difficulty may use (Beginner quarters, Easy eighths), the "sounds most alike" pointer;
   - NOT there: the timing network's opinion per position and level, the sound-start filter, the loudness push, the
@@ -19,6 +20,7 @@ from generate import TICKS, FPS, GRID_STEP, STYLES
 WAY = os.environ.get("WAY", "fade_4.5_16"); S, M, P = fine_lib.S, fine_lib.M, 24
 NET = fill.load(sys.argv[2])
 assert 0 in fill.vocab, "the stock has no empty half bar"
+LEVEL = fill.level_styles() if fill.CODE == "level" else None      # CODE=level: each chart's style drawn from training charts of its family, difficulty and level
 
 
 def fill_rhythms(meta, wanted, probs, grid, mel, events, style, honest, seed, title, pack, density=1.0, lead=None, alive=None, sure=None, later=None):
@@ -38,6 +40,7 @@ def fill_rhythms(meta, wanted, probs, grid, mel, events, style, honest, seed, ti
     fine_lib.STORE[:] = [(1, m40[f96[np.arange(nu)[:, None] * S + np.arange(S + 2 * M)[None]]])]; NET.feat.table = None; NET.feat.tabulate(fill.dev)
     twin, alike = bars.sound_twins(mel, grid.time_at(2.0 * (u0 + np.arange(nu + 1))), u0); twin2, alike2 = fill.later_twin(twin, alike); prev = None
     for slot, level in sorted(wanted, key=lambda x: x[1]):
+        if LEVEL and not meta.get("style_code"): code = LEVEL(STYLES[style], slot, level, np.random.default_rng([seed, zlib.crc32(title.encode()), level, 1]))
         ok = (fr >= first) & (fr <= last) & ((tick % int(GRID_STEP[slot] * TICKS) == 0) | (slot >= 2))   # inside the chart; this difficulty's note values
         r = dict(tok=np.zeros(nu, np.int64), idx=np.arange(1, nu + 1, dtype=np.float32), twin=twin, alike=alike, twin2=twin2, alike2=alike2, slot=slot, meter=level, pack=pack, style=STYLES[style], code=code, b0=u0,
                  allowed=bits(ok), below=np.zeros((nu, P + 3), np.float32) if prev is None else bars.below_feats(prev[0], u0, prev[1], nu, u0, P))

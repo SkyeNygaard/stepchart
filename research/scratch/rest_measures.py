@@ -6,13 +6,13 @@
                 with a rest over 10 s;
   stray steps:  steps with no other step within 2 s before or after, per 100 steps.
   python research/scratch/rest_measures.py name=tag,tag,tag [...]     (runs/eval_<tag>_test, kept by the pipeline runs)"""
-import sys, pickle, pathlib, numpy as np
+import sys, pickle, pathlib, numpy as np; SPLIT = __import__("os").environ.get("SPLIT", "test")      # SPLIT=val: the validation songs
 sys.path.insert(0, "src")
 from place import usable, FPS
 from preview import chart_json
 
 G = {a.split("=")[0]: a.split("=")[1].split(",") for a in sys.argv[1:]}
-songs = {s["id"]: s for s in pickle.load(open("data/index.pkl", "rb")) if s["split"] == "test" and usable(s) and s["style"] == "ddr_ac"}
+songs = {s["id"]: s for s in pickle.load(open("data/index.pkl", "rb")) if s["split"] == SPLIT and usable(s) and s["style"] == "ddr_ac"}
 quiet = {}
 def q_of(sid):
     if sid not in quiet:
@@ -36,7 +36,7 @@ print(f"{len(songs)} test songs")
 print(f"  {'human':24s} {table(human)}")
 for name, tags in G.items():
     for tag in tags:
-        d = pathlib.Path(f"runs/eval_{tag}_test"); rows = []
+        d = pathlib.Path(f"runs/eval_{tag}_{SPLIT}"); rows = []
         for sid in songs:
             sm = next((d / sid).glob("*.sm"), None) if (d / sid).exists() else None
             if sm is None: continue

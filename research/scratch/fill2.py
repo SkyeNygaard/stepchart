@@ -40,11 +40,11 @@ def scores(m, rs, tk, a0, guide=None):
     return lp
 
 
-def settle(m, rows, toks, N, pick, g):
+def settle(m, rows, toks, N, pick, g, at=None):
     """Every hidden half bar of toks settled in N passes; pick(k, N, sure, g, doubt) -> the order in which this pass's
     draws are kept (an equal share is kept per pass). sure: how likely the network found each DRAW; doubt: how unsure it
     is of each half bar whatever was drawn (the spread of its chances over all rhythms, in nats)."""
-    segs = [(i, a) for i, r in enumerate(rows) for a in range(0, len(r["tok"]), CTX)]
+    segs = [(i, a) for i, r in enumerate(rows) for a in range(0, len(r["tok"]), CTX) if at is None or a == at]     # at: only the windows starting there
     for b in range(0, len(segs), 64):
         sg = segs[b:b + 64]; rs = [rows[i] for i, _ in sg]; a0 = [a for _, a in sg]; n = [min(len(r["tok"]) - a, CTX) for r, a in zip(rs, a0)]
         for k in range(N):
@@ -67,7 +67,10 @@ def decode(m, rows, way, seed):
     if order == "mg":
         return [fill.vp[t] for t in settle(m, rows, blank(), num, lambda k, N, sure, g, *_: np.argsort(-(sure + 4.5 * (1 - (k + 1) / N) * g.gumbel(size=len(sure)))), g)]
     if way == "write":                                          # a left-to-right network (fill.LTR): one half bar a pass, leftmost first - each draw exact
-        return [fill.vp[t] for t in settle(m, rows, blank(), CTX, lambda k, N, sure, g, *_: np.arange(len(sure)), g)]
+        toks = blank()
+        for a in range(0, max(len(r["tok"]) for r in rows), CTX):     # window after window, so that a window's first half bar follows the last one written (until 11-17 4:05 pm, in parallel)
+            toks = settle(m, rows, toks, CTX, lambda k, N, sure, g, *_: np.arange(len(sure)), g, at=a)
+        return [fill.vp[t] for t in toks]
     if way.startswith("sweep_"):                                 # sweep_<percent>_<K>: at random over 32 passes, then K times a random <percent> hidden again and drawn anew
         pct, K = (int(x) for x in way.split("_")[1:]); anyhow = lambda k, N, sure, g, *_: g.permutation(len(sure)); toks = settle(m, rows, blank(), 32, anyhow, g)
         for _ in range(K):

@@ -4225,6 +4225,47 @@ freeze lengths from h1) is not on the site.
   far in view carries the shape; independent moments carry the timing. These are stand-ins for the generator's
   step-by-step chooser, which also remembers its choices and is moved to each level's density; queue86 runs the
   real one.
+- **B (f5), result (queue85; 11-17, 4:01 pm): every rule passes - the first network with its own ears, no timing
+  network in front of it, that is level with today's rhythm stage on agreement AND on the detector.** f2's data and
+  6,000 steps, `LTR=1 POINT=1`: two layers hear the whole window of the song and see the whole easier chart, four
+  write left to right with the bar before and the earlier sound-alike handed in. 382 validation charts, two seeds,
+  style weight 1.
+
+  | | agreement | detector | steps per human step, levels 1-5 / 6-9 / 10-13 / 14+ | a bar as the one before (33.4%) | as its sound-alike (60.9%) | favourites (69.9%) | 16ths by band (0.3 / 7.7 / 25.2 / 39.0) |
+  |---|---|---|---|---|---|---|---|
+  | today's rhythm stage (s_base, timing network in front) | 0.704 | 0.643 | 1.03 / 0.99 / 0.96 / 0.89 | 31.0% | 58.0% | 68.0% | 0.9 / 7.6 / 22.9 / 32.4 |
+  | left to right, own ears (f1s), style for the level | 0.694 | 0.685 | (0.98 overall) | 32.2% | 58.8% | 67.0% | |
+  | **f5, style for the level** | **0.705** | **0.647** (seeds 0.017 apart) | **1.02 / 1.01 / 1.04 / 0.98** | 35.7% | 59.4% | 69.5% | 0.4 / 7.3 / 26.5 / 40.7 |
+  | f5, style by overall share | 0.703 | 0.653 | (1.00 overall) | 35.0% | 57.6% | 69.2% | |
+  | rule | 0.700 | 0.683 | 0.95-1.05 | 28-38% | 57-65% | | |
+
+  Copying with the human's chart before it in view: the bar before 48.4 -> 48.6%, the earlier sound-alike 60.4 ->
+  59.9% (rule: within 2). Hard 16ths by family: official arcade 13.4 -> 10.7, ITG 6.9 -> 7.4, community 8.6 -> 8.0
+  pass; home versions 11.4 -> 6.0 (as every network today). Top levels no longer thin (0.98, 16ths 40.7 against
+  39.0) - at the rhythm stage's 0.89 / 32.4 this was a gap nobody had named.
+  *Training.* Best round 3,500 of 6,000: hidden half bars guessed 71.9% at 3,000, 72.0% from 4,000 on, while the
+  training loss kept falling (0.80 -> 0.69). At 4,152 songs it has learned what this data holds by about 3,500
+  steps; that makes it the right network for the data question (heading 3), which f2/f3 could not answer.
+  *Cost.* Writing: 152 s a seed for 382 charts here, because the prototype pushes the whole network through for
+  each half bar; the rhythm stage remembers what the backwards-only layers made of the earlier half bars and pushes
+  only the newest (33 s a seed). The same applies to f5's four writing layers; the two hearing layers run once.
+  *Fixed after the run:* `write` settled a chart's windows of 256 half bars side by side, so a window's first half
+  bar did not follow the one before it; now one window after another (charts here: 97% in one window).
+- **Plan: f5 in the whole generator on the validation songs (g4; queue87, behind queue86; written 11-17, 4:05 pm,
+  before it runs).** Exactly g3 with `FILL=f4 ... WAY=sweep_15_32` replaced by `FILL=f5 WAY=write`, style for the
+  level, weight 1; seeds 0-2, the 62 validation songs; against the cleaned pipeline (`dwn0-2`) and timing alone
+  (`tim0-2`, queue86) on the same songs. As g1/g3: no sound-start filter, no loudness push, no density dial, no
+  stamina budget; still from the timing network: where the chart starts and ends (its sure moments at the hardest
+  level). *Rules, fixed now:* g1's six against `dwn`, the detector first: (c) judge not worse than `dwn` by more
+  than what dwn's seeds differ by (0.039; dwn 0.713) - the veto; (a) overlap not lower by more than 0.015; (b)
+  steps per human step 0.95-1.05 for each difficulty; (d) long rests not more than dwn's by more than the gap;
+  (e) bars written as their sound-alike higher than dwn's at levels 10-13 and 14+; (f) the longest fast stream at
+  the easier levels not above dwn's by more than the gap. *What each outcome means.* All six -> f5 replaces the
+  rhythm stage and the rules 20, 24, 32, 37 with it; next the data question (f6), then one held-out look on the
+  test songs, then speed and the browser. Passes on rhythm-only but fails in the generator (as f4 did) -> the
+  generator's setting costs it something; the first suspects are the note-value mask and the chart-extent mask
+  (`e2e_fill.py`), measured by switching each off. *Cost:* the 2-song trial, then about 8 minutes a seed (the
+  uncached writer), the measures: about 40 minutes.
 
 ## Measuring mistakes made, so they are not repeated
 

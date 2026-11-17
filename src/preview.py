@@ -37,11 +37,11 @@ PAGE = r"""<!doctype html><meta charset="utf-8"><title>__TITLE__</title>
 <details><summary>Check the sync by ear</summary>
  <div class="row"><label><input type="checkbox" id="beat"> tick on every beat (is the tempo grid on the music?)</label>
  <label><input type="checkbox" id="tick"> tick on every step (are the steps on the music?)</label></div></details>
-<div class="row" id="rate"><span style="color:#9aa0b0">How was this chart?</span>
+<div class="row" id="rate"><span style="color:#9aa0b0">How fun was this chart?</span>
  <div><div id="stars"><button data-r="1" aria-label="1 star: not for me">★</button><button data-r="2" aria-label="2 stars">★</button><button data-r="3" aria-label="3 stars: OK">★</button><button data-r="4" aria-label="4 stars">★</button><button data-r="5" aria-label="5 stars: fun">★</button></div><div id="starlab"><span>not for me</span><span>ok</span><span>fun</span></div></div></div>
 <div class="row" id="tags" style="gap:8px"></div>
 <div class="row"><input id="note" placeholder="anything else? (optional)" style="width:min(420px,80vw);background:#1e222d;color:#e8e8ee;border:1px solid #343a4a;border-radius:7px;padding:6px 10px;font:inherit">
- <span id="saved" style="color:#7dff9a;min-width:9em"></span></div>
+ <button id="save">save</button> <span id="saved" style="color:#7dff9a;min-width:9em"></span></div>
 <div class="row"><a href="../index.html">← all songs</a></div>
 <script>
 const D = __DATA__;
@@ -95,15 +95,19 @@ addEventListener('keyup', e => { const c = KEYS[e.code]; if (c !== undefined) do
 // rating: what you think of this chart at this level, 1 to 5 stars (a click on a star sends it), saved by the app to songs/ratings.jsonl
 const TAGS = ['too sparse', 'too dense', 'off the beat', 'awkward arrows', 'repetitive', 'too many jumps', 'too many holds', 'great patterns'];
 TAGS.forEach(t => { const b = document.createElement('button'); b.textContent = t; b.style.padding = '3px 9px'; b.style.fontSize = '13px'; b.onclick = () => { b.classList.toggle('on'); b.blur(); }; el('tags').appendChild(b); });
-document.querySelectorAll('#rate button').forEach(b => b.onclick = async () => { b.blur();
+// a click on a star picks it; "save" sends stars, tags and note together (until 11-17 a star click sent at once, so a note typed after it was lost)
+let stars = 0; const setStars = r => { stars = r; document.querySelectorAll('#stars button').forEach(x => x.classList.toggle('on', +x.dataset.r <= r)); };
+document.querySelectorAll('#stars button').forEach(b => b.onclick = () => { b.blur(); setStars(+b.dataset.r); });
+el('save').onclick = async () => { el('save').blur();
+  if (!stars) { el('saved').textContent = 'pick 1 to 5 stars first'; return setTimeout(() => el('saved').textContent = '', 4000); }
   const total = cur.notes.filter((n, i) => st[i] !== 3).length;
-  const body = {song: decodeURIComponent(location.pathname.split('/').slice(-2)[0]), title: D.title, artist: D.artist, level: cur.meter, difficulty: cur.name, rating: +b.dataset.r, scale: 5,
+  const body = {song: decodeURIComponent(location.pathname.split('/').slice(-2)[0]), title: D.title, artist: D.artist, level: cur.meter, difficulty: cur.name, rating: stars, scale: 5,
     tags: [...el('tags').children].filter(x => x.classList.contains('on')).map(x => x.textContent), note: el('note').value,
     played: playing ? {percent: judged ? +(100 * pts / (3 * judged)).toFixed(1) : null, judged, of: total, counts, heard_s: +au.currentTime.toFixed(0)} : null};
   try { const r = await fetch('/rate', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)}); if (!r.ok) throw 0;
-    el('saved').textContent = `saved: ${b.dataset.r} of 5, thank you`; [...el('tags').children].forEach(x => x.classList.remove('on')); el('note').value = ''; }
+    el('saved').textContent = `saved: ${stars} of 5, thank you`; [...el('tags').children].forEach(x => x.classList.remove('on')); el('note').value = ''; setStars(0); }
   catch (e) { el('saved').textContent = 'not saved: open this page through the app'; }
-  setTimeout(() => el('saved').textContent = '', 4000); });
+  setTimeout(() => el('saved').textContent = '', 4000); };
 function shape(){ g.beginPath(); g.moveTo(0, 28); g.lineTo(-26, 2); g.lineTo(-11, 2); g.lineTo(-11, -26); g.lineTo(11, -26); g.lineTo(11, 2); g.lineTo(26, 2); g.closePath(); }
 function arrow(x, y, rot, cols, alpha){ g.save(); g.translate(x, y); g.rotate(rot); g.globalAlpha = alpha; shape();
   const gr = g.createLinearGradient(0, -26, 0, 28); gr.addColorStop(0, cols[0]); gr.addColorStop(1, cols[1]); g.fillStyle = gr; g.fill();

@@ -4355,6 +4355,22 @@ freeze lengths from h1) is not on the site.
   as "drop the forbidden steps from the drawn rhythm" instead of "redistribute the chance". Steps do not recover ->
   not the mask; next suspect the style drawn for the level at the low levels (`CODE=none`). *Cost:* about 20
   minutes of GPU and the measures.
+- **Skye (5:00 pm): "Can you make it so I can play some songs with the new charter maker? ... Want to be able to
+  judge fun and rate and write notes."** Built: eight songs of Skye's library charted with g4's settings (f5, `write`,
+  style per chart for its level, style counted once, sound-start filter on, levels exactly as asked, no relabelling),
+  by `research/scratch/play_new.py` run through `e2e_fill.py` on the CPU (55 s a song; the GPU was training f6).
+  Folders `songs/<name> (new writer)`, played in the local app (port 8811). Their `info.json` names the rhythm stage
+  as "f5 (write, CODE=level, GUIDE=1)", so every rating of them in `songs/ratings.jsonl` carries it. The play page's
+  rating box (`src/preview.py`) changed: a star click now only picks; a "save" button sends stars, tags and note
+  together (before, a star click sent at once and a note typed after it was lost); the question reads "How fun was
+  this chart?". Songs: King Kunta, HUMBLE., No Role Modelz, Neon Laser Horizon, Voxel Revolution, Up The Wolves,
+  Numb (Linkin Park Cover), Megaman 3 Remix; 31-87 s each. **Seen in the step counts (not yet measured on human
+  songs): levels are not always in order.** In 19 of 144 neighbouring pairs the higher level has over 5% fewer steps
+  than the one below; level 19 is lighter than 18 in 6 of 8 songs; the others are at 2-4 (5, inside Beginner),
+  10 (3), and one each at 7, 13, 16, 18 - mostly inside a difficulty, not at its edges. g4 never measured this (it scored each
+  chart against its own human chart, not levels against each other). Candidate causes: the style drawn per chart
+  for its level (a sparse style can land on a higher level), and how each level is shown the one below.
+
 
 ## Measuring mistakes made, so they are not repeated
 

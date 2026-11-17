@@ -4266,6 +4266,22 @@ freeze lengths from h1) is not on the site.
   generator's setting costs it something; the first suspects are the note-value mask and the chart-extent mask
   (`e2e_fill.py`), measured by switching each off. *Cost:* the 2-song trial, then about 8 minutes a seed (the
   uncached writer), the measures: about 40 minutes.
+- **Plan: does f5 scale with data? (f6; queue88, behind queue87; written 11-17, 4:12 pm, before it trains).**
+  Skye's third heading. *What.* f5's recipe exactly (`LTR=1 POINT=1`), on 22,290 charts of 6,611 songs (`WIDE=1`: the
+  4,152 songs of f5 and the 2,459 of the fan packs, as f3) for 12,000 steps (about 70 minutes). Scored on the
+  standard validation charts (382, as everything today) and on the wider panel (`valx`: 462 charts of 137 songs
+  only the wider set has), two seeds, style for the level, weight 1; f5 beside it on both, rerun with the window
+  fix. *Why now and not with f2/f3.* f5 stopped gaining on validation at about 3,500 steps while its training loss
+  kept falling: it has learned what 4,152 songs hold. f2/f3 were still gaining when they stopped, so f3 could not
+  answer this. *Not separated:* f6 has twice the steps; f5's own curve (flat from 4,000 to 6,000) says more steps on
+  the same songs add nothing, so a gain is read as the data's. *Rules, fixed now.* Scales: hidden half bars
+  guessed at least 72.5% (f5 72.0%) AND, written from nothing on the standard charts, agreement at least 0.710 or
+  the detector at most 0.630 (f5 0.705 / 0.647), and not worse on the wider panel by more than the seeds differ.
+  *What each outcome means.* Scales -> the design is data-hungry and the data at hand is not used up; train on
+  everything, and the next lever is more songs. No gain -> at this size the network, not the data, is the limit:
+  the capacity check next (the same with twice the width or depth). Worse on the standard charts but better on the
+  wider panel -> the fan packs pull it towards their own style; the release (`pack`) input should carry that, and
+  how it is drawn in the generator matters. *Cost:* about 85 minutes of GPU.
 
 ## Measuring mistakes made, so they are not repeated
 

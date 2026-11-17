@@ -4199,6 +4199,32 @@ freeze lengths from h1) is not on the site.
   on sound-alike bars -> the rhythm network does not earn its place in today's pipeline; that would be one network
   and its rules fewer, and the comparison for every new design changes. Nothing here changes what runs now; it is
   a measurement. *Cost:* about 12 minutes of GPU after queue85, and the measures.
+- **Rhythm network against the timing network alone, the rhythm-only harness (11-17, 3:21 pm; `timing_alone.py`, the
+  processor, nine seconds for the timing rows and three minutes for the network).** The same 382 validation charts
+  of 120 songs, human grids, the human chart's extent; the top row reproduces free_run.py's line exactly (0.704,
+  judge 0.643, 32.9%, 31.0%). The timing rows read the timing network's chance at each position for the chart's
+  level, stored with the data; no network after it. Two seeds (the timing rows that draw nothing are the same on
+  both).
+
+  | | agreement (ours on a human step / the human's written) | detector (0.5 = cannot tell) | steps per human step, levels 1-5 / 6-9 / 10-13 / 14+ | a bar as the one before | a half bar as its sound-alike | favourites | 16ths by band | off the 16th grid by band |
+  |---|---|---|---|---|---|---|---|---|
+  | human | | | | 33.4% | 60.9% | 69.9% | 0.3 / 7.7 / 25.2 / 39.0 | 0.0 / 3.1 / 5.4 / 3.8 |
+  | **rhythm network** (s_base: the timing chances in, one of 731 half-bar rhythms out) | 0.704 (0.716 / 0.710) | **0.643** | 1.03 / 0.99 / 0.96 / 0.89 | 31.0% | **58.0%** | 68.0% | 0.9 / 7.6 / 22.9 / 32.4 | 0.1 / 2.7 / 4.2 / 1.6 |
+  | timing alone, its surest positions, as many as the human has (TOLD the count) | **0.774** (0.775 / 0.774) | 0.826 | 1.00 everywhere (by construction) | 29.4% | 49.1% | 66.1% | 0.1 / 3.3 / 23.8 / 37.9 | 1.8 / 3.5 / 4.6 / 3.8 |
+  | timing alone, as many as the level's typical chart (what a generator can know) | 0.738 (0.766 / 0.736) | 0.948 | 1.01 / 0.96 / 0.80 / 0.85 | 26.9% | 45.9% | 63.8% | 0.2 / 2.0 / 15.2 / 31.7 | 2.7 / 3.6 / 4.7 / 2.4 |
+  | timing alone, every position at chance 0.5 or more | 0.685 (0.840 / 0.609) | 0.897 | 0.69 / 0.76 / 0.88 / 0.88 | 31.8% | 50.1% | 61.4% | 0.0 / 2.5 / 22.9 / 34.0 | 0.3 / 2.1 / 4.0 / 1.2 |
+  | timing alone, each position drawn at its chance | 0.602 (0.674 / 0.552) | 0.996 | 0.79 / 0.82 / 0.86 / 0.86 | 6.9% | 18.9% | 35.4% | 0.9 / 7.6 / 25.3 / 33.6 | 7.3 / 9.0 / 8.4 / 7.2 |
+
+  *Reading.* With the same ears, choosing moment by moment gives the higher agreement (0.738 knowing only the level,
+  0.774 told the count) and a chart far easier to tell from a human's (0.948 / 0.826 against 0.643). What the
+  moment-by-moment choice lacks is what the detector and Skye's "similar sections" complaint are about: half bars
+  written as their sound-alike 46-49% against 58% (human 61%), fewer repeated bars, 16ths at levels 6-9 at under
+  half the human's (2.0-3.3% against 7.7%). Its chances are not meant to be drawn one by one (0.602, 0.996): they
+  are an average over charters, and "the most likely moments" is the average charter, not a charter (two human
+  charts of one song overlap about 0.70). The output variable decides it: a whole rhythm chosen with the chart so
+  far in view carries the shape; independent moments carry the timing. These are stand-ins for the generator's
+  step-by-step chooser, which also remembers its choices and is moved to each level's density; queue86 runs the
+  real one.
 
 ## Measuring mistakes made, so they are not repeated
 

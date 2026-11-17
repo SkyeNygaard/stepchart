@@ -3651,6 +3651,82 @@ freeze lengths from h1) is not on the site.
   left to right the fill-in network is a left-to-right network (0.690 against f1s's 0.688), a little short on
   repeats. Surest first runs away whether one is settled per pass or sixteen (89.6%; 78.1%): the runaway is in the
   ORDER, not in drawing at once.
+- **Four results from the long queue (11-17; read 12:25 pm).**
+  **(1) How the bias towards the sure should run (queue78; f2, 16 passes, 382 charts, two seeds).** Human: a bar
+  as the one before 33.4%, a half bar as its sound-alike 60.9%, favourites 69.9%.
+
+  | noise on "how sure" over the passes | agreement | exact half bars | bar as the one before | half bar as its sound-alike | favourites | the four rules |
+  |---|---|---|---|---|---|---|
+  | large at first, none at the end, size 4.5 (`fade_4.5_16`) | 0.717 | 35.2% | 33.3% | 64.9% | 71.3% | pass (and identical to `mg16`: the identity check) |
+  | the same, size 6 | 0.714 | 34.6% | 30.4% | 62.6% | 69.7% | pass |
+  | the same, size 3 | 0.724 | 36.9% | 38.3% | 68.9% | 75.4% | fails (sound-alike 8 above) |
+  | the same throughout, size 2.25 (`flat`) | 0.725 | 36.6% | 36.6% | 66.6% | 73.8% | fails by 0.7 (sound-alike) |
+  | none at first, large at the end, size 4.5 (`grow`: the surest sections first) | 0.736 | 40.1% | 56.6% | 78.5% | 83.2% | fails: runaway |
+  | the same, size 2 | 0.736 | 40.5% | 65.7% | 83.7% | 85.8% | fails: runaway |
+
+  *Reading.* The direction matters, against my "boring outcome": settling the surest half bars FIRST runs away
+  (57-66% of bars repeat) even with plenty of noise later - once the sure, common rhythms stand, everything
+  settled after them copies them. Loose first and strict last is what holds the human rate. So the bias Skye likes
+  is right, and it belongs at the end of the settling, not the start. The size is a dial, moderately sensitive
+  (noise 3 -> 6: 38.3% -> 30.4% of bars repeating; under the 10 points that would have made it "must be set on
+  data", but the human band sits only between about 4.5 and 6). `fade_4.5_16` stays the reference: nothing else
+  passes and is closer on both repeat measures or 0.005 higher.
+  **(2) The control the lead owed: left to right at a cooler draw** (`free_run.py draw=`; the same 382 charts).
+
+  | | draw 1.0 | draw 0.95 | draw 0.9 |
+  |---|---|---|---|
+  | today's two stages: agreement / bar as the one before / favourites | 0.704 / 31.0% / 68.0% | 0.708 / 33.9% / 70.7% | 0.714 / 36.9% / 73.9% |
+  | left to right, own ears (f1s) | 0.688 / 32.4% / 68.2% | 0.694 / 34.3% / 70.1% | 0.697 / 37.3% / 72.4% |
+  | fill-in, matched on repeats | | `fade_4.5`: 0.717 / 33.3% / 71.3% | `flat_2.25`: 0.725 / 36.6% / 73.8% |
+
+  *By the rule:* base at 0.9 did not reach 0.717, so the claim is not withdrawn - but it is trimmed. A cooler draw
+  is worth 0.004-0.010 to a left-to-right network, as suspected. **At the same repeat rate the fill-in network is
+  0.009-0.011 above today's two stages** (whose own two seeds differ by 0.012: level to slightly ahead), **and
+  0.023-0.028 above a left-to-right network with the same ears** (seeds 0.002-0.007 apart: clear). The second is
+  the clean comparison - same ears, same data, same size, only the way of writing differs - and it says that
+  shaping the chart together is worth more than the timing network's opinion was to the left-to-right one (0.016).
+  **(3) The pilot's 0.016, split** (`free_run.py`, draw 1.0): of its steps on a human step - base 0.716, f1s
+  0.716; of the human's steps written - base 0.710, f1s 0.682. Steps per human step at levels 1-5 / 6-9 / 10-13 /
+  14+: base 1.03 / 0.99 / 0.96 / 0.89, f1s 1.00 / 0.95 / 0.90 / 0.83. **The whole gap is steps not written, more so
+  the harder the level; where it does step it is as right as today's.** Both thin out towards the top; the
+  fill-in way does not (0.99 overall). (The control lines 0.704 and 0.688 came out again: the edits to
+  `fine_lib.py` and `free_run.py` changed nothing.)
+  **(4) More songs: nothing (f3, queue76).** f2's recipe and steps on 22,290 charts of 6,611 songs instead of
+  14,016 of 4,152.
+
+  | | f2 (4,152 songs) | f3 (6,611 songs) |
+  |---|---|---|
+  | training: hidden half bars guessed exactly, 15% / half / all hidden | 74.0 / 70.0 / 50.6% | 74.0 / 70.0 / 50.8% |
+  | standard panel (382 charts, 120 songs), `mg16`: agreement / bar as before / as sound-alike | 0.717 / 33.3% / 64.9% | 0.716 / 34.2% / 65.3% |
+  | wider panel (420 charts of 118 songs of the new kinds; human 38.2% / 63.5%), `mg16` | 0.706 / 30.6% / 63.8% | 0.705 / 32.7% / 65.2% |
+
+  *By the rules:* (a) not above f2 on the wider panel (-0.001); (b) not worse on the standard one; (d) applies -
+  **more songs is not what limits this network at this size and length.** Both curves flatten at the same values
+  in the last thousand steps, with or without the extra 2,459 songs; and f2, which never saw a rap, K-pop or rock
+  pack, writes those songs as well as f3 that did (0.706 / 0.705), only 0.011 under its score on arcade music.
+  *What this does not say.* It is agreement with one charter on human-made grids. Two charters agree with each
+  other only so far (0.70 on the pipeline's scale), so a score near there has little room left whatever is fed
+  in. Whether varied input makes charts hold up where Skye's complaints live - estimated grids, full-length songs,
+  stretches off the grid, long gaps - none of these panels can show; that needs the whole generator on full songs.
+- **The last two arrow dials (queue73; 11-17, 11:36 am): the first-beat jump stays, the jump nudge goes.** Cleaned
+  code, 62 test songs, seeds 0-2. *Identity first:* the cleaned code with both dials off wrote queue70's "six
+  off" charts exactly - 54 chart files, 0 differ, on the GPU.
+
+  | three-seed mean | C: all dials (queue70) | nudge only | first-beat jump only | human |
+  |---|---|---|---|---|
+  | judge / arrow part / critic | 0.677 / 0.616 / 0.604 | 0.686 / 0.616 / 0.601 | 0.691 / 0.630 / 0.606 | |
+  | overlap | 0.714 | 0.719 | 0.719 | |
+  | charts with a rest over 6 s / 10 s | 13.7 / 2.7 | 16.0 / 3.3 | 15.7 / 3.3 | |
+  | jumps per 100 steps, up to Medium | 8.01 | 7.40 | **7.03** | 7.09 |
+  | jumps per 100 steps, Hard up | 8.56 | 7.68 | **7.85** | 8.60 |
+  | freezes per 100 steps, up to Medium / Hard up | 6.28 / 5.65 | 6.18 / 5.28 | 6.40 / 5.20 | 5.34 / 4.92 |
+
+  *Rules:* (a) both within C's own seed gaps on every measure - pass, pass. (b) jumps no further from the human
+  than C's by more than a point - nudge: closer up to Medium, 0.88 further at Hard up, pass; first-beat jump:
+  closer up to Medium, 0.71 further at Hard up, pass. Both pass, so the one nearer the human over the two groups
+  stays: first-beat jump 0.06 + 0.75 = 0.81 against the nudge's 0.31 + 0.92 = 1.23. **Rule 46 (the nudge) is
+  deleted; rule 52 stays.** Freezes are still above the human rate in every column: the leftover of the density
+  fix, not yet traced.
 
 ## Measuring mistakes made, so they are not repeated
 

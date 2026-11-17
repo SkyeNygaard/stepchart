@@ -3943,7 +3943,7 @@ freeze lengths from h1) is not on the site.
   from nothing the surroundings are the network's own first draws, each made blind and for its own place only; a
   human's repeated bars are chosen to fit both places. A blind draw is a poorer thing to copy, the network
   (rightly) copies it less, and the shortfall feeds itself. Ranking hid this by keeping only draws that agree.
-- **Plan: revise the chart after it is written (f4 with sweeps; queue82; written 11-17, 2:25 pm, before it runs).**
+- **Plan: revise the chart after it is written (f4 with sweeps; queue82; written 11-17, 2:17 pm, before it runs).**
   *What.* No training. f4 writes the chart at random over 32 passes as above; then K sweeps, each hiding a random
   15% of the half bars again and drawing them anew with the other 85% in view (`sweep_15_K` in `fill2.py`). Nothing
   is ranked; every half bar is redrawn about K x 0.15 times, each time in the setting where check (i) says the

@@ -7,6 +7,11 @@ of the same difficulty.
 
 Reports, per difficulty: how many generated steps land within 20 ms / 50 ms of a human step (F1), and how the generated
 charts compare with the human ones in density, rhythm (quarter / 8th / 16th share), jumps and holds.
+
+What it runs (since 2026-11-17): the "only where a sound starts" filter ON, as the site has it (honest=false: off - the
+path of every number recorded before that date); the levels exactly as asked (relabel=true: renumbered and thinned the
+way the site shows them, so fewer charts meet a human chart of their number); and the arcade opening - the networks
+are told where the song starts, as in training, where the site tells them "mid-song" (meta ddr_intro).
 """
 import json, pathlib, pickle, shutil, sys
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
@@ -56,7 +61,7 @@ if __name__ == "__main__":
         st = pathlib.Path(f"data/hear/stems/{s['id']}.npy")           # the song's separated instruments, if the listening study made them
         stems = np.load(st) if st.exists() and (any(meta.get("inst_bias", ())) or meta.get("vocal_led", True)) else None
         info = make(s["audio"], title=s["id"], out=out, style=s["style"], meta=dict(meta, pack=s["pack"]) if meta.get("pack") == "own" else meta,   # pack=own: each
-                    models=models, dev=dev, levels=want, honest=bool(meta.get("honest", False)), crop=0, seed=int(meta.get("seed", 0)),   # song in the style of its own release, as its human chart is (seed=N: other random draws)
+                    models=models, dev=dev, levels=want, honest=bool(meta.get("honest", True)), relabel=bool(meta.get("relabel", False)), crop=0, seed=int(meta.get("seed", 0)),   # song in the style of its own release, as its human chart is (seed=N: other random draws)
                     stems=stems)                                       # stems None and the settings want them: make separates the song itself
         grids.append({"id": s["id"], "steady": info["steady"], "bpm": info["bpm"]})
         written = chart_json(next(pathlib.Path(info["folder"]).glob("*.sm"))); made = written["charts"]

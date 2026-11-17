@@ -3000,6 +3000,52 @@ freeze lengths from h1) is not on the site.
   *Not covered:* the tempo-grid rules (they need `gridcheck.py`, a different test), the note values per difficulty
   and the freeze caps (constants, no switch), the relabelling (off in this harness; it needs full songs).
   *Cost:* 15 runs of about 3 min and 5 surveys; GPU, after queue66 and queue67.
+- **What the sound-start filter does on the test songs: nothing for agreement, and it costs variety (queue66 part 1;
+  11-17, 5:36 am).** Pipeline A (v3e + b11s, mixed rule, push 1.0), 54 cuts x 3 seeds, levels as asked, the filter
+  off / on (20 ms) / on with reach half a 16th:
+
+  | | filter off | filter on | on, wide reach | human |
+  |---|---|---|---|---|
+  | overlap with the human chart | 0.716 | 0.719 | 0.718 | |
+  | judge (0.5 = cannot tell), three seeds | 0.687 / 0.696 / 0.656 | 0.690 / 0.672 / 0.671 | 0.706 / 0.704 / 0.701 | |
+  | judge on rhythm measures only | 0.633 | 0.649 | 0.669 | |
+  | whole-chart critic | 0.628 | 0.618 | - | |
+  | stray steps per 100 | 1.25 | 1.36 | 1.33 | 0.87 |
+  | steps in near-silence | 0.01% | 0.01% | 0.01% | 0.01% |
+  | charts of 231 with over 6 s without a step | 11 / 11 / 7 | 16 / 12 / 13 | 13 / 11 / 9 | |
+  | Hard up: steps on 16th notes | 11.0% | 9.2% | 9.4% | 13.0% |
+  | Hard up: steps on triplet or swung positions | 1.65% | 0.92% | 1.55% | 2.49% |
+  | Hard up: bars filled by the 4 favourite rhythms | 52.3% | 57.2% | 54.9% | 47.0% |
+  | Hard up: different bar rhythms per 100 bars | 43.1 | 38.4 | 40.6 | 40.6 |
+
+  The arcade cuts have no silence (0.01% of steps either way), so the one thing the filter is for cannot show
+  here. What does show: with it, hard charts lose a sixth of their 16th notes and nearly half their triplets, lean
+  harder on their favourite rhythms, and four more charts have a 6 s gap; overlap does not move. The wide reach
+  gives part of that back and the rhythm judge likes it less (0.669 against 0.649) - it fails the 0.02 rule and is
+  not adopted. On Skye's 17 full songs, per 5 s, expected -> written: on our lines 14.1 -> 13.9, shifted 11.8 ->
+  7.3, no pulse 11.5 -> 6.5 at reach 0.5 (0.35: 6.4 and 5.0); Wesley's Theory 3:00-3:30 at level 12: 10 -> 32
+  steps, and its first 20 s 30 -> 49 (that opening is a sampled record on another tempo, not silence - my check
+  there was badly chosen).
+  **Standing:** the filter's whole case now rests on one unmeasured thing - steps over real silence in full songs
+  with it off. That is the next measurement (`fill_survey.py`, a near-silence count). If it is small, the rule goes.
+- **Skye, 11-17 about 5:45 am: commit, then clean up.** "git commit everything so we save current state for later.
+  Then start cleaning up. Remove dead things. Remove the contradictions and make sure live and training match. I
+  played on localhost with the normal app. Not using the other thing where things are labeled in advance." and
+  "Testing and auditing and cleanup makes sense. A lot of these rules were added on as patches but they deserve
+  evaluation." Read as: Skye's ten songs were played on the browser site (localhost:8824, songs uploaded and
+  generated in the page), not the previews page with ready-made charts - so what Skye heard is the site's older
+  copy of the generator, rhythm network b5, push 2.0, filter on, no separated instruments. *To confirm with Skye.*
+  *Done:* commit 47e809a on a new branch `snapshot-2026-11-17` (everything; not pushed; models, data and
+  `runs/meta.json` are not in git). Cleanup happens on branch `cleanup` in `.worktrees/cleanup`, so the three
+  queued jobs keep importing the untouched tree; it is merged when they end.
+  *Cleanup 1 (commit e861a5f): switched-off rules removed* - bars_keep / bars_keep_fair, bars_critic, the "aim" and
+  mix-level inputs at generation, jack_bias, echo_copy, hold_temp / hold_fit / hold_fit_easy. 87 lines out.
+  *Cleanup 2: the switch that did two jobs is split* - `honest` is the filter, `relabel` the renumbering (unset: as
+  honest). `src/endtoend.py` now runs the filter as the site does, levels as asked; `honest=false` is the path of
+  every earlier number.
+  *Proof asked of both:* `ident_cpu.py` on the processor - three test cuts x (test path, test with the filter, the
+  app's path, the site's path) x (today's settings, the settings to be adopted), .sm files compared with those of
+  the untouched tree.
 
 ## Measuring mistakes made, so they are not repeated
 

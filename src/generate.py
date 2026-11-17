@@ -284,11 +284,6 @@ def bar_rhythms(meta, wanted, probs, grid, mel, events, style, honest, seed, tit
     if lift is not None:                                            # where the vocal carries the song, its sound starts count too (vocal_led)
         z = np.maximum(z, lift)
     heard = bars.near(z, fr) > 0.5                                  # something audibly starts at this position
-    reach = meta.get("bars_reach")                                  # the filter below then counts a sound up to this share of a 16th note from the line (0.5: half way
-    if reach:                                                       # to the next 16th line) instead of 20 ms: a stretch that sits off the tempo grid has its sounds between the lines
-        w = max(int(round(reach * FPS * float(np.median(np.diff(grid.time_at(4.0 * (b0 + np.arange(nb + 1)))))) / 16)), 2)
-        wide = lambda x: np.lib.stride_tricks.sliding_window_view(np.pad(np.asarray(x, np.float32), w, mode="edge"), 2 * w + 1).max(1)[fr]
-        heard = wide(z) > 0.5
     led = None if lead is None else bars.near(lead.astype(np.float32), fr) > 0        # --follow: the followed part starts a sound here
     seconds = float(grid.time_at(4 * (b0 + nb)) - grid.time_at(4 * b0)) if alive is None else max(float(alive[-1]), 10.0)   # of music to step on
     own = stock["by_slot"].cumsum(1) >= meta["bars_own"] if meta.get("bars_own") and "by_slot" in stock else None   # [V, 5]: rhythms human charts of this difficulty or an easier one use
@@ -301,7 +296,7 @@ def bar_rhythms(meta, wanted, probs, grid, mel, events, style, honest, seed, tit
             probs[level] = yield from later(slot, level)
         ok = (fr >= first) & (fr <= last) & ((tick % int(GRID_STEP[slot] * TICKS) == 0) | (slot >= 2))   # inside the chart; this difficulty's note values
         if honest:                                              # only where something audibly starts, or the timing model is itself confident
-            ok &= heard | ((wide(probs[level]) if reach else bars.near(probs[level], fr)) >= meta.get("bars_sure", 0.05)) | (False if led is None else led)
+            ok &= heard | (bars.near(probs[level], fr) >= meta.get("bars_sure", 0.05)) | (False if led is None else led)
         chart = dict(feats=bars.position_feats(probs[level], z, fr, P), b0=u0, ctx=U * bars.CTX, slot=slot, meter=level, pack=pack, style=STYLES[style], code=code,
                      seed=[seed, zlib.crc32(title.encode()), level], own=None if own is None else own[:, slot], guide=meta.get("bars_guide", 1.0),
                      allowed=bits(ok), like=None if led is None else bits(led),
@@ -380,14 +375,14 @@ def clean(x):
     return re.sub(r"/(?=/)", "/ ", re.sub(r"[;:#\\]", " ", x)).strip()      # and "//", which starts a comment
 
 
-def chart_steps(mel, wav22, title, artist, music, meta, style="ddr_ac", seed=0, density=1.0, levels=None, honest=True, lead=None, inst=None):
+def chart_steps(mel, wav22, title, artist, music, meta, style="ddr_ac", seed=0, density=1.0, levels=None, honest=True, lead=None, inst=None, relabel=None):
     """Generator (nets.drive): the whole generator after decoding, numpy only. mel = logmel of the song (32 kHz),
     wav22 = the same song mono at 22.05 kHz (for the beat tracker), music = the audio file name the .sm points to,
     meta = runs/meta.json, lead = per 10 ms frame: the part being followed starts a sound here (make's follow).
     Returns (.sm text, info: tempo, title, artist, per-chart summary, seconds, models). The browser runs the three stages
     separately: timing for every level first (that tells which levels the song carries), then arrows only for the level
     the player picks, the others when the song is downloaded."""
-    song = yield from timing_steps(mel, wav22, title, artist, music, meta, style, seed, density, levels, honest, lead, inst)
+    song = yield from timing_steps(mel, wav22, title, artist, music, meta, style, seed, density, levels, honest, lead, inst, relabel)
     written = yield from arrow_charts(song, range(len(song["todo"])))
     return sm_of(song, written)
 
@@ -409,9 +404,9 @@ def style_shares(meta, slot, level, seed, title):
     return tuple(float(np.interp(v, np.linspace(0.05, 0.95, 19), q)) for v, q in zip(u, spread))
 
 
-def timing_steps(mel, wav22, title, artist, music, meta, style="ddr_ac", seed=0, density=1.0, levels=None, honest=True, lead=None, inst=None):
+def timing_steps(mel, wav22, title, artist, music, meta, style="ddr_ac", seed=0, density=1.0, levels=None, honest=True, lead=None, inst=None, relabel=None):
     """Generator (nets.drive): everything before the arrows - beats, tempo grid, the steps of every level asked for, and
-    which levels the song really carries (honest). Returns the song for arrow_charts / sm_of: song["todo"] holds one chart
+    which levels the song really carries (relabel; unset: as honest). Returns the song for arrow_charts / sm_of: song["todo"] holds one chart
     per kept level, each with its "level" and named difficulty "slot".
     inst: the song separated into drums / bass / other / vocals (hear.stems: [frames, 88]); make does that when the
     settings ask for instrument-aware jumps and freezes or for following the vocal where it carries the song."""
@@ -483,7 +478,7 @@ def timing_steps(mel, wav22, title, artist, music, meta, style="ddr_ac", seed=0,
     if not meta.get("ddr_intro"):                                 # ... but not before the player has had time to see the first arrow
         picked = [(sl, lv, tk[grid.time_at(tk / TICKS) >= READY], sm) for sl, lv, tk, sm in picked]
         picked = [x for x in picked if len(x[2]) >= 8]
-    if honest:
+    if honest if relabel is None else relabel:
         # label each chart by the level whose typical density it actually reaches - or, if its fast runs and busiest
         # stretches belong to a harder level, by that - (never above the level asked for); a chart that only repeats a
         # lower level's label is dropped
@@ -585,7 +580,7 @@ def sm_of(song, written):
 
 
 def make(path, title=None, artist=None, out="songs", style="ddr_ac", seed=0, meta=None, models=None, dev=None, density=1.0, levels=None,
-         honest=True, follow=None, crop=0.0, style_code=None, rhythm=None, stems=None):
+         honest=True, follow=None, crop=0.0, style_code=None, rhythm=None, stems=None, relabel=None):
     """crop: 0 (default) = chart the song exactly as given. A number: a song more than half a minute longer than this many
             seconds is first cut down to about this length the way DDR cuts are made - the opening, then the ending,
             joined on a bar line (src/cuts.py). Off by default because the joins do not sound good enough; a better way
@@ -600,9 +595,9 @@ def make(path, title=None, artist=None, out="songs", style="ddr_ac", seed=0, met
             the same every time for the same title and seed.
     levels: which level numbers to write a chart for (default in runs/meta.json: every level 1-19).
     density: 1.2 asks for about 20% more steps than is typical of each level.
-    honest: a step the chooser is not confident about is only added where something audibly starts, and each chart is
-            labelled with the level its density actually reaches (a sparse song tops out lower; duplicates are dropped).
-            Turn off to get exactly the levels asked for (used by the whole-pipeline test).
+    honest: a step is only written where something audibly starts or the timing model is itself confident.
+    relabel (unset: as honest): each chart is labelled with the level its density actually reaches (a sparse song tops
+            out lower; duplicates are dropped). Off gives exactly the levels asked for (the whole-pipeline test).
     follow: "vocals", "drums", "bass" or "other" = separate the song into those four parts first (Demucs; seconds on the
             GPU, a minute or two without) and prefer steps where that part starts a sound. A matter of taste, not accuracy:
             human charts follow the drums (src/stems_study.py). The title gets the part's name appended."""
@@ -642,7 +637,7 @@ def make(path, title=None, artist=None, out="songs", style="ddr_ac", seed=0, met
     safe = re.sub(r"[^\w .,'()&!+-]", "_", title).strip() or "song"
     music = safe + ".ogg"
     text, info = drive(chart_steps(mel, decode(path, 22050), title, artist, music, meta, style, seed, density, levels, honest, lead,
-                                   stems if need else None),
+                                   stems if need else None, relabel),
                        fast_runner(meta, dev, placer, arrow))
     folder = pathlib.Path(out) / safe
     folder.mkdir(parents=True, exist_ok=True)

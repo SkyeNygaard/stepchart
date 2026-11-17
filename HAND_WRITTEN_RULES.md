@@ -316,3 +316,30 @@ beats or more, 10% go on to 8 beats in ours against 14-21% in human charts.
 | 70-71 | Always write Ogg audio from the same decode; row layout | plumbing |
 | 72 | Cut long songs to arcade length | off: the joins did not sound good |
 | 73 | Instrument separation and its fixed loudness scales | no evidence for the scales; local app only |
+
+---
+
+## 10. What has changed since this was written
+
+Kept current as the cleanup goes on. Rule numbers are those above.
+
+**2026-11-17, branch `cleanup` (merged once the jobs queued that night have finished)**
+
+| Change | Rules | Output |
+|---|---|---|
+| Switched-off rules removed from the code | 33, 36, 47, 49, 60; the "aim" and mix-level inputs of rejected rhythm networks | must be identical; checked chart file by chart file |
+| The wider reach for the sound-start filter removed again | 21 | identical when unset; it failed its rule (the rhythm judge went from 0.649 to 0.669) |
+| One switch that did two jobs is now two | 20 and 65: `honest` is the filter, `relabel` the renumbering | identical for the site and the app |
+| The whole-pipeline test runs the filter as the site does | mismatch 8.3 | **test numbers from here on are not comparable with earlier ones** unless run with `honest=false` |
+| The arrow network's density input is computed as in its training | mismatch 8.2 | changes arrows where a song has long stretches without confident moments; measured before it is kept |
+
+**New evidence on rule 20 (the sound-start filter), test songs, three runs each:** overlap 0.716 without it, 0.719
+with it; judge 0.680 against 0.678. The test songs contain no silence, so its purpose cannot show there. Its cost
+does: hard charts lose a sixth of their 16th notes (11.0% to 9.2%; human 13.0%) and nearly half their triplets
+(1.65% to 0.92%; human 2.49%), and four more charts in 231 have a 6-second gap. What is left to measure is how many
+steps land on real silence in full songs without it.
+
+**Still to do, in order:** the rule audit (section 9a, queued); the settings file brought up to the notebook
+(mismatch 8.5); the site's copy rebuilt from `src/` (mismatch 8.4); the timing network retrained without the
+place-in-song inputs so that rule 15 has nothing to overwrite, and the rhythm network retrained on what it will
+actually be given (mismatch 8.1).

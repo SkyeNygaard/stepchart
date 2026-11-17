@@ -1,0 +1,76 @@
+"""More ways of writing a chart with the fill-in network of fill.py - no retraining, the trained network as it is
+(NOTEBOOK 11-17, "Frontier", options A and E). Scored exactly as fill.py scores (its chain, charts and measures).
+  prop<N>     N passes; which draws are kept is itself drawn, in proportion to how likely the network found them:
+              between "at random" (rand) and "surest first" (conf)
+  mg<N>       N passes, surest first with a noise that fades from pass to pass (the published recipe, MaskGIT, noise 4.5)
+  rev<P>      REVISION: the left-to-right network's chart (f1s, as free_run.py writes it) is the draft; the fill-in
+              network scores every half bar of it with all the others in view, the P% it finds least likely are hidden
+              again and settled anew (8 passes, at random); done twice
+  rnd<P>      the control for rev: the same, but the P% hidden are chosen at random
+  python research/scratch/fill2.py <fill-in network> <way> [...] [songs=120] [seeds=2]"""
+import sys, math
+sys.path[:0] = ["src", "research/scratch"]
+import numpy as np, torch, bars
+sys.argv, ARGV = [sys.argv[0], "eval", sys.argv[1]] + sys.argv[2:], sys.argv
+import fill
+from fill import run, pack_rows, MASK, V, CTX, P, dev
+AR = {}; plain_decode = fill.decode; OTHER = torch.tensor([bars.OTHER])
+
+
+def scores(m, rs, tk, a0, guide=1.5):
+    """Log-chance of every rhythm at every half bar of the windows, the style counting `guide` times [B, CTX, V]."""
+    with torch.no_grad():
+        told = run(m, pack_rows(rs, tk, a0)); plain = run(m, pack_rows(rs, tk, a0, code=[0] * len(rs)))
+    return torch.log_softmax((plain + guide * (told - plain)).cpu().double().index_fill(2, OTHER, -1e9), -1).numpy()
+
+
+def settle(m, rows, toks, N, pick, g):
+    """Every hidden half bar of toks settled in N passes; pick(k, N, sure, g) -> the order in which this pass's draws are
+    kept (an equal share is kept per pass)."""
+    segs = [(i, a) for i, r in enumerate(rows) for a in range(0, len(r["tok"]), CTX)]
+    for b in range(0, len(segs), 64):
+        sg = segs[b:b + 64]; rs = [rows[i] for i, _ in sg]; a0 = [a for _, a in sg]; n = [min(len(r["tok"]) - a, CTX) for r, a in zip(rs, a0)]
+        for k in range(N):
+            lp = scores(m, rs, [toks[i] for i, _ in sg], a0)
+            for j, ((i, a), nn_) in enumerate(zip(sg, n)):
+                hid = np.flatnonzero(toks[i][a:a + nn_] == MASK)
+                if not len(hid): continue
+                draw = (lp[j, hid] + g.gumbel(size=(len(hid), V))).argmax(1); take = int(math.ceil(len(hid) / (N - k)))
+                keep = pick(k, N, lp[j, hid, draw], g)[:take]; toks[i][a + hid[keep]] = draw[keep]
+    return toks
+
+
+def decode(m, rows, way, seed):
+    order, num = way.rstrip("0123456789"), int(way[len(way.rstrip("0123456789")):] or 0); g = np.random.default_rng(seed)
+    blank = lambda: [np.full(len(r["tok"]), MASK, np.int64) for r in rows]
+    if order == "prop":
+        return [fill.vp[t] for t in settle(m, rows, blank(), num, lambda k, N, sure, g: np.argsort(-(sure + g.gumbel(size=len(sure)))), g)]
+    if order == "mg":
+        return [fill.vp[t] for t in settle(m, rows, blank(), num, lambda k, N, sure, g: np.argsort(-(sure + 4.5 * (1 - (k + 1) / N) * g.gumbel(size=len(sure)))), g)]
+    if order in ("rev", "rnd"):
+        if not AR:                                              # the left-to-right network, once
+            bars.CTX = 128; AR["m"], AR["ck"] = bars.load_model("f1s", dev); AR["m"].feat.tabulate(dev)
+        draft = bars.write_rhythms(AR["m"], AR["ck"], [dict(c, guide=1.5, feats=c["idx"][:, None, None].repeat(P, 1)) for c in rows], dev, seed=seed)
+        toks = [np.array([fill.tok_of.get(int(x), 0) for x in d], np.int64) for d in draft]
+        segs = [(i, a) for i, r in enumerate(rows) for a in range(0, len(r["tok"]), CTX)]
+        for _ in range(2):
+            like = [np.zeros(len(t)) for t in toks]
+            if order == "rev":                                  # each half bar's chance given all the others: four passes, a quarter hidden in each
+                for q in range(4):
+                    for b in range(0, len(segs), 64):
+                        sg = segs[b:b + 64]; rs = [rows[i] for i, _ in sg]; a0 = [a for _, a in sg]
+                        lp = scores(m, rs, [np.where(np.arange(len(toks[i])) % 4 == q, MASK, toks[i]) for i, _ in sg], a0)
+                        for j, (i, a) in enumerate(sg):
+                            pos = np.arange(a, min(a + CTX, len(toks[i]))); pos = pos[pos % 4 == q]; like[i][pos] = lp[j, pos - a, toks[i][pos]]
+            else:
+                like = [g.random(len(t)) for t in toks]
+            for t, l in zip(toks, like):
+                t[np.argsort(l)[:int(round(len(t) * num / 100))]] = MASK
+            toks = settle(m, rows, toks, 8, lambda k, N, sure, g: g.permutation(len(sure)), g)
+        return [fill.vp[t] for t in toks]
+    return plain_decode(m, rows, way, seed)
+
+
+if __name__ == "__main__":
+    fill.decode = decode; opt = dict(a.split("=") for a in ARGV[2:] if "=" in a)
+    fill.evaluate(ARGV[1], [a for a in ARGV[2:] if "=" not in a], int(opt.get("songs", 120)), int(opt.get("seeds", 2)))

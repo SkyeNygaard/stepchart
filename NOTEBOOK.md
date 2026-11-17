@@ -3482,6 +3482,28 @@ freeze lengths from h1) is not on the site.
   *Proof, processor (10:10 am):* the new code against the old with the four rules switched off - 3 test songs x
   test / test with the filter / the app's path / the site's path x today's settings / the settings to adopt:
   **0 of 24 chart files differ.** The generator's self-check passes. Commit follows; queue73 launched behind queue72.
+- **The fill-in network f2, trained (queue72; 11-17, 10:34 am). Two failed starts first, both mine.**
+  *Failed start 1:* the 300-step speed test ran out of GPU memory ("allocated 7.16 GiB, other allocations 5.15 GiB,
+  max 12.43"). Batches were as long as their longest chart, a different length each time; padded to the full
+  window (256 half bars, always) the same network ran 6,000 steps at 0.34 s a step. *Failed start 2:* after
+  training, the chart-writing stopped at once - a 64-bit number on a GPU that has none. Both passed their small
+  trials, which had to run on the processor because the GPU was busy. **Mistake 40 below.** The cleanup queue was
+  stopped in its first minute (nothing written) so that the scoring could go first; it runs after.
+  *Training* (6,000 steps, best round the last; validation, the share of hidden half bars guessed exactly):
+
+  | hidden | step 1,000 | 3,000 | 6,000 |
+  |---|---|---|---|
+  | 15% of the chart (both neighbours usually in view) | 64.8% | 72.2% | **74.0%** |
+  | half | 61.1% | 68.0% | 70.0% |
+  | all of it (the sound, the level and the easier chart only) | 46.8% | 49.6% | 50.6% |
+
+  *Capacity check - pass:* with 15% hidden it guesses 74.0%, above the 71.4-71.9% of every left-to-right network
+  shown the human's chart so far; seeing both sides is worth about 2 points on this (weak) score. With nothing of
+  the chart in view the sound alone settles half of all half bars exactly - a number we did not have: the
+  left-to-right networks' 70% floor was the history, this is the hearing.
+  *Hearing check:* its listening layers rank a step above a non-step 0.9877 of the time (timing network 0.9841; f1s
+  0.9875). *Harness check - pass:* the left-to-right pilot through `fill.py`'s chain and scorer gives 0.688 / 31.5%
+  / 0.95, the figures `free_run.py` gave.
 
 ## Measuring mistakes made, so they are not repeated
 
@@ -3676,6 +3698,13 @@ Added after the README snapshot (2026-11-15):
     difference was there to be measured all along. *Lesson: before ranking anything on a score, run the version
     with the thing under test taken away (deaf, blind, random) and see where it lands. A score whose floor is next
     to its ceiling is not measuring that thing.*
+
+40. **Small trials on the wrong device** (11-17). Twice in one morning a run that had passed its small trial died
+    on the GPU: memory that grows with every new batch length, and a 64-bit number the GPU does not have. The
+    trials ran on the processor because the GPU was busy, and I read "it runs" as "it will run". One cost a queue
+    slot, the other 35 minutes before the scoring could start. *Lesson: a trial on another device tests the logic,
+    not the run. Put a few seconds of EVERY stage - a training step, the validation, the writing, the scoring - at
+    the head of the queue itself, on the device it will use, so that such a failure stops it in the first minute.*
 
 ## Open questions the README names
 

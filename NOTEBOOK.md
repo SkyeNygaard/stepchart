@@ -3250,6 +3250,56 @@ freeze lengths from h1) is not on the site.
   ruled out by anything here: 71% of the benefit arrived through 24 coarse numbers. It is a new training setup,
   not a switch, and it would retire rules 15-19 and 24 and the per-level timing passes that are most of the
   browser's wait. Skye's call whether to build it.
+- **Skye, 11-17 about 9:00 am: "1 alone"** - pilot the merged network; not the retraining of the two existing ones.
+- **Plan: the merged rhythm network, a pilot (written 11-17, 9:06 am, before anything is trained).**
+  *What.* b11s's network and b11s's charts (14,016 training, 816 validation, no drums-down copies), with one change:
+  the three numbers it gets per position (the timing network's opinion, the loudness rise, "a sound starts here")
+  are replaced by the song itself. Per half bar, the spectrogram read on the chart's own grid: 96 slices (four per
+  position; one every 8 ms at 150 beats a minute, the timing network hears one every 10 ms) and four more either
+  side, 40 pitch bands (the stored 80 averaged in pairs) - `prep_fine.py` -> `data/bars24hf`. Four small
+  convolution layers turn that into 32 learned numbers per position; everything after is b11s (the choice before,
+  the sounds-alike pointer, the easier chart, level, release, style). No timing network anywhere.
+  Two arms, same seed, 6,000 steps, best validation round:
+  **f1s** - trained on two jobs at once: choose the human's half bar (as b11s), and, from the listening layers and
+  the level alone, say for each of the 24 positions whether the human chart steps there (what the timing network
+  is trained to do, on the grid; 0.5 x the summed loss of the 24 positions, in training only - validation and the
+  choice of the best round stay the half-bar job). **f1** - the first job only; run only if f1s passes, to learn
+  whether the second job was needed.
+  *Why the second job.* Shown the human's chart so far, a network gets 70.0% without hearing anything (entry
+  above), so the half-bar job alone gives the listening layers little reason to learn; the timing network has no
+  history to lean on and must listen. That is my guess at why "sound added" bought nothing. Speculated, not shown.
+  *Scored* by each network writing whole charts by itself (`free_run.py`, the same 382 charts of 120 songs, two
+  seeds), base rerun in the same call. Known: base 0.704, coarse sound alone 0.680, nothing 0.620; two seeds of
+  one network 0.003-0.014 apart.
+  *Rules, fixed now.* (a) Control: base comes out at 0.704 again (same code, same seeds), else nothing is read.
+  (b) f1s at 0.694 or more (within 0.01 of base): the timing network is not needed for rhythm on this evidence;
+  what would replace its other jobs (where a chart starts and ends, how many steps to expect) becomes the next
+  question, and whether to build that pipeline is Skye's call. (c) 0.686 to 0.693: closer than coarse sound, not
+  there. One more round only if the hearing check below says the listener is the weak part. (d) 0.685 or less:
+  hearing finely does not close the gap; the two stages stay and the retraining to make live match training is
+  next. (e) f1 against f1s, if run: over 0.01 apart -> the second job matters.
+  *The hearing check, so that a miss can be read.* f1s's second output ranks the 24 positions of every validation
+  half bar; so does the timing network's opinion, stored for the same positions. Both are scored against the
+  human's steps (how often a position with a step is ranked above one without, 0.5 = chance). If f1s's listener
+  ranks clearly worse (0.02 or more below), a miss means "this small listener hears worse than the timing
+  network" - an implementation that failed, not the idea. If it ranks as well and f1s still misses, the idea is
+  what failed.
+  *First, small:* 30 steps on the processor (does it run, does the loss fall, do both jobs get a gradient); then
+  300 steps on the GPU for the time per step - over 0.5 s a step and the queue stops (6,000 would pass an hour).
+  *Cost.* Preparation on the processor, about 2.5 GB of disk. GPU: f1s about 30 min, writing charts about 10; f1
+  another 30 if it runs. More than the 30-45 min I told Skye for the whole thing if both arms run.
+  *Built and tried small (9:19 am; nothing trained yet).* `prep_fine.py`: 14,016 + 816 charts, 833,672 + 47,392
+  half bars stored (3.5 + 0.2 GB - charts of a song share their half bars unless the tempo changes between a
+  chart's rows, which is where two charts of one song can put the same grid line up to 3 s apart: a fault of the
+  prepared data b11s also learned from, kept as it is for a like-for-like test); the stored loudness-rise input
+  comes out again at 99.93% of positions, read at the slices the network will hear. `fine_lib.py` (self-check: a
+  click on position 7's slice reaches positions 5-9 and no others), `train_fine.py`, `free_run.py ... :fine`.
+  Thirty steps on the processor: both losses fall (second job 0.711 -> 0.612 a position), the validation pass, the
+  saved network and the chart-writing all run. **One change to the plan from the trial, before any result:** the
+  hearing check showed the timing network's opinion ranking a step above a non-step 0.984 of the time - much of
+  that is knowing which grid line a position is (a quarter line beats a triplet line without hearing anything), and
+  my second job's head was not told the position. It is now (the level and the position, added to the 32 numbers),
+  so the two are compared with the same knowledge. Queue: `queue71.sh`.
 
 ## Measuring mistakes made, so they are not repeated
 

@@ -7,10 +7,11 @@ lines, level and release) - as the generator chains them, without the generator'
   judge    a detector on the bar-rhythm measures (bars.describe): 0.5 = cannot tell its charts from human ones
 The teacher-forced score of train_sound.py asks "given the human's chart so far, the next half bar"; this asks what a
 whole chart comes out like.
-  python research/scratch/free_run.py <device> <name>:<base|plus|only|blind> [...] [songs=120] [seeds=2]"""
+  fine     a merged network (train_fine.py): it hears the song itself, from data/bars24hf, and no timing network
+  python research/scratch/free_run.py <device> <name>:<base|plus|only|blind|fine> [...] [songs=120] [seeds=2]"""
 import sys, pickle, numpy as np, torch
 sys.path[:0] = ["src", "research/scratch"]
-import bars, halfbar
+import bars, halfbar, fine_lib
 from sklearn.ensemble import HistGradientBoostingClassifier
 from sklearn.metrics import roc_auc_score
 from sklearn.model_selection import GroupKFold
@@ -21,6 +22,8 @@ ok = lambda r: np.mean(np.asarray(r["pat"]) >= 0) > 0.9 and len(r["pat"]) >= 32
 songs = sorted({r["song"] for r in rows}); good = [s for s in songs if all(ok(r) for r in rows if r["song"] == s)]; keep = good[::max(1, len(good) // int(opt.get("songs", 120)))][:int(opt.get("songs", 120))]
 R = [r for r in rows if r["song"] in set(keep)]; bars.link(R, 24); FULL = [r["feats"] for r in R]
 for r in R: r["twin"], r["alike"] = twins[(r["song"], r["slot"], int(r["meter"]), int(r["b0"]), len(r["pat"]))]
+key = lambda r: (r["song"], r["slot"], int(r["meter"]), int(r["b0"]), len(r["pat"])); build0 = bars.build
+FINE = {key(r): r["feats"] for r in pickle.load(open("data/bars24hf/val.pkl", "rb"))} if any(a.endswith(":fine") for a in names) else {}
 human = [np.asarray(r["pat"]) for r in R]; slot = np.array([r["slot"] for r in R]); group = np.array([r["song"] for r in R]); n = len(R)
 Dh = np.array([halfbar.describe48(halfbar.whole(h), 48) for h in human]); pop = bars.pop
 print(f"{n} validation charts of {len(keep)} songs; human charts: steps per bar {Dh[:, 5].mean():.2f}, bars filled by the 4 favourite rhythms {Dh[:, 8].mean():.1f}%, a bar the same as the one before {100 * Dh[:, 0].mean():.1f}%")
@@ -42,9 +45,12 @@ def chain(model, ck, seed):
 
 for spec in names:
     name, mode = spec.split(":")
-    for r, f in zip(R, FULL): r["feats"] = f[..., :3] if mode == "base" else f[..., 3:] if mode == "only" else np.zeros_like(f[..., :3]) if mode == "blind" else f
-    bars.SCALE = {"base": SC[:3], "blind": SC[:3], "plus": np.r_[SC[:3], np.ones(24, np.float32)], "only": np.ones(24, np.float32)}[mode].astype(np.float32)
+    for r, f in zip(R, FULL): r["feats"] = FINE[key(r)] if mode == "fine" else f[..., :3] if mode == "base" else f[..., 3:] if mode == "only" else np.zeros_like(f[..., :3]) if mode == "blind" else f
+    bars.build = build0
+    if mode == "fine": fine_lib.use(("val",))                     # (sets bars.build and bars.SCALE)
+    else: bars.SCALE = {"base": SC[:3], "blind": SC[:3], "plus": np.r_[SC[:3], np.ones(24, np.float32)], "only": np.ones(24, np.float32)}[mode].astype(np.float32)
     model, ck = bars.load_model(name, dev); res = []
+    if mode == "fine": model.feat.tabulate(dev)
     for seed in range(1, 1 + int(opt.get("seeds", 2))):
         G = chain(model, ck, seed); Dg = np.array([halfbar.describe48(halfbar.whole(g), 48) for g in G])
         agree = np.mean([2 * pop(h[h >= 0] & g[h >= 0]).sum() / max(pop(h[h >= 0]).sum() + pop(g[h >= 0]).sum(), 1) for h, g in zip(human, G)])

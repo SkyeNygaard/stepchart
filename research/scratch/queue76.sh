@@ -5,7 +5,7 @@
 # the cleanup queue).
 cd ~/Programming/ddr-chart-gen/.worktrees/cleanup
 R=research/scratch; PY=".venv/bin/python -W ignore"
-while pgrep -f "queue75.sh|queue73.sh" > /dev/null; do sleep 10; done
+while pgrep -f "queue7[35].sh" > /dev/null; do sleep 10; done
 echo "starts $(date +%H:%M)"
 for d in 0.9 0.95; do $PY $R/free_run.py mps s_base:base f1s:fine draw=$d > runs/free_run_draw$d.log 2>&1; echo "left to right at draw $d:"; grep "s_base\|f1s\|Error" runs/free_run_draw$d.log | cut -c1-330; done
 { WIDE=1 $PY $R/fill.py train f3_try 30 > runs/train_f3_try.log 2>&1 && $PY $R/fill2.py f3_try once mg16 songs=6 seeds=1 panel=valx >> runs/train_f3_try.log 2>&1; } || { echo "f3 trial FAILED: $(tail -2 runs/train_f3_try.log | cut -c1-300)"; exit 1; }

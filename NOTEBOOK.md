@@ -3142,6 +3142,27 @@ freeze lengths from h1) is not on the site.
   means passing on more of what it knows, not less. First look, 6 songs on the processor: agree 0.736 against
   0.712, exact half bars 37% against 32% - too few songs to mean anything, and in the direction of "it matters
   more when free-running".
+- **The three networks writing whole charts by themselves (`free_run.py` on the processor; 11-17, 7:35 am): the
+  timing network does earn something.** 382 validation charts of 120 songs, each level built on the network's own
+  easier chart and its own earlier half bars, two seeds each (`runs/free_run_cpu.log`).
+
+  | arm | agreement with the human's steps | two seeds differ by | exact half bars | steps per human step | detector on rhythm measures (0.5 = cannot tell) |
+  |---|---|---|---|---|---|
+  | base: today's three inputs | 0.704 | 0.014 | 32.9% | 0.99 | 0.643 (seeds 0.034 apart) |
+  | plus: those and the sound | 0.696 | 0.003 | 32.3% | 0.97 | 0.705 (0.090 apart) |
+  | only: the sound alone | 0.680 | 0.013 | 29.9% | 0.98 | 0.667 (0.008 apart) |
+
+  Shown the human's chart so far, the three were 0.3 points apart; writing on their own, the sound-alone network
+  agrees with the human chart 0.024 less (about twice what two seeds differ by) and gets 3 points fewer half bars
+  exactly right. That is between the two lines of the rule (0.01 = "not needed", 0.03 = "earns its place"), on the
+  side of earning it: **the cheap merge is not free.** Adding the sound to today's inputs still buys nothing
+  (-0.008, inside the spread; its detector number swings 0.09 between two seeds and says nothing).
+  *So:* the teacher-forced score could not see this - the human's earlier half bars were carrying it, as suspected.
+  From here rhythm networks are compared free-running. The "hears nothing" arm (queue69) still sets the floor: how
+  much of 0.704 is hearing at all.
+  *What it leaves open:* this "only" sees 12 bands at 24 positions a half bar. Whether a network that listens as
+  finely as the timing network does (every 10 ms) and writes rhythms directly would match base is a different,
+  larger build - one network trained on both jobs - and is not answered here.
 
 ## Measuring mistakes made, so they are not repeated
 

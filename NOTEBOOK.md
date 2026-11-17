@@ -4417,6 +4417,23 @@ freeze lengths from h1) is not on the site.
   an easier one - human 2.7%, cleaned pipeline 2.1%, timing alone 1.5%, **f5 (g4) 3.1%** (next difficulty up only:
   human 3.8%, f5 5.4%). Across difficulties f5 is near human; what the play set showed is WITHIN a difficulty (levels
   17-19 of one song), which human data cannot test (no song has 19 human charts).
+- **g5 result: the note-value mask does almost nothing, and it is not why Beginner and Easy are sparse (queue89;
+  11-17, 6:34 pm).** g4 with `NOMASK=1`, 62 validation songs, seeds 0-2 (the same draws as g4 wherever the mask did
+  not bind).
+
+  | three seeds | g4 (mask) | g5 (no mask) | human | rule |
+  |---|---|---|---|---|
+  | steps per human step, Beginner / Easy | 0.89 / 0.93 | 0.89 / 0.93 | 1 | 0.95-1.05: **fails** |
+  | Beginner steps off quarter notes / Easy steps on 16ths or other | 1.0% / 0.9% | 1.2% / 1.0% | 0.4% / 0.4% | within 1 point: passes |
+  | detector (rhythm part) | 0.678 (0.640) | 0.675 (0.642) | | not worse by > 0.029: passes |
+  | whole-chart critic | 0.569 | 0.572 | | |
+
+  Every other measure (overlap 0.699, rests, bursts, freezes, entries, copying, missed sounds) is the same to the
+  second decimal. *Reading.* f5 has learned each difficulty's note values; the mask binds on about one step in
+  500. Not the cause of the sparse low levels: by the plan, next suspect the style drawn for the level there
+  (`CODE=none`). *For the rule inventory:* with f5 the mask has no measurable effect either way, so it does not earn
+  its place and can go when f5 becomes the generator's rhythm stage (inferred from a difference smaller than the
+  seeds; observed: removing it costs nothing measured).
 - **Plan: is f6 an upgrade over f5 in the whole generator? (g6; queue91, behind queue90; written 11-17, 6:35 pm,
   before it runs).** g4 exactly with `FILL=f6`: 62 validation songs, seeds 0-2, every measure of g4 (detector and its
   parts, whole-chart critic, overlap, steps per human step by difficulty, 16ths, rests and breaks, bar evenness,

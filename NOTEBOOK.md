@@ -3504,6 +3504,23 @@ freeze lengths from h1) is not on the site.
   *Hearing check:* its listening layers rank a step above a non-step 0.9877 of the time (timing network 0.9841; f1s
   0.9875). *Harness check - pass:* the left-to-right pilot through `fill.py`'s chain and scorer gives 0.688 / 31.5%
   / 0.95, the figures `free_run.py` gave.
+- **Plan: more ways of settling, and revision of a left-to-right draft (`fill2.py`, queue75; written 11-17,
+  10:39 am - after the first two lines of f2's scoring, before any of these has run).** Seen so far: left to right
+  with the same ears 0.688 agreement, a bar the same as the one before 32.4% (human 33.4%), a half bar as its
+  sound-alike 57.9% (human 60.9%); f2 with everything settled in ONE pass 0.681 agreement - but 11.5% and 28.7% on
+  the two repeat measures. Hearing alone gets the agreement; without shaping there is no pattern.
+  *What.* No retraining. `prop16`, `prop64`: which draws a pass keeps is drawn in proportion to how likely the
+  network found them (between "at random" and "surest first"); `mg16`: surest first with fading noise, the
+  published recipe; `rev30`, `rev60`: option E - the left-to-right chart is the draft, the fill-in network scores
+  each half bar with all the others in view, the 30% / 60% it finds least likely are hidden and settled anew, twice;
+  `rnd30`, `rnd60`: the control, the same share hidden at random. Two seeds, the same 382 charts.
+  *Rules, fixed now.* A way **passes** if agreement is 0.694 or more, a bar the same as the one before lies within
+  5 points of the human 33.4%, a half bar as its sound-alike within 5 points of the human 60.9%, and steps per
+  human step within 0.95-1.05. For revision: `rev` must beat its draft (0.688) by more than 0.01 AND beat `rnd` of
+  the same share by more than 0.01 - otherwise the scoring adds nothing and it is only a second draw.
+  *Boring outcome:* everything between 0.68 and 0.70 - the fill-in network is level with left to right on
+  agreement, and the choice between them rests on the repeat measures, speed, and what Skye hears.
+  *Cost:* about 5 minutes of GPU; a 6-song pass of every new way runs first, on the GPU.
 
 ## Measuring mistakes made, so they are not repeated
 

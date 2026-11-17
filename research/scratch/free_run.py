@@ -24,7 +24,7 @@ R = [r for r in rows if r["song"] in set(keep)]; bars.link(R, 24); FULL = [r["fe
 for r in R: r["twin"], r["alike"] = twins[(r["song"], r["slot"], int(r["meter"]), int(r["b0"]), len(r["pat"]))]
 key = lambda r: (r["song"], r["slot"], int(r["meter"]), int(r["b0"]), len(r["pat"])); build0 = bars.build
 FINE = {key(r): r["feats"] for r in pickle.load(open("data/bars24hf/val.pkl", "rb"))} if any(a.endswith(":fine") for a in names) else {}
-human = [np.asarray(r["pat"]) for r in R]; slot = np.array([r["slot"] for r in R]); group = np.array([r["song"] for r in R]); n = len(R)
+meter = np.array([int(r["meter"]) for r in R]); human = [np.asarray(r["pat"]) for r in R]; slot = np.array([r["slot"] for r in R]); group = np.array([r["song"] for r in R]); n = len(R)
 Dh = np.array([halfbar.describe48(halfbar.whole(h), 48) for h in human]); pop = bars.pop
 print(f"{n} validation charts of {len(keep)} songs; human charts: steps per bar {Dh[:, 5].mean():.2f}, bars filled by the 4 favourite rhythms {Dh[:, 8].mean():.1f}%, a bar the same as the one before {100 * Dh[:, 0].mean():.1f}%")
 
@@ -58,6 +58,8 @@ for spec in names:
         X = np.concatenate([np.column_stack([Dh, slot]), np.column_stack([Dg, slot])]); y = np.r_[np.zeros(n), np.ones(n)]; p = np.zeros(2 * n)
         for a, b in GroupKFold(5).split(X, y, np.r_[group, group]):
             p[b] = HistGradientBoostingClassifier(max_iter=150, learning_rate=0.06, max_leaf_nodes=8, l2_regularization=1.0, random_state=0).fit(X[a], y[a]).predict_proba(X[b])[:, 1]
-        res.append((agree, 100 * exact, steps, roc_auc_score(y, p), Dg[:, 5].mean(), Dg[:, 8].mean(), 100 * Dg[:, 0].mean()))
+        hit = np.array([pop(h[h >= 0] & g[h >= 0]).sum() for h, g in zip(human, G)]); nh = np.array([pop(h[h >= 0]).sum() for h in human]); ng = np.array([pop(g[h >= 0]).sum() for h, g in zip(human, G)])
+        band = [np.median((ng / np.maximum(nh, 1))[(meter >= a) & (meter <= b)]) for a, b in ((1, 5), (6, 9), (10, 13), (14, 19))]      # where it writes too few or too many
+        res.append((agree, 100 * exact, steps, roc_auc_score(y, p), Dg[:, 5].mean(), Dg[:, 8].mean(), 100 * Dg[:, 0].mean(), np.mean(hit / np.maximum(ng, 1)), np.mean(hit / np.maximum(nh, 1)), *band))
     m = np.mean(res, 0); sp = np.ptp(np.array(res), 0)
-    print(f"  {spec:16s} agree {m[0]:.3f} (seeds differ by {sp[0]:.3f}) | exact half bars {m[1]:.1f}% | steps per human step {m[2]:.2f} | judge {m[3]:.3f} ({sp[3]:.3f}) | steps per bar {m[4]:.2f}, favourites {m[5]:.1f}%, same as the bar before {m[6]:.1f}%", flush=True)
+    print(f"  {spec:16s} agree {m[0]:.3f} (seeds differ by {sp[0]:.3f}) | exact half bars {m[1]:.1f}% | steps per human step {m[2]:.2f} | judge {m[3]:.3f} ({sp[3]:.3f}) | steps per bar {m[4]:.2f}, favourites {m[5]:.1f}%, same as the bar before {m[6]:.1f}% | of its steps, on a human step {m[7]:.3f}; of the human's steps, written {m[8]:.3f} | steps per human step at levels 1-5 / 6-9 / 10-13 / 14+: {m[9]:.2f} / {m[10]:.2f} / {m[11]:.2f} / {m[12]:.2f}", flush=True)

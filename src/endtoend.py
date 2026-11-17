@@ -58,11 +58,8 @@ if __name__ == "__main__":
         want = sorted({lv(c) for c in s["charts"] if c["slot"] < 5 and 1 <= lv(c) <= 19}) if by_level else None
         if by_level and not want:
             continue
-        st = pathlib.Path(f"data/hear/stems/{s['id']}.npy")           # the song's separated instruments, if the listening study made them
-        stems = np.load(st) if st.exists() and (any(meta.get("inst_bias", ())) or meta.get("vocal_led", True)) else None
         info = make(s["audio"], title=s["id"], out=out, style=s["style"], meta=dict(meta, pack=s["pack"]) if meta.get("pack") == "own" else meta,   # pack=own: each
-                    models=models, dev=dev, levels=want, honest=bool(meta.get("honest", True)), relabel=bool(meta.get("relabel", False)), crop=0, seed=int(meta.get("seed", 0)),   # song in the style of its own release, as its human chart is (seed=N: other random draws)
-                    stems=stems)                                       # stems None and the settings want them: make separates the song itself
+                    models=models, dev=dev, levels=want, honest=bool(meta.get("honest", True)), relabel=bool(meta.get("relabel", False)), crop=0, seed=int(meta.get("seed", 0)))   # song in the style of its own release, as its human chart is (seed=N: other random draws)
         grids.append({"id": s["id"], "steady": info["steady"], "bpm": info["bpm"]})
         written = chart_json(next(pathlib.Path(info["folder"]).glob("*.sm"))); made = written["charts"]
         mel = np.load(f"data/feat/{s['id']}.npy", mmap_mode="r")

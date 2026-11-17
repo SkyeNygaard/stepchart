@@ -341,7 +341,7 @@ def write_arrows_many(model, charts, dev, **kw):
     return drive(arrow_steps(charts, **kw), torch_runner(dev, arrow=model))
 
 
-def arrow_steps(charts, temperature=1.0, max_feet=2, jump_bias=0.0, hold_bias=0.0, mirror=0.0, down_jump=0.0, shape=(0.0, 0.0), inst=(0.0, 0.0, 0.0, 0.0, 0.0), hold_model=None):
+def arrow_steps(charts, temperature=1.0, max_feet=2, jump_bias=0.0, hold_bias=0.0, mirror=0.0, down_jump=0.0, shape=(0.0, 0.0), hold_model=None):
     """Generator (nets.drive): write arrows for several charts of one song at once (one network pass per step position
     instead of per chart).
     charts: list of dicts with t, beat (arrays over the chart's steps), slot, style, nps, and optionally audio
@@ -359,12 +359,6 @@ def arrow_steps(charts, temperature=1.0, max_feet=2, jump_bias=0.0, hold_bias=0.
     down_jump: added to the score of a plain jump on the first beat of a bar, Hard and Challenge only (human hard charts
     open 15% of bars with one). shape: echo_plan's chance of repeating a bar's jumps and freezes, as (Beginner to Medium,
     Hard and Challenge).
-    inst: for charts that carry "inst" ([steps, 2]: no drum hit at this step; a sung note starts here and no drum hit) -
-    (added to the score of starting a freeze where no drum hits, added to the score of a jump there, added again to a
-    freeze on a sung note, added to a freeze on a drum hit, added to a jump on a drum hit). Human charts hold freezes on
-    sung and sustained notes and jump on drum hits; the last two keep the totals where they were (a foot that is holding
-    a freeze cannot jump). Charts that carry "freeze" ([steps]: beats a sung note starting at this step rings on, 0 = none;
-    generate.vocal_led) get a freeze of that length there, if a foot is free.
     Hard rules applied while sampling: never step on a panel that is still held or being released; never need more than
     two feet; a hold ends early enough that no more than HOLD_INSIDE[difficulty] other steps fall inside it.
     Random choices come from numpy (seeded per chart), so a seed writes the same chart here and in the browser."""
@@ -413,11 +407,6 @@ def arrow_steps(charts, temperature=1.0, max_feet=2, jump_bias=0.0, hold_bias=0.
             if not ok.any():                                    # both feet are busy holding: leave this step out
                 continue
             lg = logits[r].astype(np.float64); lg[~ok] = -np.inf
-            if charts[j].get("inst") is not None:
-                soft, sung = charts[j]["inst"][i]
-                lg += ((inst[0] + inst[2] * sung) * HOLD + inst[1] * JUMP) if soft else (inst[3] * HOLD + inst[4] * JUMP)
-            if charts[j].get("freeze") is not None and charts[j]["freeze"][i] > 0 and (ok & (HOLD > 0)).any():
-                lg[HOLD == 0] = -np.inf                          # the chart asks for a freeze here (a sung note that rings on) and a foot is free
             if down_jump and charts[j]["slot"] >= 3 and charts[j]["beat"][i] % 4 < 1e-6:
                 lg += down_jump * JUMP
             if echo[j][1][i] == 3 and state[j][echo[j][0][i]].any():   # ... or only towards its shape: as many panels, a freeze or not
@@ -437,13 +426,12 @@ def arrow_steps(charts, temperature=1.0, max_feet=2, jump_bias=0.0, hold_bias=0.
                 j = picked[r][0]
                 bj = charts[j]["beat"]
                 room = bj[i + 1 + HOLD_INSIDE[charts[j]["slot"]]] - bj[i] if i + 1 + HOLD_INSIDE[charts[j]["slot"]] < n[j] else 1e9
-                asked = charts[j]["freeze"][i] if charts[j].get("freeze") is not None else 0     # as long as the note rings, if the chart says
                 for p in np.flatnonzero(state[j][i] == 2):       # sampled length, cut back to the cap on steps inside a hold
                     if hold_model is not None:                    # lengths over the cap are ruled out, not cut back to it
                         pr = holdlen.chances(hold_model, holdlen.inputs(bj, charts[j]["t"], i, charts[j]["slot"], charts[j].get("meter", 0), charts[j]["style"], (state[j][i] > 0).sum() > 1, lasts[j]), room)
                     else:
                         pr = softmax(dl[q, p].astype(np.float64))
-                    hold_len[j][i, p] = min(asked or dur_beats(int(rngs[j].choice(NDUR, p=pr))), room)
+                    hold_len[j][i, p] = min(dur_beats(int(rngs[j].choice(NDUR, p=pr))), room)
                     lasts[j].insert(0, (hold_len[j][i, p], bj[i]))
                     ends[j][p] = bj[i] + hold_len[j][i, p]
     return [[(float(charts[j]["beat"][i]), state[j][i].tolist(), hold_len[j][i].tolist()) for i in range(n[j]) if state[j][i].any()] for j in range(C)]

@@ -3457,6 +3457,31 @@ freeze lengths from h1) is not on the site.
   barely hears.
   *For the choice Skye was offered:* the timing network is not dispensable for rhythm on this evidence. The
   fill-in network (queue72) uses these same ears, so its result is read against 0.688 as well as 0.704.
+- **Cleanup 4, and the plan for the last two arrow dials (11-17, 10:03 am; queue73, written before it runs).**
+  *Cleanup 4 (`cleanup4.py`): four rules out of the code* - vocal-led stretches with their sung-note freezes (25),
+  instrument pushes on arrows (53), style strength (28), rhythms allowed per difficulty (29); about 150 lines of
+  `src/generate.py` and 15 of `src/arrows.py`. Nothing separates a song into instruments any more except the
+  `--follow` option, so the app and the site write a song the same way. Style strength gone also halves the
+  rhythm network's work per half bar (it was asked twice, with and without the style). `bars.py` keeps its "guide"
+  and "own" handling until the tests that use them are done. Instrument pushes go although the arrow dials missed
+  rule (b): both candidates below leave them out, they never ran where Skye plays, and the audit showed nothing
+  for them but jumps a simpler dial can supply. *Proof asked:* `ident_cpu.py`, the new code against the old with
+  the four switched off - 24 chart files, .sm compared; and on the GPU the cleaned code with both remaining dials
+  off must write queue70's "six off" charts, seed 0.
+  *What queue73 runs.* (1) `free_run.py` again for base and f1s with two more columns: of a network's steps, how
+  many sit on a human step; of the human's steps, how many it writes; and steps per human step by level band. That
+  splits f1s's 0.016: fewer steps, or steps in other places. (2) The identity above. (3) Two candidates on the
+  62 test songs, seeds 0-2: **nud** - the jump nudge on, the first-beat jump off; **dwn** - the first-beat jump
+  on, the nudge off.
+  *Rules, fixed now.* A candidate passes if (a) it is no worse than C (queue70) by more than C's own seed gap on
+  judge, its two parts, critic, overlap, steps per human step and long rests, and (b) its jumps per 100 steps are
+  no further from the human's than C's by more than 1 point, up to Medium (human 7.09) and Hard up (8.60). Both
+  pass -> the one nearer the human over the two groups stays and the other dial is deleted. One passes -> it
+  stays. Neither -> both dials stay and the question is closed as "they share the work".
+  *Cost:* 7 runs of 3 min and the measures, about 30 min of GPU, after the fill-in network.
+  *Proof, processor (10:10 am):* the new code against the old with the four rules switched off - 3 test songs x
+  test / test with the filter / the app's path / the site's path x today's settings / the settings to adopt:
+  **0 of 24 chart files differ.** The generator's self-check passes. Commit follows; queue73 launched behind queue72.
 
 ## Measuring mistakes made, so they are not repeated
 

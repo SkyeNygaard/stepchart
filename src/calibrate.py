@@ -28,13 +28,10 @@ JUMP_BIAS = 0.1
 EXTRA = {"echo_mirror": 0.05,                          # (was also "echo_copy": 0.0)  # copies of a returning bar's arrows: off (we made them twice as often as human charts)
          # Round of 2026-11-14 evening (README, Results 14). Each moves one habit of human charts to the human rate on validation and
          # test songs; a judge of the whole chart is neutral on them (better on 100 validation songs, slightly worse on 62 test songs).
-         "bars_own": 3,                    # a difficulty only gets bar rhythms that human charts of that difficulty or an easier one use 3+ times
-         "bars_guide": 1.5,                # the style code counts 1.5 times: styles about as far apart as human styles
          "echo_shape": [0.12, 0.5],        # chance (up to Medium, from Hard) that a repeated rhythm brings its jumps and freezes back
          "down_jump": 0.3,                 # jumps on the first beat of a bar, Hard and Challenge (0.4 until freezes got their own model)
          "bars_asks": [-1, 0, 1, 3],                    # the rhythm drafts a level chooses among by step count: asked for these levels around it (four, not eight: 11-16)
          "beats": "small0",                             # the beat tracker: Beat This!'s small checkpoint (a tenth of "final0"; more songs at the human chart's tempo, 11-16)
-         "inst_bias": [0.6, -1.0, 0.6, -0.25, 0.25],   # freezes on sung and sustained notes, jumps on drum hits (needs the song separated into instruments)
          # Rhythm one bar at a time (src/bars.py; README, Results 12, 13, 15). b3 is shown, bar by bar, the level written before it
          # and learned from human chart sets how a harder chart builds on an easier one (90.6% of an easier chart's steps reappear;
          # human sets 92.2%). b1 and b2 are instead rewarded per kept step ("bars_keep": 0.5, "bars_keep_fair"), which made hard

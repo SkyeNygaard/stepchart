@@ -5,14 +5,15 @@ busy. A few test cuts through generate.make with everything fixed, three ways:
   site   as the browser runs it (every rule on, no separated instruments)
 each with the settings file as it is, and with the settings to be adopted (b11s, mixed rule, felt-level labels).
 Writes the .sm files into <out>; run it in two checkouts and compare the folders (diff -rq, .sm only).
-  python research/scratch/ident_cpu.py <out folder> [songs, default 3]"""
+  python research/scratch/ident_cpu.py <out folder> [songs, default 3] [setting=value ...]
+(settings: laid over both settings files - e.g. a rule switched off in the old code, to compare with code that has lost it)"""
 import sys, json, pickle, pathlib, shutil, inspect, numpy as np, torch
 sys.path[:0] = ["src", "research/scratch"]
 from place import usable
 from arrows import load_model as load_arrows
 import generate
 out = pathlib.Path(sys.argv[1]); n = int(sys.argv[2]) if len(sys.argv) > 2 else 3; shutil.rmtree(out, ignore_errors=True); dev = torch.device("cpu")
-base = json.load(open("runs/meta.json")); feel = json.load(open("runs/feel.json"))["w"]
+base = dict(json.load(open("runs/meta.json")), **{k: json.loads(v) for k, v in (a.split("=", 1) for a in sys.argv[3:])}); feel = json.load(open("runs/feel.json"))["w"]
 new = dict(base, bars="b11s", bars_dial="feel", feel_from=2, label="feel", feel_tol=0.75, feel=feel, dynamics=1.0)
 songs = [s for s in pickle.load(open("data/index.pkl", "rb")) if s["split"] == "test" and usable(s) and s["style"] == "ddr_ac"][::9][:n]
 lv = lambda c: c.get("level", c["meter"]); split = "relabel" in inspect.signature(generate.make).parameters      # this checkout has the filter and the relabelling apart

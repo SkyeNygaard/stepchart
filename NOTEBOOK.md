@@ -4178,6 +4178,27 @@ freeze lengths from h1) is not on the site.
   *Verdict by the plan:* "(c) or (e) fail -> a chart written from nothing still does not hold together." Option A
   is parked on this and on the frontier table of 2:55 pm. The masks are shared with whatever goes into the
   generator next, so their cost is measured there (B, with and without the style for the level).
+- **Plan: today's rhythm stage against the timing network alone, in the whole generator (queue86; written 11-17,
+  3:20 pm, before it runs).** Skye, 3:15 pm: "compare the best only rhythm model from today (top row of the table)
+  to the best timing only model. The difference is the output variable. How do they compare on all the things we
+  are measuring?" *The two, exactly.* Both start from the same timing network (v3e), which scores every moment of
+  the song for how likely a step is at each level, and the same beat tracker, grid, arrows (a4), freeze lengths
+  (h1), songs and seeds. RHYTHM (`dwn`, done in queue84): those scores at the 24 positions of each half bar go into
+  the rhythm network b11s, which picks the half bar's whole rhythm from a stock of 731 human rhythms, left to
+  right, easiest level first, each level seeing the one below; feel dial, loudness push 1.0. TIMING ALONE (`tim`):
+  the step-by-step chooser (`runs/rhythm.pkl`, the path shipped until 11-14, the 0.769 / 0.789 one) picks step or
+  no step at each moment, each choice knowing the earlier ones; hardest level first, each easier level choosing
+  among the steps of the one above; its bias moved per chart until the chart has its level's typical density,
+  never adding a step where nothing audibly starts; no loudness push (its default, off since 11-14: it made the
+  judge worse there). `src/endtoend.py 62 val keep=true bars= seed=0..2`.
+  *Measures:* every one of queue84, and the minutes each run of 62 songs takes (alone on the GPU, one after the
+  other in the queue).
+  *What each outcome means.* Timing alone higher on overlap and worse on the detector and on consistency (as on
+  11-14 with older code: 0.769 against 0.711, judge 0.905 against 0.844) -> the trade still stands with today's
+  code and measures, and the rhythm network is earning its place. Timing alone level or better on the detector and
+  on sound-alike bars -> the rhythm network does not earn its place in today's pipeline; that would be one network
+  and its rules fewer, and the comparison for every new design changes. Nothing here changes what runs now; it is
+  a measurement. *Cost:* about 12 minutes of GPU after queue85, and the measures.
 
 ## Measuring mistakes made, so they are not repeated
 

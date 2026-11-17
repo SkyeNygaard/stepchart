@@ -3163,6 +3163,66 @@ freeze lengths from h1) is not on the site.
   *What it leaves open:* this "only" sees 12 bands at 24 positions a half bar. Whether a network that listens as
   finely as the timing network does (every 10 ms) and writes rhythms directly would match base is a different,
   larger build - one network trained on both jobs - and is not answered here.
+- **The rule audit, read (queue68; 11-17, 8:36 am): four arrow rules and the stamina budget show; two rhythm rules
+  show with a cost; six rules show nothing.** The pipeline that would ship (v3e + b11s, mixed rule, push 1.0, the
+  sound-start filter on, levels as asked), 62 test songs / 231 charts, seed 0, one rule off per run
+  (`research/scratch/queue68.sh`; numbers in `runs/queue68.log`). *The yardstick for "by chance":* the base run on
+  three seeds, largest gap between any two of them - judge 0.019 (0.690 / 0.672 / 0.671), judge on rhythm measures
+  0.011, on arrow measures 0.012, whole-chart critic 0.015, overlap 0.012, charts with a rest over 10 s 1 (2 / 2 /
+  3), over 6 s 4 (16 / 12 / 13), stray steps 0.74 per 100 (1.63 / 1.55 / 0.89 - so that measure can show nothing at
+  one seed). A rule "shows" where switching it off moves a measure by more than twice that. Judge and critic: 0.5 =
+  cannot tell ours from human, lower is better.
+
+  | # | rule switched off | what moved by more than twice the yardstick | reading |
+  |---|---|---|---|
+  | 45 | each chart its own share of jumps and freezes | judge 0.690 -> 0.743, arrow judge 0.625 -> 0.675, critic 0.612 -> 0.644 (all worse) | **earns its place** - the clearest of the fifteen |
+  | 50 | repeat a bar's jump-and-freeze shape | arrow judge 0.625 -> 0.661 (worse) | **earns its place** |
+  | 48 | mirror a repeated bar | arrow judge 0.625 -> 0.657 (worse) | **earns its place** |
+  | 58 | freeze lengths from their own network | critic 0.612 -> 0.649 (worse); the judge has no measure of freeze length and does not move | **earns its place** |
+  | 32 | stamina budget | Medium charts of four songs at 185-205 beats a minute: longest unbroken stream of fast steps 39-67 -> 114-168 (human 32-45). Nothing in the other 157 easier charts, nothing on the full songs | **earns its place, narrowly** - and with it on we are still longer than the human (58-67 against 32-45 on three of the four) |
+  | 37 | density dial (eight drafts, keep the closest count) | full songs: 12.0 steps per 5 s instead of 13.8 where the timing network expects 14.2; charts with a rest over 10 s 2 -> 5. *Against it:* arrow judge 0.625 -> 0.591 (better without) | **does its job, at a cost** - it is also most of the rhythm stage's time. A training route to the same count is the replacement to try |
+  | 24 | loudness push | charts with a rest over 10 s 2 -> 5; full songs 13.1 steps per 5 s instead of 13.8. *Against it:* arrow judge 0.625 -> 0.574 (better without, four times the yardstick; I cannot say why an arrow measure moves). Following the song's intensity 0.70 -> 0.67 and 0.79 -> 0.76 (human 0.76 / 0.78): one yardstick, not two | **mixed** - what it buys is steps where the song is loud; that belongs in the network as an input |
+  | 29 | rhythms allowed per difficulty | rhythm judge 0.656 -> 0.629 (better without); nothing else moves | **better without, on one measure** |
+  | 28 | style strength 1.5 | nothing. Hard charts' variety moves towards human without it, by about one yardstick (favourite four rhythms 56.5% -> 52.8%, human 47.0%) | **shows nothing** |
+  | 25 | vocal-led stretches | nothing (judge +0.005, overlap +0.003) | **shows nothing** |
+  | 53 | instrument pushes on arrows | nothing (arrow judge -0.008) | **shows nothing** |
+  | 46 | nudge towards jumps | nothing (arrow judge -0.012; jump share within a point at every difficulty: 5 / 6 / 9 / 8 / 10% against 5 / 7 / 10 / 7 / 12%, human 6 / 7 / 8 / 8 / 10%) | **shows nothing** |
+  | 52 | jump on a bar's first beat | nothing (arrow judge +0.008) | **shows nothing** |
+
+  *All five arrow dials off at once* (46, 48, 50, 52, 53): arrow judge 0.625 -> 0.677 - about what 48 and 50 lose
+  between them, which fits "the other three carry nothing". *All five rhythm rules and the filter off at once:*
+  rhythm judge 0.671 against 0.633 for the filter off alone, although no rule moved it that way singly - so either
+  the rules lean on each other or the rhythm judge wobbles more than three seeds showed (with the filter off the
+  three seeds were 0.040 apart on the full judge, twice the yardstick used here). *I trust the counted measures
+  above more than the judge's third decimal;* the judge-only verdicts (48, 50, 29) are "probably".
+  *One thing the stamina row hides:* with every rhythm rule off, those four charts' streams are 41-94, not 114-168.
+  The budget is partly cleaning up after another rule (not yet separated which).
+  *Not deleted yet,* as the plan said: the six that show nothing or look better without (25, 28, 29, 46, 52, 53)
+  are rerun on three seeds first - next entry.
+- **Plan: confirm six removals on three seeds, and settle the filter (queue70; written 11-17, 8:55 am, before it
+  runs).** *What:* from this checkout (the cleaned code, with the arrow network's density input as in training),
+  the same 62 test songs, seeds 0 / 1 / 2: **C** - the settings of the audit's base; **D** - the same with six
+  rules off together: vocal-led stretches, instrument pushes, the jump nudge, the first-beat jump, style strength
+  (1.0), rhythms allowed per difficulty. Then the 17 full songs at level 12 with the filter on and off, counting
+  steps in near-silence (the mix 15 dB or more under the song's usual level) and steps with no sound start within
+  60 ms (`fill_survey.py`).
+  *Why together:* three runs instead of eighteen. If the pipeline without the six is no worse, all six go; a
+  helpful and a harmful one cancelling would still leave "fewer rules, same charts". With 25 and 53 gone nothing
+  separates a song into instruments any more, so the app and the site run one pipeline.
+  *Rules, fixed now.* (a) D's three-seed mean is no worse than C's by more than the gap between C's own seeds, on
+  each of: judge, rhythm judge, arrow judge, whole-chart critic, overlap, steps per human step (three difficulty
+  groups, counted as distance from 1.00), charts with a rest over 6 s and over 10 s -> the six are deleted. (b) D's
+  jump share is no further from the human share than C's by more than 1 point, up to Medium and Hard up - else the
+  nudge alone goes back and is rerun. (c) Any miss in (a): arrow measures -> split the three arrow dials; rhythm
+  measures -> split the three rhythm rules; one more round. (d) C against the audit's base (same settings, old
+  density input) is a measurement of what the density fix did, not a test; if C's arrow judge is worse than the
+  old base's mean by more than 0.024, stop and look before merging further. (e) The filter: it goes if, with it
+  off, steps in near-silence are under 0.2% of the level-12 steps (about one a song). Over that -> read where they
+  fall before deciding; a filter that also empties off-grid stretches (60% of steps there, where human charters
+  write 91-94% of their usual) is not the only way to keep steps out of silence. The 60 ms count is reported
+  without a rule: these songs have no human chart to compare it with.
+  *Boring outcome:* D = C everywhere and near-silence near zero - six rules and the filter deleted, 7 of the 73.
+  *Cost:* 6 runs of 3 min, the measures, 2 surveys; about 30 min of GPU, after queue69.
 
 ## Measuring mistakes made, so they are not repeated
 

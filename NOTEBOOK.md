@@ -4313,6 +4313,48 @@ freeze lengths from h1) is not on the site.
   about 0.70). The critic leans to timing alone, as it leaned to the fill-in charts: it rewards being near the
   average, and is not the yardstick. Same picture as the rhythm-only harness and as 11-14. The rhythm network earns
   its place; the output variable is the difference.
+- **f5 in the whole generator, result (g4; queue87; 11-17, 4:35 pm): better than the cleaned pipeline on the
+  detector, with four rules gone; two rules of six by the letter.** 62 validation songs, 236 charts, seeds 0-2.
+
+  | three-seed mean | cleaned pipeline (dwn) | timing alone (tim) | **f5 (g4)** | human | rule |
+  |---|---|---|---|---|---|
+  | **detector: judge / rhythm part / arrow part** | 0.713 / 0.702 / 0.599 | 0.856 / 0.865 / 0.602 | **0.678 / 0.640** / 0.626 | | (c) pass, better |
+  | whole-chart critic | 0.606 | 0.577 | **0.569** | | (c) pass |
+  | overlap | 0.726 | 0.775 | 0.699 | | (a) **fails** (by 0.027; gap 0.015) |
+  | steps per human step, B-E / Medium / Hard / Challenge | 0.97 / 0.99 / 0.96 / 0.98 | 0.97 / 1.00 / 0.98 / 1.03 | **0.92** / 0.97 / **0.94** / 0.98 | | (b) **fails** at B-E, Hard by 0.01 |
+  | charts with a rest over 6 s / 8 s / 10 s | 12.7 / 5.0 / 1.0 | 19.3 / 9.3 / 3.0 | **6.3 / 3.0 / 2.0** | | (d) pass, halved |
+  | bars as their sound-alike, 1-5 / 6-9 / 10-13 / 14+ | 70 / 60 / 60 / 52% | 69 / 45 / 48 / 33% | 73 / 59 / **52 / 42%** | 75 / 68 / 80 / 63% | (e) **fails** |
+  | longest fast stream, up to Medium | 1.88 | 1.41 | **2.97** | 1.67 | (f) **fails** |
+  | 16ths, Medium / Hard / Challenge | 2.8 / 7.8 / 13.7% | 2.5 / 6.0 / 10.0% | 3.0 / **9.1 / 16.0%** | 2.1 / 10.0 / 17.3% | |
+  | steps per bar, how alike a bar is to the next, up to Medium / Hard up | 0.25 / 0.34 | 0.36 / 0.40 | **0.16 / 0.28** | 0.17 / 0.26 | |
+  | favourites at Hard up | 56.9% | 55.5% | **47.4%** | 45.9% | |
+  | rests of 2+ beats per 100 beats, Hard up | 2.89 | 1.67 | **3.20** | 3.37 | |
+  | bars repeating an earlier bar, Hard up | 30.0 | 29.1 | 24.8 | 29.9 | |
+  | steps inside runs of 5+ fast steps, Hard up | 6.8% | 5.2% | 10.5% | 7.8% | |
+  | strong sounds left without a step, by band | 73 / 44 / 23 / 16 | 71 / 40 / 16 / 5 | 74 / 45 / 25 / 13 | 71 / 43 / 24 / 11 | |
+  | minutes for 62 songs | 3.3 | 2.7 | 5.1 (uncached writer) | | |
+
+  *Reading.* On the thing Skye named first, f5 is the best pipeline yet (0.678; the rhythm part 0.640 against
+  0.702), and on most shape measures it sits on the human where the cleaned pipeline does not (evenness from bar to
+  bar, favourites, rests in hard charts, 16ths). Its losses: overlap 0.027 under (the cleaned pipeline's
+  sound-start filter, loudness push and density dial were tuned for overlap, and f5 has none of them); steps at
+  Beginner-Easy; copying at the hard levels (52 / 42% where on human grids it copied at the rhythm stage's rate -
+  not explained); short fast bursts at the easy levels (the stamina budget's job).
+  *Where the Beginner-Easy steps go (diagnosis, the processor, a minute).* Per difficulty, f5 starts and ends its
+  charts where the cleaned pipeline does (+0.4 s / -0.3 s against the human), and inside the span both cover it
+  writes x0.91 (Beginner) and x0.94 (Easy), against x0.99 at Medium-Challenge. Beginner and Easy are exactly the
+  two difficulties with the note-value mask (`e2e_fill.py`: Beginner quarter notes, Easy 8th notes; the chances
+  of every other rhythm spread over the allowed ones, empty half bars included). The sound-alike pointer was
+  checked: computed as in training (indices from the chart's first half bar).
+- **Plan: f5 in the generator without the note-value mask (g5; queue89, behind queue88; written 11-17, 4:45 pm,
+  before it runs).** g4 exactly, with `NOMASK=1`. One change. *Rules, fixed now:* steps per human step 0.95-1.05 at
+  Beginner and at Easy; the share of steps off the difficulty's note values (Beginner: not on a quarter; Easy: not
+  on an 8th) not above the human's by more than 1 point; the detector not worse than g4's by more than its seeds
+  differ (0.029). *What each outcome means.* All pass -> the mask goes (one rule fewer; f5 has learned the note
+  values). Steps recover but off-grid steps rise -> the mask earns its place but costs density as written; keep it
+  as "drop the forbidden steps from the drawn rhythm" instead of "redistribute the chance". Steps do not recover ->
+  not the mask; next suspect the style drawn for the level at the low levels (`CODE=none`). *Cost:* about 20
+  minutes of GPU and the measures.
 
 ## Measuring mistakes made, so they are not repeated
 

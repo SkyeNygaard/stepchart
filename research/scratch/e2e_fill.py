@@ -20,6 +20,7 @@ from generate import TICKS, FPS, GRID_STEP, STYLES
 WAY = os.environ.get("WAY", "fade_4.5_16"); S, M, P = fine_lib.S, fine_lib.M, 24
 NET = fill.load(sys.argv[2])
 assert 0 in fill.vocab, "the stock has no empty half bar"
+NOMASK = bool(os.environ.get("NOMASK"))                          # 11-17 g5: no note-value mask for Beginner / Easy
 LEVEL = fill.level_styles() if fill.CODE == "level" else None      # CODE=level: each chart's style drawn from training charts of its family, difficulty and level
 
 
@@ -41,7 +42,7 @@ def fill_rhythms(meta, wanted, probs, grid, mel, events, style, honest, seed, ti
     twin, alike = bars.sound_twins(mel, grid.time_at(2.0 * (u0 + np.arange(nu + 1))), u0); twin2, alike2 = fill.later_twin(twin, alike); prev = None
     for slot, level in sorted(wanted, key=lambda x: x[1]):
         if LEVEL and not meta.get("style_code"): code = LEVEL(STYLES[style], slot, level, np.random.default_rng([seed, zlib.crc32(title.encode()), level, 1]))
-        ok = (fr >= first) & (fr <= last) & ((tick % int(GRID_STEP[slot] * TICKS) == 0) | (slot >= 2))   # inside the chart; this difficulty's note values
+        ok = (fr >= first) & (fr <= last) & ((tick % int(GRID_STEP[slot] * TICKS) == 0) | (slot >= 2) | NOMASK)   # inside the chart; this difficulty's note values (NOMASK=1: any)
         r = dict(tok=np.zeros(nu, np.int64), idx=np.arange(1, nu + 1, dtype=np.float32), twin=twin, alike=alike, twin2=twin2, alike2=alike2, slot=slot, meter=level, pack=pack, style=STYLES[style], code=code, b0=u0,
                  allowed=bits(ok), below=np.zeros((nu, P + 3), np.float32) if prev is None else bars.below_feats(prev[0], u0, prev[1], nu, u0, P))
         pat = np.asarray(fill2.decode(NET, [r], WAY, [seed, zlib.crc32(title.encode()), level])[0], np.int64); prev = (pat, level)

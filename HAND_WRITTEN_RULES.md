@@ -386,13 +386,68 @@ judge's third decimal.
 **Not covered:** the tempo-grid rules (they need a different test), the fixed note values per difficulty and the
 freeze caps (no switch to turn), and the renumbering of levels (it needs full songs).
 
-**What happens next.** The six that show nothing or look better without (25, 28, 29, 46, 52, 53) are being rerun,
-switched off together, on three sets of random draws. If the pipeline without them is no worse they are deleted.
-With 25 and 53 gone, nothing separates a song into instruments any more, so the app and the site become one
-pipeline. The same queue counts, on 17 full songs, how many steps land in near-silence with the sound-start filter
-off, which decides rule 20.
+### The three-rerun confirmation, and what was deleted (2026-11-17, later that morning)
 
-**Still to do, in order:** the three-rerun confirmation above (queued); the settings file brought up to the
-notebook (mismatch 8.5); the site's copy rebuilt from `src/` (mismatch 8.4); the timing network retrained without
-the place-in-song inputs so that rule 15 has nothing to overwrite, and the rhythm network retrained on what it will
-actually be given, with the song's loudness as an input in place of the push if rule 24 is to go (mismatch 8.1).
+The six rules that showed nothing were switched off together and the 62 test songs written three times with
+different random draws, next to the unchanged pipeline written three times.
+
+| Three-run average | With the six rules | Without them | The unchanged pipeline's own runs differ by |
+|---|---|---|---|
+| Judge (0.5 = cannot tell from human; lower is better) | 0.677 | 0.680 | 0.027 |
+| Critic (same scale) | 0.604 | 0.602 | 0.015 |
+| Overlap with the human chart (1.0 = identical) | 0.714 | 0.719 | 0.012 |
+| Charts of 231 with a rest over 6 seconds | 13.7 | 15.7 | 3 |
+| Jumps per 100 steps, easier levels (human 7.09) | 8.01 | 7.00 | |
+| Jumps per 100 steps, hard levels (human 8.60) | 8.56 | 7.47 | |
+
+Everything is inside what the pipeline differs from itself by, except jumps at the hard levels: a point short of
+the human rate without the three arrow dials.
+
+**Deleted from the code (cleanup 4, about 150 lines):**
+
+| # | Rule | Why it could go |
+|---|---|---|
+| 25 | Vocal-led stretches, with freezes on sung notes | no measurable effect; needed the song separated into instruments, which the site never does |
+| 53 | Instrument pushes on arrows | no effect on judge or critic; its jumps can come from a simpler dial; same dependence on separated instruments |
+| 28 | Style strength 1.5 | no measurable effect; it also made the rhythm network run twice per half bar |
+| 29 | Rhythms allowed per difficulty | the rhythm part of the judge was, if anything, better without it |
+
+Proof that nothing else changed: the new code and the old code with these four switched off wrote 24 chart files
+(3 songs, the test's path, the app's and the site's, two sets of settings); none differ.
+
+With 25 and 53 gone, nothing separates a song into instruments except the optional "follow one instrument"
+setting. The app and the site now write a song the same way, which closes mismatch 8.4 in the code (the site's
+copy still has to be rebuilt from it).
+
+**Still being decided:**
+
+- **46 nudge towards jumps, 52 jump on a bar's first beat.** One of them is needed for the hard levels' jumps. Both
+  are being run alone on three sets of random draws; the one that lands nearer the human rate stays, the other
+  goes.
+- **20 the sound-start filter.** On 17 full songs, 1.20% of steps land in near-silence without it and 0.96% with
+  it. So it removes about a tenth of all steps to get rid of a quarter of the ones it is for. It stays until
+  something better does that job.
+- **24 the loudness push, 37 the density dial.** Both do something real and both cost something. They are the kind
+  of thing a retrained or redesigned rhythm network should absorb, so they wait for the outcome of the model work
+  below.
+
+**A side effect found on the way.** Giving the arrow network the step density it was trained with (cleanup 3) is
+right in principle and made its output slightly worse in two counts: freezes rose from 5.7 to 6.3 per 100 steps at
+the easier levels (human 5.3) and jumps there from 7.6 to 8.0 (human 7.1). Something downstream was tuned while
+the input was wrong. Not yet found.
+
+### Where the rule count stands
+
+Of the 73 rules in this document: about 18 that were switched off are deleted (cleanups 1 and 2), 4 more are
+deleted on evidence (cleanup 4), and 1 or 2 arrow dials are about to follow. Five live rules have shown that they
+earn their place (45, 48, 50, 58, and 32 narrowly). The rest are plumbing, bug fixes, data-derived caps, or have
+not been tested because they need a different kind of test (the tempo grid).
+
+**The larger change under way.** Skye asked on 2026-11-17 for a model that shapes a whole chart together. Most
+rules in sections 3 to 5 exist to patch the hand-off between the timing network and a rhythm network that writes
+left to right. A rhythm model of a different kind would replace them, so they are not being audited one by one
+while that is tested. See the notebook entries "FRONTIER: a chart shaped together" and what follows.
+
+**Still to do, in order:** the two arrow dials (queued); the settings file brought up to the notebook (mismatch
+8.5); the site's copy rebuilt from `src/` (mismatch 8.4); then, depending on the model work, either the timing and
+rhythm networks retrained on what they are actually given (mismatch 8.1) or their replacement.

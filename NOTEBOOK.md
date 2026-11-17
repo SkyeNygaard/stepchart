@@ -4370,6 +4370,33 @@ freeze lengths from h1) is not on the site.
   10 (3), and one each at 7, 13, 16, 18 - mostly inside a difficulty, not at its edges. g4 never measured this (it scored each
   chart against its own human chart, not levels against each other). Candidate causes: the style drawn per chart
   for its level (a sparse style can land on a higher level), and how each level is shown the one below.
+- **f6 result: more songs taught it the new songs' kind of chart, not better charts of the standard kind (queue88;
+  11-17, 6:13 pm). By the rule fixed in advance: does not scale.** f6 = f5's recipe on 22,290 charts of 6,611 songs
+  (f5: 4,152 songs), 12,000 steps; the kept network is the one with the lowest validation loss (step 3,500, as f5).
+  f5 was rerun with the window fix beside it. Two seeds, style for the level, written left to right from nothing.
+
+  | | f5 | f6 | rule |
+  |---|---|---|---|
+  | hidden half bars guessed exactly (validation) | 72.0% | **72.9%** | >= 72.5%: passes |
+  | standard panel (382 charts): agreement / detector | 0.702 / 0.632 | 0.700 / 0.638 | >= 0.710 or <= 0.630: **fails** |
+  | wider panel (420 charts of fan-pack songs): agreement / detector | 0.689 / 0.689 | **0.702 / 0.660** | not worse: passes |
+  | copying, human -> written (bar before / earlier sound-alike) | | 48.4 -> 48.0% / 60.4 -> 60.7% | |
+
+  Seeds differ by 0.000-0.003 on agreement and 0.020-0.033 on the detector, so f6's standard-panel numbers are f5's;
+  its gain on the wider panel's agreement (+0.013) is real, its detector gain there (-0.029) at the edge of the seed
+  gap. *Reading (inferred).* The extra songs are fan packs, and f6 learned what fan-pack charts look like; the
+  arcade, ITG and community charts of the standard panel gained nothing. Both networks reach their lowest
+  validation loss at 3,500 steps and get worse after while the training loss keeps falling (f6: 0.82 -> 0.57): they
+  learn the training charts by heart after about 5 (f6) to 8 (f5) passes over them. That is the sign of a network
+  with MORE capacity than its data, so the plan's next step ("no gain -> twice the width or depth") is predicted to
+  fail; I am not running it. Also: agreement 0.70 is about where two human charters of one song meet (the
+  generator's overlap measure, 0.70; a different but similar measure), so the agreement half of the rule may have
+  been out of reach for any network; the detector (0.632; two human charts are told apart 55-61% by the older judge)
+  is the yardstick with room. *What this closes:* "more songs of other kinds" as a lever for the standard charts,
+  at this network size. *Not closed:* more songs of the same kinds (none on disk), and training that stops the
+  memorising (audio changes that keep the rhythm, e.g. loudness and small pitch shifts; more dropout).
+  *Next (cheap, CPU, after g5):* ask the detector which measures give f5's charts away, before choosing between
+  those.
 
 
 ## Measuring mistakes made, so they are not repeated

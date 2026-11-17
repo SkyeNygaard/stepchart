@@ -29,7 +29,8 @@ c["level"]   the level number to tell the model. For arcade DDR songs: the moder
 import json, pathlib, pickle, re, sys, unicodedata
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import numpy as np
-from packs import POP_PACKS, STYLE_OF, FANMIX
+from packs import POP_PACKS, STYLE_OF, FANMIX, VARIETY_PACKS
+AUTO = set(FANMIX) | VARIETY_PACKS          # graded from the data alone
 
 MODERN_AC = {6335, 9611, 901, 9777, 9778, 1112, 1185, 9609, 9604, 5208}
 SUPERNOVA_AC = {9319, 9764}
@@ -62,7 +63,7 @@ def auto_weight(sharpness, nesting, unsynced):
 
 def pack_weight(pid, median_sharpness, nesting=1.0, unsynced=0.0):
     style = STYLE_OF[pid]
-    if pid in FANMIX:
+    if pid in AUTO:
         return auto_weight(median_sharpness, nesting, unsynced)
     if pid in REJECTED:
         return 0.0
@@ -93,7 +94,7 @@ if __name__ == "__main__":
     sharp = {p: float(np.median(v)) for p, v in sharp.items()}
     nest = {}
     for s in S:
-        if s["pack"] in FANMIX:
+        if s["pack"] in AUTO:
             nest.setdefault(s["pack"], []).append(nested(s))
     nest = {p: float(np.nanmean(v)) if np.isfinite(v).any() else 1.0 for p, v in nest.items()}
     pack_lag = {}
@@ -123,7 +124,8 @@ if __name__ == "__main__":
               ("official console DDR, other", lambda s: s["style"] == "ddr_cs" and s["pack"] not in POP_PACKS), ("official In The Groove", lambda s: s["style"] == "itg"),
               ("fan packs, curated", lambda s: s["pack"] in CURATED), ("fan pop packs", lambda s: s["style"] == "community" and s["pack"] in POP_PACKS and s["pack"] not in REJECTED),
               ("fan packs, weak sync (Cirque)", lambda s: s["pack"] in WEAK_SYNC), ("rejected (Dance Praise)", lambda s: s["pack"] in REJECTED),
-              ("fan-made DDR mixes (graded automatically)", lambda s: s["pack"] in FANMIX)]
+              ("fan-made DDR mixes (graded automatically)", lambda s: s["pack"] in FANMIX),
+              ("fan packs by kind of music (graded automatically)", lambda s: s["pack"] in VARIETY_PACKS)]
     if nest:
         print("fan-made DDR mixes, graded from the data (sync sharpness, easier-in-harder share, share unsynced -> weight):")
         for p_ in sorted(nest, key=lambda p_: -sharp[p_]):

@@ -14,8 +14,14 @@ from chart import sync_check
 ROOT = pathlib.Path("data")
 
 
+NOT_TRAINING = {4874, 2470, 10579}   # long versions of DDR songs, fetched only to study how cuts are made (README, Results 9):
+                                     # retitled copies of test songs that the duplicate check cannot see
+
+
 def load(path):
     d = json.loads(path.read_text())
+    if d["pack"] in NOT_TRAINING:
+        return None
     mel = np.load(ROOT / "feat" / f"{d['id']}.npy", mmap_mode="r")
     charts = []
     for c in d["charts"]:
@@ -53,6 +59,18 @@ if __name__ == "__main__":
         if s["key"] not in best or rank(s) > rank(best[s["key"]]):
             best[s["key"]] = s
     kept = sorted(best.values(), key=lambda s: s["id"])
+    # A song from the packs added for variety (11-16) that carries a held-out song's title - the same title, or one that
+    # contains it (8+ letters) - is put in a group of its own, "copy", which nothing trains or tests on: a retitled copy
+    # ("Smooooch" / "smooooch・∀・", an artist spelled another way) is not seen by the duplicate check, and the new packs
+    # brought 34 such look-alikes of held-out official songs (research/scratch/leak_check.py). Earlier packs: as they were.
+    from packs import VARIETY_PACKS
+    un = lambda x: re.sub(r"[\W_]+", "", (x or "").lower()); held = {un(s["title"]) for s in kept if s["split"] != "train"} - {""}
+    long_ = [h for h in held if len(h) >= 8]; copies = 0
+    for s in kept:
+        t = un(s["title"])
+        if s["split"] == "train" and s["pack"] in VARIETY_PACKS | {9751, 9765, 9757} and (t in held or any(h in t for h in long_)):
+            s["split"] = "copy"; copies += 1
+    print(f"{copies} songs of the variety packs set aside as possible copies of held-out songs")
     pickle.dump(kept, open(ROOT / "index.pkl", "wb"))
     print(f"{len(songs)} songs parsed, {len(kept)} after removing duplicates, {sum(len(s['charts']) for s in kept)} charts, "
           f"{sum(s['seconds'] for s in kept) / 3600:.1f} hours of audio")

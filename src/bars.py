@@ -70,14 +70,29 @@ def onset_z(mel, T):
     return np.concatenate([z, np.zeros(max(T - len(z), 0), np.float32)])[:T].astype(np.float32)
 
 
-def position_feats(prob, z, fr, P):
+def level_below(mel, T):
+    """How far below the song's typical level the mix is, per 10 ms frame, in dB-like units (mean log-mel, 0.5 s smoothed,
+    against its median; 0..30). The fourth input of a rhythm network with C = 4: onset_z is relative to the song, and in
+    near-silence it is noise (Wesley's Theory: 12 steps over a quiet intro; human charts put 0 of 72,272 validation steps
+    where the mix is 15 dB below the song's typical level)."""
+    m = np.asarray(mel, np.float32).mean(1); lv = np.convolve(np.pad(m, 25, "edge"), np.ones(50, np.float32) / 50, "valid")[:len(m)] * (10 / np.log(10))
+    d = np.clip(np.median(lv) - lv, 0, 30).astype(np.float32)
+    return np.concatenate([d, np.zeros(max(T - len(d), 0), np.float32)])[:T]
+
+
+SCALE = np.array([1 / 3, 1 / 2, 1, 1 / 10], np.float32)          # each input's scale on the way into the network (C = 3 uses the first three)
+
+
+def position_feats(prob, z, fr, P, low=None):
     """What is known about each position [bars, P, 3]: the timing model's log-odds of a step, the loudness rise, and
-    "something audibly starts here" (rise above 0.5)."""
+    "something audibly starts here" (rise above 0.5); with low (level_below), a fourth: how far below the song's
+    typical level the mix is there."""
     p = np.clip(near(prob, fr), 1e-4, 1 - 1e-4); zz = near(z, fr)
-    return np.stack([np.log(p / (1 - p)), np.clip(zz, -2, 6), zz > 0.5], 1).reshape(-1, P, 3).astype(np.float16)
+    f = [np.log(p / (1 - p)), np.clip(zz, -2, 6), zz > 0.5] + ([np.asarray(low)[np.asarray(fr)]] if low is not None else [])
+    return np.stack(f, 1).reshape(-1, P, len(f)).astype(np.float16)
 
 
-def bar_view(c, lag, prob, z, P=48):
+def bar_view(c, lag, prob, z, P=48, low=None):
     """One chart as bars. prob / z: per 10 ms frame, the timing model's probability and the loudness-rise curve.
     Returns (position_feats of the chart's bars, the human's rhythm per bar as a number - bit k set = a step on position
     k of P, -1 if the bar has a step off this grid -, first bar)."""
@@ -92,10 +107,13 @@ def bar_view(c, lag, prob, z, P=48):
     for tk in np.round(sb * 48).astype(int):
         i = tk // 192 - b0
         pat[i] = -1 if (tk % step or pat[i] < 0) else pat[i] | (1 << ((tk % 192) // step))
-    return position_feats(prob, z, fr, P), pat, b0
+    return position_feats(prob, z, fr, P, low), pat, b0
 
 
-def prep(dev, splits=("val", "test", "train")):
+def prep(dev, splits=("val", "test", "train"), loud=False, dd_splits=()):
+    """loud: feats with the fourth input (level_below). dd_splits: for the songs of these splits that have separated parts
+    (data/hear/stems), every chart a second time with the drums turned all the way down (drumdrop.without) - timing model,
+    loudness rise and level all from that version, the human chart unchanged as the answer; such rows carry dd=True."""
     import torch
     from place import index, usable, song_inputs, STYLES
     from place3 import load_model, predict3, condition, PACK_INDEX, meter_index
@@ -107,15 +125,21 @@ def prep(dev, splits=("val", "test", "train")):
     for split in splits:
         rows, t0 = [], time.time()
         for n, s in enumerate([s for s in S if s["split"] == split]):
-            mel, beat = song_inputs(s); z = onset_z(mel, mel.shape[0])
-            for c in s["charts"]:
-                if c["slot"] > 4 or c["n_stops"] or c["is_step"].sum() < 16:
-                    continue
-                pack, meter, _ = condition(s, c, "level", key)
-                prob = predict3(model, mel, beat, c["slot"], STYLES[s["style"]], dev, pack, meter)
-                feats, pat, b0 = bar_view(c, s["lag"], prob, z, 48)
-                rows.append(dict(song=s["id"], slot=c["slot"], meter=meter, pack=pack, style=STYLES[s["style"]], gold=bool(s.get("gold")),
-                                 q=float(s.get("q", 1.0)), feats=feats, feats16=bar_view(c, s["lag"], prob, z, 16)[0], pat=pat, b0=b0))
+            mel, beat = song_inputs(s); st = pathlib.Path(f"data/hear/stems/{s['id']}.npy")
+            versions = [(np.asarray(mel, np.float32), False)]
+            if split in dd_splits and st.exists():
+                from drumdrop import without
+                versions.append((without(mel, np.load(st, mmap_mode="r")), True))
+            for m, dd in versions:
+                z = onset_z(m, m.shape[0]); low = level_below(m, m.shape[0]) if loud else None
+                for c in s["charts"]:
+                    if c["slot"] > 4 or c["n_stops"] or c["is_step"].sum() < 16:
+                        continue
+                    pack, meter, _ = condition(s, c, "level", key)
+                    prob = predict3(model, m, beat, c["slot"], STYLES[s["style"]], dev, pack, meter)
+                    feats, pat, b0 = bar_view(c, s["lag"], prob, z, 48, low)
+                    rows.append(dict(song=s["id"], slot=c["slot"], meter=meter, pack=pack, style=STYLES[s["style"]], gold=bool(s.get("gold")),
+                                     q=float(s.get("q", 1.0)), feats=feats, feats16=bar_view(c, s["lag"], prob, z, 16, low)[0], pat=pat, b0=b0, dd=dd))
             if n % 200 == 0:
                 print(split, n, "songs", len(rows), "charts", f"{time.time() - t0:.0f} s", flush=True)
         pickle.dump(rows, open(out / f"{split}.pkl", "wb"))
@@ -211,12 +235,31 @@ def twin_bars(feats):
     return twin, alike
 
 
+def sound_twins(mel, edges, b0):
+    """For every half bar: the same half of the earlier whole bar, two or more back, that SOUNDS most alike (80 bands x 8
+    slices per half bar), and how alike (-1..1; no floor - the network is told the number). mel [frames of 10 ms, bands];
+    edges: seconds of the half-bar lines (one more than there are half bars); b0: the first half bar's number (even = the
+    first half of a bar). On human charts a half bar is exactly the one this names in 54% of cases at levels 10-13, over
+    ALL half bars; the one twin_bars names (which exists for 58% of them) in 50%; this one's most-alike 58%: 65%
+    (research/scratch/twin_pointer.py)."""
+    n = len(edges) - 1; T = len(mel); fr = np.clip(np.round(np.asarray(edges) * 100).astype(int), 0, T - 1)
+    half = np.array([np.asarray(mel[np.linspace(fr[u], max(fr[u + 1], fr[u] + 8) - 1, 8).astype(int).clip(0, T - 1)], np.float32).ravel() for u in range(n)])
+    starts = [u for u in range(n - 1) if (b0 + u) % 2 == 0]; twin, alike = np.full(n, -1), np.zeros(n, np.float32)
+    if len(starts) > 2:
+        d = np.array([np.concatenate([half[u], half[u + 1]]) for u in starts]); d = d - d.mean(0); d /= np.linalg.norm(d, axis=1, keepdims=True) + 1e-9; sim = d @ d.T
+        for i in range(2, len(starts)):
+            j = int(sim[i, :i - 1].argmax())
+            for h in (0, 1):
+                twin[starts[i] + h], alike[starts[i] + h] = starts[j] + h, sim[i, j]
+    return twin, alike
+
+
 def inputs(r, tok, V, a, b):
     """Model inputs for bars a..b-1 of chart r, given the tokens of all bars before each of them (tok)."""
     if "_f" in r:                                               # made once per chart by rhythm_steps
         f, nxt = r["_f"]
     else:
-        f = r["feats"].astype(np.float32) * np.array([1 / 3, 1 / 2, 1], np.float32)
+        f = r["feats"].astype(np.float32) * SCALE[:r["feats"].shape[-1]]
         nxt = np.concatenate([f[1:], np.zeros_like(f[:1])])
     if "twin" not in r:
         r["twin"], r["alike"] = twin_bars(r["feats"])
@@ -228,13 +271,13 @@ def inputs(r, tok, V, a, b):
             np.minimum(np.arange(a, b), 255).astype(np.int64), ((r["b0"] + np.arange(a, b)) % 8).astype(np.int64))
 
 
-def build(V, n_packs, P=16, extra=0, d=256, layers=6, heads=4, drop=0.1):
+def build(V, n_packs, P=16, extra=0, d=256, layers=6, heads=4, drop=0.1, C=3):
     import torch, torch.nn as nn
 
     class Bars(nn.Module):
         def __init__(self):
             super().__init__()
-            self.feat, self.prev, self.ref, self.refsim = nn.Linear(6 * P + extra, d), nn.Embedding(V + 1, d), nn.Embedding(V + 2, d), nn.Linear(2, d)
+            self.feat, self.prev, self.ref, self.refsim = nn.Linear(2 * C * P + extra, d), nn.Embedding(V + 1, d), nn.Embedding(V + 2, d), nn.Linear(2, d)
             self.pos, self.phase = nn.Embedding(256, d), nn.Embedding(8, d)
             self.slot, self.meter, self.pack, self.fam, self.code = nn.Embedding(6, d), nn.Embedding(26, d), nn.Embedding(n_packs + 1, d), nn.Embedding(4, d), nn.Embedding(NSTYLE + 1, d)
             self.tf = nn.TransformerEncoder(nn.TransformerEncoderLayer(d, heads, 4 * d, drop, "gelu", batch_first=True, norm_first=True), layers)
@@ -253,7 +296,7 @@ def load_model(name, dev):
     ck = torch.load(f"runs/{name}/best.pt", map_location="cpu", weights_only=False)
     ck["P"] = int(ck.get("P", 16))                                # positions per bar (b1 was saved before there was a choice)
     ck["extra"] = int(ck.get("extra", 0))                         # inputs per bar about the next easier chart (b3 on)
-    model = build(len(ck["vocab"]), ck["n_packs"], ck["P"], ck["extra"], *ck.get("shape", (256, 6))).to(dev).eval(); model.load_state_dict(ck["model"])
+    model = build(len(ck["vocab"]), ck["n_packs"], ck["P"], ck["extra"], *ck.get("shape", (256, 6)), C=int(ck.get("C", 3))).to(dev).eval(); model.load_state_dict(ck["model"])
     return model, ck
 
 
@@ -262,7 +305,9 @@ def train(a):
     from place3 import PACK_INDEX
     dev = torch.device(a.device); out = pathlib.Path("runs") / a.name; out.mkdir(parents=True, exist_ok=True)
     P = a.grid
-    tr, va = ([view(r, P) for r in pickle.load(open(f"{DATA}/{x}.pkl", "rb"))] for x in (a.train_on, "val"))
+    tr, va = ([view(r, P) for r in pickle.load(open(f"{DATA}/{x}.pkl", "rb")) if not (getattr(a, "no_dd", False) and r.get("dd"))] for x in (a.train_on, "val"))
+    if getattr(a, "channels", None):                              # a control on the same data: only the first `channels` inputs per position
+        tr, va = ([dict(r, feats=r["feats"][..., :a.channels]) for r in x] for x in (tr, va))
     from collections import Counter
     cnt = Counter(int(x) for r in tr for x in r["pat"] if x >= 0)
     vocab = np.array([-1] + [k for k, v in cnt.most_common(4095 if P == 16 else 8191) if v >= 3], np.int64); V = len(vocab)      # token 0 = OTHER
@@ -281,7 +326,8 @@ def train(a):
     for k in range(NSTYLE):
         print(f"  style {k + 1}: {st['share'][k]:5.1%}  " + "  ".join(f"{NAMES[j][:22]} {st['centres'][k][i]:+.1f}" for i, j in enumerate(STYLE_DIMS)), flush=True)
     shape = (getattr(a, "d", 256), getattr(a, "layers", 6)); ema = getattr(a, "ema", 0.0)      # experiments: width, depth, dropout, averaged weights
-    model = build(V, len(PACK_INDEX), P, extra, *shape, drop=getattr(a, "drop", 0.1)).to(dev)
+    C = int(tr[0]["feats"].shape[-1])                              # inputs per position: 3, or 4 with level_below
+    model = build(V, len(PACK_INDEX), P, extra, *shape, drop=getattr(a, "drop", 0.1), C=C).to(dev)
     avg = None if not ema else {k: v.detach().clone() for k, v in model.state_dict().items()}
     rng = np.random.default_rng(0); w = np.array([r["q"] for r in tr]); w = w / w.sum()
     def batch(rows, train_mode):
@@ -319,8 +365,8 @@ def train(a):
             print(f"step {step} train {run:.3f} | validation: choices per bar {math.exp(r[0]):.2f}, exact rhythm {r[1]:.1%} | {(time.time() - t0) / step:.2f} s/step", flush=True)
             if r[0] < best:
                 best = r[0]
-                torch.save({"model": model.state_dict(), "vocab": vocab, "styles": st, "n_packs": len(PACK_INDEX), "step": step, "val": r.tolist(), "P": P, "extra": extra, "shape": shape}, out / "best.pt")
-                np.savez(out / "stock.npz", vocab=vocab, share=st["share"], P=P, by_slot=by_slot(tr, V), extra=extra)     # what the generator needs besides the network: the stock of rhythms, how common each style is
+                torch.save({"model": model.state_dict(), "vocab": vocab, "styles": st, "n_packs": len(PACK_INDEX), "step": step, "val": r.tolist(), "P": P, "extra": extra, "shape": shape, "C": C}, out / "best.pt")
+                np.savez(out / "stock.npz", vocab=vocab, share=st["share"], P=P, by_slot=by_slot(tr, V), extra=extra, C=C)     # what the generator needs besides the network: the stock of rhythms, how common each style is
             if live is not None:
                 model.load_state_dict(live)
             model.train()
@@ -369,19 +415,38 @@ def rhythm_steps(charts, vocab, temp=1.0, bonus=None, seed=0, resample=None):
     bits = ((vp[:, None] >> np.arange(P)) & 1).astype(bool); parts = {}          # run_parts per "fast" gap, worked out once
     tail = np.zeros(len(charts), int); lastpos = np.full(len(charts), -99)        # the fast run each chart is in, and where its last step was
     for c in charts:                                            # inputs() made these again for every bar written: a third of this
-        f = c["feats"].astype(np.float32) * np.array([1 / 3, 1 / 2, 1], np.float32)    # function's time, and more in a browser
+        f = c["feats"].astype(np.float32) * SCALE[:c["feats"].shape[-1]]    # function's time, and more in a browser
         c["_f"] = (f, np.concatenate([f[1:], np.zeros_like(f[:1])]))
+    # Equally long charts with no drafts swapped (every song made by generate.py): the inputs of ALL bars are laid out once,
+    # the rows doubled if the style code is turned up, and each request is a view of the bars in sight; only "the choice
+    # before" and "the choice of the bar it sounds like" are filled in as bars are written. (Before, every request built
+    # each chart's window again and doubled it: half of this function's time, more in a browser.)
+    whole = None
+    if charts and len(set(n)) == 1 and resample is None:
+        C = len(charts); one = [inputs(c, toks[j], V, 0, n[0]) for j, c in enumerate(charts)]
+        whole = {k: np.stack([x_[q] for x_ in one]) for q, k in enumerate(BARS_IN[:6])}
+        whole.update({k: np.array([c[key] for c in charts], np.int64) for k, key in zip(BARS_IN[6:], ("slot", "meter", "pack", "style", "code"))})
+        if any(c.get("guide", 1.0) != 1 for c in charts):
+            whole = {k: np.concatenate([v, np.zeros_like(v) if k == "code" else v]) for k, v in whole.items()}
+        twin = np.stack([c["twin"] for c in charts]); rows = np.arange(C); T = np.stack(toks); toks = list(T)      # (toks[j] are rows of T from here on)
     for i in range(max(n, default=0)):
         act = [j for j in range(len(charts)) if n[j] > i]; a = max(0, i + 1 - charts[0].get("ctx", CTX))     # (half-bar models look back twice as many choices)
-        xs = [inputs(charts[j], toks[j], V, a, i + 1) for j in act]
-        x = {k: np.stack([x_[q] for x_ in xs]) for q, k in enumerate(BARS_IN[:6])}
-        x.update({k: np.array([charts[j][c] for j in act], np.int64) for k, c in zip(BARS_IN[6:], ("slot", "meter", "pack", "style", "code"))})
         g = np.array([charts[j].get("guide", 1.0) for j in act], np.float32)
-        if (g != 1).any():      # the style code turned up (or down): go g times as far as the code moves the scores from "no style told"
-            logit, plain = np.split((yield "bars", {k: np.concatenate([v, np.zeros_like(v) if k == "code" else v]) for k, v in x.items()})[0], 2)   # (both in one call)
-            logit = plain + g[:, None] * (logit - plain)
+        if whole is not None:
+            for r0 in range(0, len(whole["prev"]), C):          # (once, or twice when the rows are doubled)
+                whole["prev"][r0:r0 + C, i] = T[:, i - 1] if i else V
+                whole["ref"][r0:r0 + C, i] = np.where(twin[:, i] >= 0, T[rows, np.maximum(twin[:, i], 0)], V + 1)
+            out = (yield "bars", {k: v[:, a:i + 1] if k in BARS_IN[:6] else v for k, v in whole.items()})[0]
+            logit = out if len(out) == C else (lambda lg, plain: plain + g[:, None] * (lg - plain))(*np.split(out, 2))
         else:
-            logit = (yield "bars", x)[0]
+            xs = [inputs(charts[j], toks[j], V, a, i + 1) for j in act]
+            x = {k: np.stack([x_[q] for x_ in xs]) for q, k in enumerate(BARS_IN[:6])}
+            x.update({k: np.array([charts[j][c] for j in act], np.int64) for k, c in zip(BARS_IN[6:], ("slot", "meter", "pack", "style", "code"))})
+            if (g != 1).any():      # the style code turned up (or down): go g times as far as the code moves the scores from "no style told"
+                logit, plain = np.split((yield "bars", {k: np.concatenate([v, np.zeros_like(v) if k == "code" else v]) for k, v in x.items()})[0], 2)   # (both in one call)
+                logit = plain + g[:, None] * (logit - plain)
+            else:
+                logit = (yield "bars", x)[0]
         logit = logit / temp + bonus[act][:, None] * steps[None]
         for r, j in enumerate(act):
             lg = logit[r].astype(np.float64); lg[OTHER] = -1e9
@@ -433,22 +498,6 @@ def write_rhythms(model, ck, charts, dev, temp=1.0, bonus=None, seed=0, resample
     return drive(rhythm_steps(charts, ck["vocab"], temp, bonus, seed, resample), run)
 
 
-def unread(st, x):
-    """Bookkeeping for a bar network that keeps its earlier work (cached below; the exported "one new bar" network in
-    nets.ort_runner and in the browser). x: a "bars" request, the whole window so far. -> (lo, n): the network still has
-    to read x[:, lo:], on top of n kept bars (0: start afresh). One bar added to the rows of the call before: only that
-    bar; a window that slid: its newer half, afresh; anything else (new charts, drafts swapped): all of it.
-    st: a dict kept by the caller between calls."""
-    B, L = x["prev"].shape; n = st.get("n", -1); who = np.stack([x[k] for k in BARS_IN[6:]])
-    same = st.get("B") == B and np.array_equal(who, st["who"])
-    if same and n < L and np.array_equal(x["prev"][:, L - 1 - n:L - 1], st["prev"]):
-        lo = L - 1
-    else:
-        n = 0; lo = L - max(L // 2, 1) if same and L > 1 else 0   # the window slid: its newer half; anything else: all of it
-    st.update(B=B, who=who, n=n + L - lo, prev=x["prev"][:, lo - n:].copy())
-    return lo, n
-
-
 def cached(model):
     """run(x) -> the scores for the newest bar [rows, V], as model(...)[:, -1] gives them - but only the newest bar goes
     through the network. The model looks backwards only, so what each layer made of the earlier bars does not change
@@ -460,25 +509,18 @@ def cached(model):
     One difference from the full pass: when the window is full and slides, the full pass re-reads all of it; this
     starts again from its newer half, so a bar looks back between half a window and a whole one."""
     import torch, torch.nn.functional as F
-    H, st, kv = model.tf.layers[0].self_attn.num_heads, {}, [None] * len(model.tf.layers)
+    from nets import unread, step_through, BARS_SEQ
+    st, kv = {}, [None] * len(model.tf.layers)
 
     def run(x):
-        B = len(x["prev"]); lo, n = unread(st, x)
+        lo, n = unread(st, x, BARS_SEQ, True)
         if not n:
             kv[:] = [None] * len(kv)
-        t = {k: torch.from_numpy(np.ascontiguousarray(x[k] if k in BARS_IN[6:] else x[k][:, lo:])) for k in BARS_IN}
+        t = {k: torch.from_numpy(np.ascontiguousarray(x[k][:, lo:] if k in BARS_SEQ else x[k])) for k in BARS_IN}
         with torch.no_grad():
             h = model.feat(t["feat"]) + model.prev(t["prev"]) + model.ref(t["ref"]) + model.refsim(t["refsim"]) + model.pos(t["pos"]) + model.phase(t["phase"])
             h = h + (model.slot(t["slot"]) + model.meter(t["meter"]) + model.pack(t["pack"]) + model.fam(t["fam"]) + model.code(t["code"])).unsqueeze(1)
-            m = h.shape[1]; see = torch.ones(m, n + m, dtype=torch.bool).tril(n)       # a new bar sees every kept bar and the new ones up to itself
-            for i, layer in enumerate(model.tf.layers):
-                a = layer.self_attn; q, k, v = (z.reshape(B, m, H, -1).transpose(1, 2) for z in F.linear(layer.norm1(h), a.in_proj_weight, a.in_proj_bias).chunk(3, -1))
-                if kv[i] is not None:
-                    k, v = torch.cat([kv[i][0], k], 2), torch.cat([kv[i][1], v], 2)
-                kv[i] = (k, v)
-                h = h + a.out_proj(F.scaled_dot_product_attention(q, k, v, attn_mask=see).transpose(1, 2).reshape(B, m, -1))
-                h = h + layer.linear2(F.gelu(layer.linear1(layer.norm2(h))))
-            out = model.out(model.norm(h[:, -1]))
+            out = model.out(model.norm(step_through(model.tf.layers, h, kv, n)[:, -1]))
         return [out.float().numpy()]
     return run
 
@@ -550,6 +592,9 @@ def evaluate(a):
 def check():
     """Self-check of the grid helpers."""
     assert pop([0, 1, (1 << 47) | 5]).tolist() == [0, 1, 3]
+    m_ = np.random.default_rng(0).normal(size=(1600, 80)).astype(np.float32); m_[1200:1600] = m_[400:800]      # bars 6-7 sound exactly like bars 2-3
+    tw_, al_ = sound_twins(m_, np.arange(17) * 1.0, 4)
+    assert tw_[12:16].tolist() == [4, 5, 6, 7] and al_[12] > 0.99 and tw_[:4].tolist() == [-1] * 4
     p16 = np.array([0b1000100010001, 0xFFFF, -1]); assert to16(to48(p16, 16)).tolist() == p16.tolist() and to48(p16, 16)[0] == 1 | 1 << 12 | 1 << 24 | 1 << 36
     assert to16([1 << 4, 1 << 3]).tolist() == [-1, 2]                                      # a triplet position has no sixteenth
     x = np.zeros(100, np.float32); x[50] = 1                                              # a sound on frame 50 ...
@@ -572,6 +617,17 @@ def check():
         x = {k: v if v.ndim == 1 else v[:, :i + 1] for k, v in X.items()}
         assert np.abs(run(x)[0] - net(*(torch.from_numpy(x[k]) for k in BARS_IN))[:, -1].detach().numpy()).max() < 1e-4
     assert run(x)[0].shape == (B, V)                                                       # a window that did not grow is made afresh, from its newer half
+    # rhythm_steps: requests from arrays made once (the usual path) against windows built again at every bar (the path taken
+    # when drafts may be swapped): the same numbers in every request, so the same rhythms
+    def told(swap):
+        seen = []; r0 = np.random.default_rng(7); fe = (np.tile(r0.normal(size=(8, 16, 3)), (5, 1, 1)) + 0.05 * r0.normal(size=(40, 16, 3))).astype(np.float16)   # bars that come back: every bar from the 8th on sounds like an earlier one
+        ch = [dict(feats=fe, b0=1, slot=2, meter=8 + k, pack=0, style=0, code=2, seed=[5, k], guide=1.5, ctx=12) for k in range(3)]; assert (twin_bars(fe)[0][10:] >= 0).all()
+        def answer(name, x):
+            seen.append({k: np.array(v) for k, v in x.items()}); r = np.random.default_rng(len(seen)); return [r.normal(size=(len(x["slot"]), 5)).astype(np.float32)]
+        from nets import drive
+        return drive(rhythm_steps(ch, np.array([-1, 1, 3, 5, 15]), resample=(10 ** 9, None) if swap else None), answer), seen
+    (pa, sa), (pb, sb) = told(False), told(True)
+    assert len(sa) == len(sb) == 40 and all(np.array_equal(p, q) for p, q in zip(pa, pb)) and all(set(u) == set(v) and all(np.array_equal(u[k], v[k]) and u[k].dtype == v[k].dtype for k in u) for u, v in zip(sa, sb))
     print("bars.py self-check passed")
 
 

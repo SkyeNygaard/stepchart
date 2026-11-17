@@ -1,16 +1,27 @@
 # The website
 
-> **In progress, 2026-11-16 afternoon (chart-model session; a message to the website session was held undelivered, so
-> it is written here).** Skye asked for the final chart writer to run fast in the browser, all levels, no
-> level-by-level display. Changed together and uncommitted: `src/generate.py`, `bars.py`, `nets.py`, `webgen.py`,
-> `export_onnx.py`, `vendor_web.py`, `calibrate.py`, `runs/meta.json` (small beat tracker `beats=small0`, four rhythm
-> drafts, bar network `b5` exported as "one new bar" with kept work: `meta.bars_kv`, the worker's `x.keep`),
-> `web/worker.js`, and a new `web/placer.js` (a second worker for the timing network, off unless
-> `worker.js?beside=1`). **`DEPLOY_HOLD.txt` at the top of the repository stops `src/deploy_web.sh` until this is
-> consistent; please do not commit `web/worker.js`, `web/placer.js` or `src/` for me.** I do not touch
-> `web/index.html`, `web/app.js`, `web/og.png`, `web/fonts`. I export into a scratch copy of the site (port 8826), not
-> into `web/`. If the restyle changes the worker's messages or the `window.ddr` hooks (`makeFromFile`, `timing`,
-> `state`), my timing tests need to know. Measurements and reasons: `NOTEBOOK.md`, "Speed in the browser".
+> **In progress, 2026-11-16 (chart-model session).** Skye asked for the final chart writer to run fast in the browser,
+> all levels, no level-by-level display. Changed together and uncommitted: `src/generate.py`, `bars.py`, `nets.py`,
+> `webgen.py`, `export_onnx.py`, `arrows.py`, `runs/meta.json` (small beat tracker `beats=small0`, four rhythm drafts,
+> the bar network `b5` and the arrow network `a4` exported as "one new item" with kept work: `meta.bars_kv`,
+> `meta.arrows_kv`, the worker's `x.keep`), and `web/worker.js`. `web/placer.js` (the second worker) is deleted.
+> **One site, no scratch copy:** at Skye's request (an out-of-date scratch copy broke at "write arrows") the local
+> `web/` is now built from the working code: `export_onnx.py` (with the bar network) into `web/models`,
+> `vendor_web.py --working` into `web/py`; served by the `stepchart-site` launcher (port 8824). The scratch copy and
+> its launcher are gone. A deploy re-exports and re-vendors from the last commit anyway (`src/deploy_web.sh`).
+> **At Skye's request this session also edited `web/app.js` and `web/index.html`** (4:45 pm): (1) `tx()` had its
+> `const t = d.transaction(...)` inside the end-of-line comment since 7ff7e74 (11-14), so every save failed and every
+> visitor saw "Storage blocked: songs not saved" - put back on its own line; (2) progress: with the bar network,
+> timing and rhythm now come level by level, reported as one stage `steps` (STAGES `steps`), so the bar no longer
+> jumps between Timing and Steps; (3) Options: "Drag to seek" (`opt.drag`, off by default): the progress bar along the
+> top is drawn thicker and pressing in the top 16 px and moving seeks across the screen's width; a click on the bar
+> jumps there (`rewind()` split out of `reset()`); (4) in the player Esc only pauses and Backspace ("delete" on a Mac) quits -
+> Skye asked for Esc to pause and a separate key to quit, then ruled out Q ("stray q is risky as well").
+> (5) the download's music is Ogg Vorbis, not WAV, when the original is not Ogg (`oggOf`, vendor/wasm-media-encoders,
+> `py/manifest.json` "enc"); about a tenth of the size, sample-exact. (6) A new song arrives with every level's arrows
+> written (one progress bar). **`DEPLOY_HOLD.txt` stops `src/deploy_web.sh` until
+> this is consistent; please do not commit `web/worker.js` or `src/` for me.** Measurements and reasons: `NOTEBOOK.md`,
+> "Speed in the browser".
 
 A static site that makes dance charts from the visitor's own audio or video file, entirely in their browser: Python
 (Pyodide) runs the generator and ONNX Runtime Web runs its networks on the CPU in WebAssembly. The music is never uploaded; the

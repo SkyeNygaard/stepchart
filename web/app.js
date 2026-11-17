@@ -1,9 +1,10 @@
 'use strict';
 // The web page: make charts from a song or a music video (the generator runs in worker.js, entirely in this browser), keep
 // them in this browser (IndexedDB), play them (a video plays behind the arrows), and export a song folder ITGmania loads.
-// Making is two steps: the worker first listens to the whole song (beats, tempo, the steps of every level), which says
-// which levels the song really carries; the visitor picks one of those and only its arrows are written (seconds). Other
-// levels are written when picked, and all of them when the song is downloaded. The player is the canvas game from
+// Making is two steps under one progress bar: the worker listens to the whole song (beats, tempo, the steps of every
+// level), which says which levels the song really carries, then writes every one of those levels' arrows; the song shows
+// when all of it is done. (A song stored before this, or whose arrows failed, has its levels written when picked or
+// downloaded.) The player is the canvas game from
 // src/preview.py, moved onto the Web Audio clock and given ITGmania's options.
 const $ = id => document.getElementById(id);
 const store = {   // localStorage can be missing or refuse (private windows, blocked site data): the page works without it
@@ -11,16 +12,17 @@ const store = {   // localStorage can be missing or refuse (private windows, blo
   set(k, v){ try { localStorage.setItem('ddr.' + k, JSON.stringify(v)); } catch (e) {} } };
 
 // ---------------------------------------------------------------- options, as ITGmania names them
-const DEF = {mod: 'C', X: 2, C: 350, M: 400, mini: 0, reverse: false, turn: 'none', filter: 70, offset: 0};
+const DEF = {mod: 'C', X: 2, C: 350, M: 400, mini: 0, reverse: false, turn: 'none', filter: 70, offset: 0, drag: false};   // drag: not ITGmania's; see "drag to seek"
 const opt = Object.assign({}, DEF, store.get('options', {}));
 delete opt.beatTick; delete opt.stepTick;   // the beat and step ticks are gone; older visits stored them
 const LIM = {X: [0.25, 8, 0.25], C: [100, 1200, 10], M: [100, 1200, 10]};
 function showOpts(){ const [lo, hi, step] = LIM[opt.mod]; $('o-mod').value = opt.mod; Object.assign($('o-speed'), {min: lo, max: hi, step, value: opt[opt.mod]});
   $('o-mini').value = opt.mini; $('o-miniv').value = opt.mini + '%'; $('o-rev').checked = opt.reverse; $('o-turn').value = opt.turn;
-  $('o-filter').value = opt.filter; $('o-filterv').value = opt.filter + '%'; $('o-off').value = opt.offset; }
+  $('o-filter').value = opt.filter; $('o-filterv').value = opt.filter + '%'; $('o-off').value = opt.offset; $('o-drag').checked = opt.drag; }
 $('opts').addEventListener('input', () => {
   const was = opt.turn, m = $('o-mod').value, v = +$('o-speed').value;
-  Object.assign(opt, {mini: +$('o-mini').value, reverse: $('o-rev').checked, turn: $('o-turn').value, filter: +$('o-filter').value, offset: +$('o-off').value || 0});
+  Object.assign(opt, {mini: +$('o-mini').value, reverse: $('o-rev').checked, turn: $('o-turn').value, filter: +$('o-filter').value, offset: +$('o-off').value || 0, drag: $('o-drag').checked});
+  cv.style.touchAction = opt.drag ? 'none' : '';
   if (m != opt.mod){ opt.mod = m; showOpts(); } else if (v >= LIM[m][0] && v <= LIM[m][1]) opt[m] = v;   // half-typed numbers wait
   $('o-miniv').value = opt.mini + '%'; $('o-filterv').value = opt.filter + '%';
   store.set('options', opt); if (opt.turn != was && cur) reset(); });
@@ -85,7 +87,8 @@ addEventListener('keydown', e => {
   if (!playing || e.repeat) return;
   if (e.code == 'Space'){ e.preventDefault(); src ? pause() : play(); }
   else if (e.code == 'KeyR'){ e.preventDefault(); restart(); }
-  else if (e.code == 'Escape'){ e.preventDefault(); back(); } });
+  else if (e.code == 'Escape'){ e.preventDefault(); pause(); }   // Esc only pauses (Skye): quitting is Backspace ("delete" on a Mac),
+  else if (e.code == 'Backspace'){ e.preventDefault(); back(); } });   // so a stray Esc or letter never ends a song
 for (const [b, d] of [['b-opt', 'opts'], ['b-opt2', 'opts'], ['b-pads', 'pads'], ['b-pads2', 'pads']]) $(b).onclick = () => { pause(); if (d == 'opts') showOpts(); $(d).showModal(); pollPads(); };
 document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('#stage button'); if (b) b.blur(); });   // Space must not re-press a button
 
@@ -100,7 +103,8 @@ const idb = () => dbp || (dbp = new Promise((ok, no) => { const r = indexedDB.op
   r.onupgradeneeded = () => { r.result.createObjectStore('songs', {keyPath: 'id'}); r.result.createObjectStore('audio'); };
   r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }));
 async function tx(mode, f){ if (noStore) throw new Error('storage off'); const d = await idb(); return new Promise((ok, no) => {
-  if (mode == 'readonly') setTimeout(() => no(new Error('storage not answering')), 4000);   // after a refused write Safari's next read never answered (writes of a big video may take longer) const t = d.transaction(['songs', 'audio'], mode), r = f(t);
+  if (mode == 'readonly') setTimeout(() => no(new Error('storage not answering')), 4000);   // after a refused write Safari's next read never answered (writes of a big video may take longer)
+  const t = d.transaction(['songs', 'audio'], mode), r = f(t);
   t.oncomplete = () => ok(r && r.result); t.onerror = t.onabort = () => no(t.error || new Error('storage transaction failed')); }); }
 function storageNote(e){ noStore = true; Object.assign($('snote'), {hidden: false, textContent: 'Storage blocked: songs not saved', title: e && e.message || e}); }
 async function put(song, audio){ if (!audio && !mem.has(song.id)) return;   // deleted while a write for it ran: stays deleted
@@ -129,7 +133,24 @@ function mono(b){   // what ffmpeg's "-ac 1" gave the models in training: (L + R
   const L = b.getChannelData(0), R = b.getChannelData(1), m = new Float32Array(b.length);
   for (let i = 0; i < m.length; i++) m[i] = (L[i] + R[i]) * Math.SQRT1_2;
   return m; }
-function wav(b){   // 16-bit stereo WAV
+// The download's music as Ogg Vorbis (libvorbis in WebAssembly, vendor/wasm-media-encoders, loaded on the first download;
+// src/vendor_web.py puts it there and names its folder in py/manifest.json). Quality 5: about 160 kbit/s.
+let encoder = null;
+async function oggOf(b, progress = () => {}){
+  if (!encoder) encoder = (async () => {
+    const m = await (await fetch('py/manifest.json', {cache: 'no-cache'})).json();
+    await new Promise((ok, no) => document.head.append(Object.assign(document.createElement('script'), {src: m.enc + 'dist/umd/WasmMediaEncoder.min.js', onload: ok, onerror: no})));
+    return m.enc + 'wasm/ogg.wasm'; })().catch(e => { encoder = null; throw e; });
+  const wasm = await encoder;                                  // (first: the script defines WasmMediaEncoder only once it has loaded)
+  const enc = await WasmMediaEncoder.createEncoder('audio/ogg', wasm);
+  enc.configure({channels: 2, sampleRate: b.sampleRate, vbrQuality: 5});
+  const L = b.getChannelData(0), R = b.numberOfChannels > 1 ? b.getChannelData(1) : L, step = b.sampleRate, parts = [];
+  for (let i = 0; i < b.length; i += step){   // a second at a time, letting the page breathe every ten
+    parts.push(enc.encode([L.subarray(i, i + step), R.subarray(i, i + step)]).slice());   // (the encoder reuses its buffer: copy)
+    if (i % (10 * step) == 0){ progress(i / b.length); await new Promise(r => setTimeout(r)); } }
+  parts.push(enc.finalize().slice());
+  return new Blob(parts, {type: 'audio/ogg'}); }
+function wav(b){   // 16-bit stereo WAV (the download's fallback when the Ogg encoder cannot load)
   const L = b.getChannelData(0), R = b.numberOfChannels > 1 ? b.getChannelData(1) : L, n = b.length, sr = b.sampleRate, v = new DataView(new ArrayBuffer(44 + 4 * n));
   const s = (o, t) => { for (let i = 0; i < t.length; i++) v.setUint8(o + i, t.charCodeAt(i)); }, q = x => Math.max(-32768, Math.min(32767, Math.round(x * 32767)));
   s(0, 'RIFF'); v.setUint32(4, 36 + 4 * n, true); s(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 2, true);
@@ -174,23 +195,27 @@ function readZip(u){   // for checks: [{name, data}], verifying signatures, name
     out.push({name, data}); p += 46 + nl + v.getUint16(p + 30, true) + v.getUint16(p + 32, true); }
   return out; }
 function download(blob, name){ const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
-const folderOf = s => s.music.replace(/\.[^.]+$/, '');
+const folderOf = s => s.music.replace(/\.[^.]+$/, '').replace(/\.app$/i, '');   // no trailing .app: Finder shows such a folder as an application
 // A music video is the song's background in ITGmania, its first frame at the moment the music starts (audio time 0, which
 // is beat b0 of the chart). Fields as ITGmania reads them (NotesLoaderSM LoadFromBGChangesVector): beat, file, rate,
 // crossfade, rewind, loop, effect, file2, transition, color1, color2. "-nosongbg-" keeps ITGmania from switching to the
 // still song background at the last beat.
 const bgChanges = (file, b0) => `#BGCHANGES:${b0.toFixed(3)}=${file}=1.000=0=0=0=StretchNoLoop====,\n99999=-nosongbg-=1.000=0=0=0=====;`;
-function smOut(s){   // the .sm as downloaded: the song's title and artist as last typed, and the video as its background
-  const t = s.sm.replace(/^#TITLE:[^;]*;/m, () => `#TITLE:${s.title};`).replace(/^#ARTIST:[^;]*;/m, () => `#ARTIST:${s.artist};`);
+function smOut(s, music = s.music){   // the .sm as downloaded: the song's title and artist as last typed, its music file, and the video as its background
+  const t = s.sm.replace(/^#TITLE:[^;]*;/m, () => `#TITLE:${s.title};`).replace(/^#ARTIST:[^;]*;/m, () => `#ARTIST:${s.artist};`).replace(/^#MUSIC:[^;]*;/m, () => `#MUSIC:${music};`);
   return s.video ? t.replace(/^#STOPS:[^;]*;/m, x => x + '\n' + bgChanges(`${folderOf(s)}.${s.video}`, beatAt(0, s.chart.beats.map(b => b[0])))) : t; }
 async function exportZip(id, show = () => {}){   // show(text, fraction or null): how far it got
   const s = await getSong(id);
   if (!s.complete) await write(s, 'all', m => show(stepText(m), m.stage == 'arrows' && m.total ? m.done / m.total : null, m));
   const f = await audioOf(id), safe = folderOf(s); show('Audio', null);
-  // Ogg is copied as is (ITGmania reads it exactly); anything else becomes a WAV made from this browser's decode, which is the
-  // timeline the chart was written against (MP3 players disagree by tens of milliseconds about where an MP3 starts).
-  const music = s.music.endsWith('.ogg') ? f : wav(await soundOf(f, s.file, 44100));
-  const files = [[`${safe}/${safe}.sm`, smOut(s)], [`${safe}/${s.music}`, music]];
+  // Ogg is copied as is (ITGmania reads it exactly); anything else is encoded to Ogg Vorbis from this browser's decode, which
+  // is the timeline the chart was written against (MP3 players disagree by tens of milliseconds about where an MP3 starts).
+  // A tenth of the size of the WAV it used to be (that WAV is still the fallback if the encoder cannot load).
+  let music = f, name = s.music;
+  if (!s.music.endsWith('.ogg')){ const b = await soundOf(f, s.file, 44100);
+    music = await oggOf(b, x => show('Audio', x)).catch(() => null);
+    if (music) name = s.music.replace(/\.wav$/i, '.ogg'); else music = wav(b); }
+  const files = [[`${safe}/${safe}.sm`, smOut(s, name)], [`${safe}/${name}`, music]];
   if (s.video) files.push([`${safe}/${safe}.${s.video}`, f]);
   return zip(files, x => show('Zip', x)); }
 
@@ -230,7 +255,7 @@ function ask(msg, show, transfer){ return new Promise((ok, no) => {   // waits f
 function wstat(text, f, err){ Object.assign($('wstat'), {textContent: text || '', title: text || '', className: err ? 'err' : ''}); $('wstat').style.setProperty('--p', f || 0); }
 // [stage word, fraction done or null] for any progress message; the analysis stages weighted by the time each took in a browser
 const STAGES = {decode: ['Decoding', 0, 0.03], resample: ['Decoding', 0.03, 0.03], spectrogram: ['Decoding', 0.06, 0.02],
-  beats: ['Beats', 0.08, 0.14], placer: ['Timing', 0.22, 0.63], rhythm: ['Steps', 0.85, 0.15]};
+  beats: ['Beats', 0.08, 0.14], placer: ['Timing', 0.22, 0.63], rhythm: ['Steps', 0.85, 0.15], steps: ['Steps', 0.22, 0.78]};   // steps: timing and rhythm level by level (bar network)
 function stepOf(m){
   if (m.stage == 'load') return m.total && m.done >= m.total ? ['Starting', null] : [`Loading ${mb(m.done)}${m.total ? '/' + mb(m.total) : ''} MB`, m.total ? m.done / m.total : null];
   if (m.stage == 'arrows') return ['Arrows', m.total ? m.done / m.total : null];
@@ -329,8 +354,10 @@ const safeName = t => { const n = [...t.replace(/[^\p{L}\p{N}_ .'()&!+-]/gu, '_'
 const clean = t => t.replace(/[;:#\\]/g, ' ').replace(/\/(?=\/)/g, '/ ').trim();   // as generate.clean: characters with a meaning inside a .sm
 const brief = m => String(m || '').trim().split('\n').pop().slice(0, 140);   // one short line, never a traceback
 let busy = false, TM = {}, openRow = null;   // TM: when each step of the last makeFromFile ended (performance.now)
-function listening(m){ const [t, f] = stepOf(m); $('ptext').textContent = t; bar($('bar'), f); }
-async function makeSong(f, o = {}){   // -> the saved song, its levels known and none written
+const LISTEN = 0.85;   // the share of a new song's bar before its arrows (analysis, then every level's arrows)
+function listening(m){ const [t, f] = stepOf(m); $('ptext').textContent = t;
+  bar($('bar'), f == null || m.stage == 'load' ? f : m.stage == 'arrows' ? LISTEN + (1 - LISTEN) * f : LISTEN * f); }
+async function makeSong(f, o = {}){   // -> the saved song, its levels known and every one written
   if (busy) throw new Error('Busy');
   busy = true; TM = {t0: performance.now()};
   const fn = guess(f.name);
@@ -343,7 +370,7 @@ async function makeSong(f, o = {}){   // -> the saved song, its levels known and
     for (const k of ['title', 'artist']) if (t[k] && !o[k] && $(k).value == fn[k]) $(k).value = t[k];
     const video = await hasPicture(f) ? ((f.name.match(/\.(\w+)$/) || [, 'mp4'])[1].toLowerCase()).replace(/^m4v$/, 'mp4') : '';
     if (isVideoFile(f.type, f.name) && !video) $('fname').textContent += ' · no picture';
-    const title = clean($('title').value) || 'Untitled', artist = clean($('artist').value) || 'Unknown artist', safe = safeName(title);
+    const title = clean($('title').value) || 'Untitled', artist = clean($('artist').value) || 'Unknown artist', safe = safeName(title).replace(/\.app$/i, '');
     const s = {id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), title, artist, asked: {title, artist}, file: f.name, video,
                music: safe + (/\.og[ga]$/i.test(f.name) && !/OpusHead/.test(new TextDecoder('latin1').decode(await f.slice(0, 80).arrayBuffer())) ? '.ogg' : '.wav'), levels: null, sm: '', chart: null, info: {}, complete: false, created: Date.now()};
     TM.id = s.id;
@@ -352,7 +379,8 @@ async function makeSong(f, o = {}){   // -> the saved song, its levels known and
     if (!r.levels.length) throw new Error('No steps found');
     // a title typed while it listened is the song's title (the .sm is renamed on the way out)
     Object.assign(s, {levels: r.levels, info: r.info, title: clean($('title').value) || title, artist: clean($('artist').value) || artist});
-    await put(s, f); $('work').hidden = true; openRow = s.id; await refresh();
+    // every level's arrows now, so the song arrives complete (Skye: all levels, everything at once, as long as it is fast)
+    await put(s, f); await write(s, 'all', listening); $('work').hidden = true; openRow = s.id; await refresh();
     const b = $('songs').querySelector(`li[data-id="${s.id}"] .lvb.on`); if (b && $('stage').hidden) b.focus();
     return s;
   } catch (e) { $('ptext').textContent = brief(e.message); $('ptext').className = 'err'; bar($('bar'), 0); throw e; }
@@ -432,7 +460,19 @@ const cv = $('c'), g = cv.getContext('2d');
 let W = 0, H = 0, dpr = 1;
 function fit(){ dpr = Math.max(1, devicePixelRatio || 1); W = innerWidth; H = innerHeight; cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
 addEventListener('resize', fit); fit();
-cv.addEventListener('click', () => { if (cur && buf) src ? pause() : play(); });   // as Space (and the only way on a touch screen)
+cv.addEventListener('click', () => { if (dragged){ dragged = false; return; } if (cur && buf) src ? pause() : play(); });   // as Space (and the only way on a touch screen)
+// Drag to seek (Options, off by default): press on the progress bar along the top (drawn thicker) and move: the song
+// follows the pointer across the screen's width, paused while held and playing again on release if it was. A press
+// elsewhere still plays or pauses.
+const BAR = 16;   // px from the top that count as the bar
+let drag = null, dragged = false;
+cv.style.touchAction = opt.drag ? 'none' : '';
+const scrub = e => { pausedAt = Math.max(0, Math.min(buf.duration, e.clientX / W * buf.duration)); rewind(pausedAt); syncVideo(true); };
+cv.addEventListener('pointerdown', e => { if (!opt.drag || !cur || !buf || e.clientY >= BAR) return;
+  drag = {was: !!src}; dragged = true; cv.setPointerCapture(e.pointerId); pause(); reset(); scrub(e); });
+cv.addEventListener('pointermove', e => { cv.style.cursor = opt.drag && (drag || e.clientY < BAR) ? 'ew-resize' : ''; if (drag) scrub(e); });
+const letGo = () => { if (drag && drag.was) play(); drag = null; };
+cv.addEventListener('pointerup', letGo); cv.addEventListener('pointercancel', () => { letGo(); dragged = false; });   // no click follows a cancel
 // The field is drawn in StepMania's units: a 480-unit-high screen, 64-unit lanes, 64 units per beat at X1.
 const COLS = [-96, -32, 32, 96], ROT = [Math.PI / 2, 0, Math.PI, -Math.PI / 2];   // Left, Down, Up, Right
 const COLOR = q => q == 4 ? ['#ff6b7a', '#d92743'] : q == 8 ? ['#6aa5ff', '#2a62e0'] : q == 16 ? ['#ffe27a', '#e0a514'] : ['#6bea9c', '#1fa85a'];   // quarter, 8th, 16th, other
@@ -457,8 +497,8 @@ function beatAt(t, B = BT){   // beat number at time t from the chart's beat tim
 function reset(){ const t = songTime();
   let T = TURNS[opt.turn]; if (!T){ T = [0, 1, 2, 3]; for (let i = 3; i > 0; i--){ const j = Math.random() * (i + 1) | 0; [T[i], T[j]] = [T[j], T[i]]; } }   // shuffle: new for every play
   N = cur.notes.map(n => [n[0], T[n[1]], n[2], n[3], beatAt(n[0]), beatAt(n[3])]);
-  st = N.map(n => n[0] < t - 0.2 ? 3 : 0); p0 = N.findIndex(n => n[0] >= t - 0.2); if (p0 < 0) p0 = N.length;
-  holds = []; rings = []; engaged = false; combo = 0; maxCombo = 0; counts = {MARVELOUS: 0, PERFECT: 0, GREAT: 0, GOOD: 0, ALMOST: 0, MISS: 0, OK: 0, NG: 0}; pts = 0; judged = 0; flash = null; errs = []; }
+  rewind(t); rings = []; engaged = false; combo = 0; maxCombo = 0; counts = {MARVELOUS: 0, PERFECT: 0, GREAT: 0, GOOD: 0, ALMOST: 0, MISS: 0, OK: 0, NG: 0}; pts = 0; judged = 0; flash = null; errs = []; }
+function rewind(t){ st = N.map(n => n[0] < t - 0.2 ? 3 : 0); p0 = N.findIndex(n => n[0] >= t - 0.2); if (p0 < 0) p0 = N.length; holds = []; }   // notes before t: gone by
 function setChart(c){ D = c; BT = D ? D.beats.map(b => b[0]) : []; maxBpm = 0;
   for (let i = 1; i < BT.length; i++) if (BT[i] > BT[i - 1]) maxBpm = Math.max(maxBpm, 60 / (BT[i] - BT[i - 1]));
   maxBpm = maxBpm || 120; if (cur && D) cur = D.charts.find(c => c.meter == cur.meter) || cur; }
@@ -570,13 +610,14 @@ function frame(){
   if (engaged && combo >= 4){ text(combo, 288, 28, '#ffffff', 0.92); text('COMBO', 304, 11, '#8a8fb4', 0.92); }
   // song progress, score, pause and results screens: drawn without Mini
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
-  if (buf){ g.fillStyle = 'rgba(255,255,255,.08)'; g.fillRect(0, 0, W, 3); g.fillStyle = '#ffffff'; g.fillRect(0, 0, W * Math.max(0, Math.min(1, raw / buf.duration)), 3); }
+  if (buf){ const bh = opt.drag ? 8 : 3; g.fillStyle = opt.drag ? 'rgba(255,255,255,.18)' : 'rgba(255,255,255,.08)'; g.fillRect(0, 0, W, bh); g.fillStyle = '#ffffff'; g.fillRect(0, 0, W * Math.max(0, Math.min(1, raw / buf.duration)), bh); }   // thicker when it can be dragged
   field(k0);
   if (engaged && judged && !ended) text((100 * pts / (3 * judged)).toFixed(1) + '%', 28, 20, '#ffffff', 0.9, -128, 'left');
-  if (!src && !ended){ g.fillStyle = 'rgba(6,6,12,.8)'; g.fillRect(-200, 204, 400, 84);
-    if (!buf || raw > 0.5) text(!buf ? loadMsg.toUpperCase() : 'PAUSED', 246, 26, '#ffffff'); else keycap('SPACE', 0, 246, 16);
-    text(auto ? 'AUTO' : $('keyhint').textContent, 276, 13, '#8a8fb4'); }
-  if (ended && !engaged){ keycap('R', -64, 260); text('RETRY', 260, 12, '#8a8fb4', 1, -46, 'left'); keycap('ESC', 30, 260); text('BACK', 260, 12, '#8a8fb4', 1, 52, 'left'); }
+  if (!src && !ended && !drag){ g.fillStyle = 'rgba(6,6,12,.8)'; g.fillRect(-200, 204, 400, 84);
+    if (!buf || raw > 0.5) text(!buf ? loadMsg.toUpperCase() : 'PAUSED', 240, 26, '#ffffff'); else keycap('SPACE', 0, 246, 16);
+    if (buf && raw > 0.5 && !auto){ keycap('SPACE', -112, 274); text('RESUME', 274, 12, '#8a8fb4', 1, -78, 'left'); keycap('BACKSPACE', 38, 274); text('QUIT', 274, 12, '#8a8fb4', 1, 92, 'left'); }
+    else text(auto ? 'AUTO' : $('keyhint').textContent, 276, 13, '#8a8fb4'); }
+  if (ended && !engaged){ keycap('R', -92, 260); text('RETRY', 260, 12, '#8a8fb4', 1, -74, 'left'); keycap('BACKSPACE', 24, 260); text('QUIT', 260, 12, '#8a8fb4', 1, 78, 'left'); }
   if (ended && engaged){ g.fillStyle = 'rgba(6,6,12,.94)'; g.fillRect(-160, 36, 320, 408); g.fillStyle = '#ffffff'; g.fillRect(-160, 36, 320, 4);
     const total = N.filter((n, i) => st[i] !== 3).length, pct = 100 * pts / (3 * Math.max(total, 1));
     const grade = pct >= 99 ? 'AAA' : pct >= 95 ? 'AA' : pct >= 89 ? 'A' : pct >= 80 ? 'B' : pct >= 65 ? 'C' : 'D';
@@ -586,7 +627,7 @@ function frame(){
       g.fillStyle = c; g.globalAlpha = 0.3; g.fillRect(-130, y + 5, 260 * counts[x] / Math.max(total, 1), 3); g.globalAlpha = 1; row(x, counts[x], y, c); });
     row('MAX COMBO', maxCombo, 344); if (counts.OK + counts.NG) row('HOLDS', counts.OK + '/' + (counts.OK + counts.NG), 366);
     if (errs.length > 20){ const m = 1000 * errs.reduce((a, b) => a + b, 0) / errs.length; row('TIMING', Math.abs(m) < 8 ? 'ON TIME' : `${Math.abs(m).toFixed(0)} MS ${m > 0 ? 'LATE' : 'EARLY'}`, 388); }
-    keycap('R', -64, 426); text('RETRY', 426, 12, '#8a8fb4', 1, -46, 'left'); keycap('ESC', 30, 426); text('BACK', 426, 12, '#8a8fb4', 1, 52, 'left'); } }
+    keycap('R', -92, 426); text('RETRY', 426, 12, '#8a8fb4', 1, -74, 'left'); keycap('BACKSPACE', 24, 426); text('QUIT', 426, 12, '#8a8fb4', 1, 78, 'left'); } }
 
 // ---------------------------------------------------------------- a music video behind the arrows: muted, slaved to the audio clock
 // The sound is always the Web Audio decode of the same file; the picture follows it: on every start, pause and seek,

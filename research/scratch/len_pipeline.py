@@ -1,7 +1,7 @@
 """Freeze-length habits in whole-pipeline test charts against the human charts of the same songs and levels.
 python len_pipeline.py <kept folder> [folder ...]"""
 import sys, pickle, numpy as np
-sys.path.insert(0, "src"); sys.path.insert(0, "/tmp/claude/2f28590c-0a60-4f62-ba3d-18ae8b4ea9a3/scratchpad")
+sys.path.insert(0, "src"); sys.path.insert(0, "research/scratch")
 import critic
 from relen import lens
 rows = pickle.load(open("data/bars48/test.pkl", "rb")); H = pickle.load(open(critic.DATA / "test_human.pkl", "rb"))

@@ -18,21 +18,24 @@ Earlier exports' network and tree files in <out> are deleted.
         step-by-step rhythm chooser. In a browser the bar network made the analysis about 5 times slower (2-minute song,
         8 threads: 14 s -> 70 s before the levels show), so the public site uses this (src/deploy_web.sh); its charts
         then differ from the native generator's.
---half: store the beat tracker's weights (83 MB) as 16-bit numbers: half the download, arithmetic still 32-bit. Not exact:
-        on 12 songs, 11 kept every beat and bar start, one (270 s) gained one beat and moved one bar start.
+--half: after the checks below pass, store the weights of every network but the beat tracker as 16-bit numbers (HALVED):
+        half the download, arithmetic still 32-bit. Not exact - the weights lose their last digits - so the halved files are
+        compared with PyTorch again, request by request, loosely (step probability within 0.01, scores within 0.05). The beat tracker stays
+        whole: it is 10 MB, everything stands on its beats, and halving the larger tracker moved a beat on 1 song of 12.
 Runs on the CPU only.
 """
 import argparse, datetime, hashlib, json, pathlib, pickle, sys, warnings
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import numpy as np, torch, torch.nn.functional as F
 import beats, rhythm, place3, arrows, generate
-from nets import drive, torch_runner, ort_runner, PLACER_IN, ARROWS_IN
+from nets import drive, torch_runner, ort_runner, PLACER_IN, ARROWS_IN, ARROWS_SEQ, BARS_SEQ
 from prep import decode, logmel, read_charts
 from place import beat_features, peaks, STYLES, FPS, NBEAT, MEL_MEAN, MEL_STD
 
 PART = 24 << 20                                  # bytes per published file at most (Cloudflare Pages: 25 MiB)
 SONG = "songs/Dance Music/Dance Music.ogg"
 SONG_SM = "songs/Dance Music/Dance Music.sm"      # charts the generator wrote for SONG: real step times to write arrows on
+HALVED = ("placer_front", "placer_back", "arrows", "dur", "bars")   # --half: these networks' weights go out as 16-bit numbers
 
 
 class Wrap(torch.nn.Module):
@@ -49,9 +52,12 @@ def beats_out(m, spect):
     return torch.stack([o["beat"], o["downbeat"]], -1)
 
 
-def placer_front(m, mel, beat):
+def placer_front(m, mel, beat, style=None, pack=None):
     """Placer3.forward up to where the level comes in: the same for every level, so the browser runs it once per window
-    instead of once per level. Copied from place3.py; the parity check compares both halves with the whole model."""
+    instead of once per level. Copied from place3.py; the parity check compares both halves with the whole model.
+    A model with a trunk (v4: the level told only at the end) runs all of it here; style and pack go in with it."""
+    if hasattr(m, "trunk"):
+        return m.trunk(mel, beat, style, pack)
     x = m.proj(m.stem(((mel - MEL_MEAN) / MEL_STD).unsqueeze(1)).permute(0, 2, 1, 3).flatten(2))
     if m.use_beats:
         x = x + m.beat(beat[..., :NBEAT])
@@ -59,7 +65,9 @@ def placer_front(m, mel, beat):
 
 
 def placer_back(m, x, slot, style, pack, meter, lognps, told):
-    """The rest of Placer3.forward, then the step probability of this chart."""
+    """The rest of Placer3.forward, then the step probability of this chart (v4: only its small per-level top)."""
+    if hasattr(m, "top"):
+        return torch.sigmoid(m.top(x, slot, meter, lognps, told)[:, 0])
     c = torch.cat([m.e_slot(slot), m.e_style(style), m.e_pack(pack), m.e_meter(meter), (lognps * told).unsqueeze(-1), told.unsqueeze(-1)], -1)
     fine = (x + m.cond(c).unsqueeze(1)).transpose(1, 2)
     h = m.down(fine)
@@ -79,44 +87,47 @@ def publish(out, path):
     return {"bytes": len(data), "sha256": sha, "parts": parts}
 
 
-def bars_out(m, feat, prev, ref, refsim, pos, phase, slot, meter, pack, fam, code, kv):
-    """The bar network as "one new bar" (bars.cached's arithmetic, written out): the inputs for the bars not read yet,
-    and kv [layers, 2, B, heads, kept bars, width], what each layer made of the bars read before (its keys and values;
-    none kept: that axis has length 0). -> the scores of the newest bar, and kv grown by the new bars. Read whole, the
-    network re-read up to 128 half bars for every half bar written: 41 ms a call in a browser against 4."""
-    h = m.feat(feat) + m.prev(prev) + m.ref(ref) + m.refsim(refsim) + m.pos(pos) + m.phase(phase)
-    h = h + (m.slot(slot) + m.meter(meter) + m.pack(pack) + m.fam(fam) + m.code(code)).unsqueeze(1)
+def kept_layers(tf, h, kv):
+    """A pre-norm nn.TransformerEncoder in eval mode, written out in plain operations, on the items not read yet
+    (h [B, new, d]) on top of kv [layers, 2, B, heads, kept items, width] - what each layer made of the items read before
+    (its keys and values; none kept: that axis has length 0). -> h, kv grown by the new items. nets.step_through's
+    arithmetic; the parity check compares both with the real models."""
+    assert tf.norm is None and all(l.norm_first and l.self_attn.batch_first for l in tf.layers)
     new, n = h.shape[1], kv.shape[4]
-    see = torch.arange(n + new).unsqueeze(0) <= torch.arange(new).unsqueeze(1) + n     # a new bar sees every kept bar and the new ones up to itself
+    see = torch.arange(n + new).unsqueeze(0) <= torch.arange(new).unsqueeze(1) + n     # a new item sees every kept item and the new ones up to itself
     mask = torch.zeros(new, n + new).masked_fill(~see, float("-inf")); grown = []
-    for i, l in enumerate(m.tf.layers):
+    for i, l in enumerate(tf.layers):
         a = l.self_attn
         q, k, v = F.linear(l.norm1(h), a.in_proj_weight, a.in_proj_bias).unflatten(-1, (3, a.num_heads, a.head_dim)).permute(2, 0, 3, 1, 4)
         k, v = torch.cat([kv[i, 0], k], 2), torch.cat([kv[i, 1], v], 2); grown.append(torch.stack([k, v]))
         h = h + a.out_proj((torch.softmax(q @ k.transpose(-1, -2) * a.head_dim ** -0.5 + mask, -1) @ v).transpose(1, 2).flatten(2))
         h = h + l.linear2(l.activation(l.linear1(l.norm2(h))))
-    return m.out(m.norm(h[:, -1])), torch.stack(grown)
+    return h, torch.stack(grown)
 
 
-def arrows_out(m, *x):
-    h = m(*x)[:, -1]
-    return m.tok(h), h
+def bars_out(m, feat, prev, ref, refsim, pos, phase, slot, meter, pack, fam, code, kv):
+    """The bar network as "one new bar" (bars.cached): the inputs for the bars not read yet, and kv (kept_layers) -> the
+    scores of the newest bar, and kv grown. Read whole, the network re-read up to 128 half bars for every half bar
+    written: 41 ms a call in a browser against 4."""
+    h = m.feat(feat) + m.prev(prev) + m.ref(ref) + m.refsim(refsim) + m.pos(pos) + m.phase(phase)
+    h = h + (m.slot(slot) + m.meter(meter) + m.pack(pack) + m.fam(fam) + m.code(code)).unsqueeze(1)
+    h, kv = kept_layers(m.tf, h, kv)
+    return m.out(m.norm(h[:, -1])), kv
 
 
-class Encoder(torch.nn.Module):
-    """A pre-norm nn.TransformerEncoder in eval mode, written out in plain operations. Exported as it is (torch 2.15),
-    nn.MultiheadAttention keeps the sequence length it was traced with, and the arrow writer's grows from 1 to 96 steps."""
-    def __init__(self, tf):
-        super().__init__(); self.tf = tf
-        assert tf.norm is None and all(l.norm_first and l.self_attn.batch_first for l in tf.layers)
-
-    def forward(self, x, mask):
-        for l in self.tf.layers:
-            a = l.self_attn
-            q, k, v = F.linear(l.norm1(x), a.in_proj_weight, a.in_proj_bias).unflatten(-1, (3, a.num_heads, a.head_dim)).permute(2, 0, 3, 1, 4)
-            x = x + a.out_proj((torch.softmax(q @ k.transpose(-1, -2) * a.head_dim ** -0.5 + mask, -1) @ v).transpose(1, 2).flatten(2))
-            x = x + l.linear2(l.activation(l.linear1(l.norm2(x))))
-        return x
+def arrows_out(m, f, sub, bar, prev, slot, style, lognps, aud, pack, meter, sty, ref, refsim, kv):
+    """The arrow network as "one new step" (arrows.cached): a step's place in the window is the number of steps kept."""
+    x = m.feat(f) + m.sub(sub) + m.bar(bar) + m.prev(prev) + m.posn(torch.arange(f.shape[1]) + kv.shape[4])
+    if m.use_ref:
+        x = x + m.ref(ref) + m.refsim(refsim)
+    if m.use_audio:
+        x = x + m.aud(aud)
+    x = x + (m.slot(slot) + m.style(style) + m.nps(lognps.unsqueeze(-1))).unsqueeze(1)
+    if m.n_packs:
+        x = x + (m.pack(pack) + m.meter(meter) + m.sty(sty)).unsqueeze(1)
+    x, kv = kept_layers(m.tf, x, kv)
+    h = m.norm(x[:, -1])
+    return m.tok(h), h, kv
 
 
 def export(net, example, names, outs, dyn, path):
@@ -174,6 +185,8 @@ def main(a):
             f.unlink()
     cpu = torch.device("cpu")                                    # never the GPU: other jobs may be using it
     meta = json.load(open("runs/meta.json"))
+    if a.placer:                                                 # another timing model, to try in a browser before it goes into the settings
+        meta["placer"] = a.placer
     from beat_this.inference import load_model as load_beats
     bt = load_beats(meta.get("beats", "final0"), "cpu")           # which Beat This! checkpoint (nets.torch_runner reads the same setting)
     placer, arrow = place3.load_model(meta["placer"], cpu)[0], arrows.load_model(meta["arrows"], cpu)
@@ -208,26 +221,24 @@ def main(a):
     ex = lambda name: max((x for n, x, _ in log if n == name), key=lambda x: sum(v.size for v in x.values()))
     b, bl = {0: "b"}, {0: "b", 1: "l"}
     export(Wrap(bt, beats_out), ex("beats"), ["spect"], ["logits"], {"spect": {1: "t"}, "logits": {1: "t"}}, out / "beats.onnx")
-    xp = ex("placer")
+    xp = ex("placer"); front_in = ["mel", "beat"] + (["style", "pack"] if hasattr(placer, "trunk") else [])
     with torch.no_grad():
-        xp = dict(xp, front=placer_front(placer, *(torch.from_numpy(xp[k]) for k in ("mel", "beat"))).numpy())
-    export(Wrap(placer, placer_front), xp, ["mel", "beat"], ["front"], {k: b for k in ("mel", "beat", "front")}, out / "placer_front.onnx")
+        xp = dict(xp, front=placer_front(placer, *(torch.from_numpy(xp[k]) for k in front_in)).numpy())
+    export(Wrap(placer, placer_front), xp, front_in, ["front"], {k: b for k in front_in + ["front"]}, out / "placer_front.onnx")
     back_in = ["front"] + list(PLACER_IN[2:])
     export(Wrap(placer, placer_back), xp, back_in, ["prob"], {k: b for k in back_in + ["prob"]}, out / "placer_back.onnx")
-    xa, tf = ex("arrows"), arrow.tf
-    arrow.tf = Encoder(tf)
-    export(Wrap(arrow, arrows_out), xa, ARROWS_IN, ["tok", "h"], {**{k: bl if xa[k].ndim > 1 and k != "sty" else b for k in ARROWS_IN}, "tok": b, "h": b},
+    def kept_example(x, seq, net):                              # a request's newer half, on top of three kept items: what the "one new item" networks are traced on
+        a0 = net.tf.layers[0].self_attn; dims = [len(net.tf.layers), a0.num_heads, a0.head_dim]
+        x = {k: v[:, v.shape[1] // 2:] if k in seq else v for k, v in x.items()}
+        return dict(x, kv=np.random.default_rng(0).normal(size=(dims[0], 2, len(x["prev"]), dims[1], 3, dims[2])).astype(np.float32)), dims
+    kept_dyn = {"kv": {2: "b", 4: "n"}, "kv_out": {2: "b", 4: "n_l"}}
+    xa, arrows_kv = kept_example(ex("arrows"), ARROWS_SEQ, arrow)
+    export(Wrap(arrow, arrows_out), xa, list(ARROWS_IN) + ["kv"], ["tok", "h", "kv_out"], {**{k: bl if k in ARROWS_SEQ else b for k in ARROWS_IN}, "tok": b, "h": b, **kept_dyn},
            out / "arrows.onnx")
-    arrow.tf = tf
     export(Wrap(arrow, lambda m, h, tok: m.dur_logits(h, tok)), ex("dur"), ["h", "tok"], ["logits"], {"h": b, "tok": b, "logits": b}, out / "dur.onnx")
-    if bar_net is not None:                                      # traced on the largest request's newer half, on top of three kept bars
-        a0 = bar_net.tf.layers[0].self_attn; kv_dims = [len(bar_net.tf.layers), a0.num_heads, a0.head_dim]
-        xb = {k: v if v.ndim == 1 else v[:, v.shape[1] // 2:] for k, v in ex("bars").items()}
-        xb["kv"] = np.random.default_rng(0).normal(size=(kv_dims[0], 2, len(xb["prev"]), kv_dims[1], 3, kv_dims[2])).astype(np.float32)
-        export(Wrap(bar_net, bars_out), xb, list(bars.BARS_IN) + ["kv"], ["scores", "kv_out"],
-               {**{k: bl if k in bars.BARS_IN[:6] else b for k in bars.BARS_IN}, "kv": {2: "b", 4: "n"}, "scores": b, "kv_out": {2: "b", 4: "n_l"}}, out / "bars.onnx")
-    if a.half:
-        half(out / "beats.onnx")
+    if bar_net is not None:
+        xb, kv_dims = kept_example(ex("bars"), BARS_SEQ, bar_net)
+        export(Wrap(bar_net, bars_out), xb, list(bars.BARS_IN) + ["kv"], ["scores", "kv_out"], {**{k: bl if k in BARS_SEQ else b for k in bars.BARS_IN}, "scores": b, **kept_dyn}, out / "bars.onnx")
 
     # 3. the rhythm chooser's trees and the settings; every file under a name that changes with its content
     d = pickle.load(open(meta["rhythm"], "rb"))
@@ -243,24 +254,26 @@ def main(a):
         holds = f"runs/{meta['hold_model']}.npz"; (out / "holds.npz").write_bytes(pathlib.Path(holds).read_bytes())
         data[holds] = "models/" + publish(out, out / "holds.npz")["parts"][0]
     hub = pathlib.Path(torch.hub.get_dir()) / "checkpoints" / f"beat_this-{meta.get('beats', 'final0')}.ckpt"
-    json.dump(dict(meta, rhythm=f"models/{trees}", files=files, data=data, arrows_flags={"use_audio": arrow.use_audio, "n_packs": arrow.n_packs, "use_ref": arrow.use_ref},
-                   sources={"beats": source(hub), "placer": source(f"runs/{meta['placer']}/best.pt"), "arrows": source(f"runs/{meta['arrows']}/best.pt"),
-                            "rhythm": source(meta["rhythm"]), **({"bars": source(f"runs/{meta['bars']}/best.pt")} if bar_net is not None else {})},
-                   beats_half=a.half, **({"bars_kv": kv_dims} if bar_net is not None else {})), open(out / "meta.json", "w"), indent=1)
+    def settings(halved=()):
+        json.dump(dict(meta, rhythm=f"models/{trees}", files=files, data=data, arrows_flags={"use_audio": arrow.use_audio, "n_packs": arrow.n_packs, "use_ref": arrow.use_ref},
+                       sources={"beats": source(hub), "placer": source(f"runs/{meta['placer']}/best.pt"), "arrows": source(f"runs/{meta['arrows']}/best.pt"),
+                                "rhythm": source(meta["rhythm"]), **({"bars": source(f"runs/{meta['bars']}/best.pt")} if bar_net is not None else {})},
+                       halved=list(halved), arrows_kv=arrows_kv, **({"bars_kv": kv_dims} if bar_net is not None else {})), open(out / "meta.json", "w"), indent=1)
+    settings()
 
     # 4. parity: the recorded requests answered again by ONNX Runtime, then every stage run again with ONNX Runtime alone
     ort = ort_runner(out)
     rows = []
     for name in ("beats", "placer", "arrows", "dur") + (("bars",) if bar_net is not None else ()):
         diff = max(float(np.abs(np.asarray(o) - r).max()) for n, x, got in log if n == name for o, r in zip(ort(name, x), got))
-        tol = 0.05 if a.half and name == "beats" else 1e-5 if name == "placer" else 1e-3   # logits; with 16-bit weights only the beat times must agree
+        tol = 1e-5 if name == "placer" else 1e-3
         rows.append((f"{name}: largest output difference, {sum(n == name for n, *_ in log)} real requests", f"{diff:.2e}", diff < tol))
     for k, v in songs.items():
         (_, b1, d1), p1 = timing(*v, ort); (_, b0, d0), p0 = ref[k]
         rows.append((f"beats, {k}: beat and bar-start times identical", f"{len(b0)} beats, {len(d0)} bar starts", np.array_equal(b1, b0) and np.array_equal(d1, d0)))
         diff = float(np.abs(p1 - p0).max())
         rows.append((f"placer, {k}: step probability, Medium level 9", f"{diff:.2e}; peaks identical: {np.array_equal(peaks(p1, 0.02)[0], peaks(p0, 0.02)[0])}",
-                     diff < (1e-3 if a.half else 1e-4)))                 # it also reads the beat tracker's activations
+                     diff < 1e-4))                                        # it also reads the beat tracker's activations
     got = drive(arrows.arrow_steps(charts, **kw), ort)
     if bar_net is not None:                                      # the whole analysis, twice
         # (a) the bar network alone from ONNX Runtime, everything else as in the reference: the same song to the step. This is
@@ -274,11 +287,12 @@ def main(a):
         #     the analysis has yes/no decisions on them (which earlier bar sounds most like this one; is a moment a sure step),
         #     so one decision can fall the other way and the draws part from there - seen: one level more, the levels below it
         #     identical. A wiring error changes far more than this allows.
-        song = drive(generate.timing_steps(mel, wav22, "T", "A", "t.ogg", meta), ort)
-        a, b = ({c["level"]: len(c["t"]) for c in x["todo"]} for x in (song, ref_song)); both = sorted(set(a) & set(b))
-        near = len(both) >= 0.75 * max(len(a), len(b)) and all(abs(a[l] / b[l] - 1) <= 0.1 for l in both)
+        def alike(song):
+            x, y = ({c["level"]: len(c["t"]) for c in s["todo"]} for s in (song, ref_song)); both = sorted(set(x) & set(y))
+            return (f"levels {sorted(x)} against {sorted(y)}; shared levels' steps {[x[l] for l in both]} against {[y[l] for l in both]}",
+                    len(both) >= 0.75 * max(len(x), len(y)) and all(abs(x[l] / y[l] - 1) <= 0.1 for l in both))
         rows.append(("whole analysis with every network from ONNX Runtime: three quarters of the levels shared, their step counts within 10%",
-                     f"levels {sorted(a)} against {sorted(b)}; shared levels' steps {[a[l] for l in both]} against {[b[l] for l in both]}", near))
+                     *alike(drive(generate.timing_steps(mel, wav22, "T", "A", "t.ogg", meta), ort))))
     for c, r, g in zip(charts, ref_arrows, got):
         bad = sum(x != y for x, y in zip(r, g)) + abs(len(r) - len(g))
         rows.append((f"arrows+dur: chart written, level {c['level']}, seed 0", f"{bad} of {len(r)} steps differ", bad == 0))
@@ -296,6 +310,19 @@ def main(a):
         rows.append((f"rhythm: numpy trees vs scikit-learn, {len(seen)} real rows", f"{diff:.1e}; decisions identical: {np.array_equal(*picks)}",
                      diff < 1e-9 and np.array_equal(*picks)))
 
+    if a.half and all(ok for *_, ok in rows):                    # 5. the same files with 16-bit weights, against PyTorch's answers again
+        for n in [n for n in HALVED if n in files]:
+            f = out / f"{n}.onnx"; f.write_bytes(b"".join((out / q).read_bytes() for q in files[n]["parts"]))
+            for q in files[n]["parts"]:
+                (out / q).unlink()
+            half(f); files[n] = publish(out, f)
+        settings(HALVED); ort = ort_runner(out)
+        for name in ("placer", "arrows", "dur") + (("bars",) if bar_net is not None else ()):
+            diff = max(float(np.abs(np.asarray(o) - r).max()) for n, x, got in log if n == name for o, r in zip(ort(name, x), got))
+            rows.append((f"16-bit weights, {name}: largest output difference from PyTorch, the same requests", f"{diff:.2e}", diff < (0.01 if name == "placer" else 0.05)))
+        # No whole free-running analysis here: a rounding flip changes every later random draw, and the generator's own
+        # seed-to-seed scatter (level step counts 20-35% apart) is wider than any rule that could catch damage. Whether
+        # 16-bit charts are as good is a whole-pipeline question (NOTEBOOK, "Half-size weights, the fair test").
     w = max(len(r[0]) for r in rows)
     print("\nparity on", SONG)
     for what, val, ok in rows:
@@ -311,5 +338,6 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default="web/models")
     ap.add_argument("--without-bars", action="store_true", help="leave out the bar-rhythm network: the site uses the rhythm chooser (5x faster in a browser)")
-    ap.add_argument("--half", action="store_true", help="beat tracker weights in 16 bits: half the download, not exactly the same beats (see above)")
+    ap.add_argument("--placer", help="this timing model instead of runs/meta.json's (written into the exported meta.json)")
+    ap.add_argument("--half", action="store_true", help="weights of every network but the beat tracker in 16 bits: half the download, answers very slightly different (see above)")
     main(ap.parse_args())

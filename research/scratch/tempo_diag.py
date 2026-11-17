@@ -24,4 +24,4 @@ for pat in sys.argv[1:]:
     print("   window start (s): " + " ".join(f"{r[0]:5.0f}" for r in rows))
     print("   local tempo:      " + " ".join(f"{r[1]:5.1f}" for r in rows))
     print("   beats on it (%):  " + " ".join(f"{100 * r[2]:5.0f}" for r in rows))
-json.dump(out, open("/tmp/claude/2f28590c-0a60-4f62-ba3d-18ae8b4ea9a3/scratchpad/beats_cache.json", "w"))
+json.dump(out, open("runs/beats_cache.json", "w"))

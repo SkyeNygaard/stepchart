@@ -35,7 +35,7 @@ if __name__ == "__main__":
         from arrows import load_model as load_arrows
         meta = json.load(open("runs/meta.json")); path = "Music/Kendrick Lamar -To Pimp a Butterfly (2015) [WEB]/03. King Kunta.mp3"; p = pathlib.Path(path); st_ = p.stat()
         st = np.load(pathlib.Path("data/hear/own") / (hashlib.sha1(f"{p.resolve()}|{st_.st_size}|{st_.st_mtime_ns}".encode()).hexdigest()[:16] + ".npy"))
-        mel = logmel(decode(path)); true = np.load("/tmp/claude/2f28590c-0a60-4f62-ba3d-18ae8b4ea9a3/scratchpad/kunta_parts.npz")
+        mel = logmel(decode(path)); true = np.load("runs/kunta_parts.npz")
         which = (sys.argv[2] if len(sys.argv) > 2 else meta["placer"]).split(":"); placer = load_model(which[0], dev, *which[1:])[0]
         def gen():
             logits, beats, downs = yield from track_steps(decode(path, 22050)); bf = beat_features(logits, beats, len(mel)); bf[:, NBEAT:] = 1.0

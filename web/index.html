@@ -143,11 +143,11 @@
  <video id="vid" muted playsinline preload="auto" hidden></video>
  <canvas id="c"></canvas>
  <div class="hud">
-  <div class="row"><button id="back" aria-label="Back">←</button><kbd>Esc</kbd></div>
+  <div class="row"><button id="back" aria-label="Back">←</button><kbd>Backspace</kbd></div>
   <div id="stitle"></div><div id="ssub" class="dim small"></div>
   <div id="diffs"></div><p id="lmsg" class="msg"></p>
   <div class="row"><button id="b-opt2">Options</button><button id="b-pads2">Controls</button><button id="dl" title="Unzip into ITGmania/Songs/&lt;pack&gt;/">Download</button></div>
-  <p class="keys"><kbd>Space</kbd>Play <kbd>R</kbd>Restart <kbd id="keyhint"></kbd></p>
+  <p class="keys"><kbd>Space</kbd>Play <kbd>R</kbd>Restart <kbd>Esc</kbd>Pause <kbd id="keyhint"></kbd></p>
   <div id="rate">
    <span class="dim small">How was this chart?</span>
    <div id="stars" role="group" aria-label="Rate this chart, 1 to 5 stars"><button data-r="1" aria-label="1 star: not for me">★</button><button data-r="2" aria-label="2 stars">★</button><button data-r="3" aria-label="3 stars: OK">★</button><button data-r="4" aria-label="4 stars">★</button><button data-r="5" aria-label="5 stars: fun">★</button></div>
@@ -167,6 +167,7 @@
  <label><span>Turn</span><select id="o-turn"><option value="none">None</option><option value="mirror">Mirror</option><option value="left">Left</option><option value="right">Right</option><option value="shuffle">Shuffle</option></select></label>
  <label><span>Filter</span><input type="range" id="o-filter" min="0" max="100" step="5"><output id="o-filterv"></output></label>
  <label><span>Offset</span><input type="number" id="o-off" min="-300" max="500" step="5"><span class="dim small">ms</span></label>
+ <label><span>Drag to seek</span><input type="checkbox" id="o-drag"></label>
  <div class="row"><span class="grow"></span><button class="primary">Done</button></div>
 </form></dialog>
 

@@ -18,9 +18,11 @@ STYLES = {"ddr_ac": 0, "ddr_cs": 1, "itg": 2, "community": 3}
 NTOK, NDUR, LOOK, CTX = 81, 40, 4, 192
 NF = 2 * (LOOK + 1) + 4
 NAUD = 30
-WRITE_CTX = 96        # earlier steps the writer looks back on when generating. Trained with up to 192, but measured on
-                      # validation charts the uncertainty is 1.15 with 64-128 steps of history against 1.11 with 128-192,
-                      # and half the window makes chart writing about twice as fast.
+# When writing, the network is shown a window that grows to the CTX steps it was trained on and then begins again from its
+# newer half (arrow_steps): a step looks back CTX/2 to CTX steps. Until 2026-11-16 it was the last 96 steps, sliding by
+# one - but the network numbers a step by its place in the window, so then every earlier step changed place at every
+# step and all 96 had to be read again; with a window that only grows, what the network made of the earlier steps is
+# kept (cached). (On validation charts the uncertainty is 1.15 with 64-128 steps of history against 1.11 with 128-192.)
 POW3 = np.array([1, 3, 9, 27])
 # every token as 4 panel states (0 nothing, 1 tap, 2 hold start)
 TOK_PANELS = np.array([[(k // 3 ** p) % 3 for p in range(4)] for k in range(NTOK)])
@@ -272,6 +274,33 @@ def load_model(name, dev):
     return model
 
 
+def cached(model):
+    """run(x) -> [tok, h] for the newest step, as nets.torch_runner gives them for an "arrows" request - but only the steps
+    not read yet go through the network (nets.unread: arrow_steps' window only grows between restarts, so that is one
+    step at a time, and the whole window once per CTX/2 steps and when a chart of the batch ends). Give it a model on
+    the CPU: the calls are too small for a GPU to pay."""
+    from nets import unread, step_through, ARROWS_SEQ, ARROWS_IN
+    st, kv = {}, [None] * len(model.tf.layers)
+
+    def run(x):
+        lo, n = unread(st, x, ARROWS_SEQ)
+        if not n:
+            kv[:] = [None] * len(kv)
+        t = {k: torch.from_numpy(np.ascontiguousarray(x[k][:, lo:] if k in ARROWS_SEQ else x[k])) for k in ARROWS_IN}
+        with torch.no_grad():
+            h = model.feat(t["f"]) + model.sub(t["sub"]) + model.bar(t["bar"]) + model.prev(t["prev"]) + model.posn(torch.arange(lo, lo + t["f"].shape[1]))
+            if model.use_ref:
+                h = h + model.ref(t["ref"]) + model.refsim(t["refsim"])
+            if model.use_audio:
+                h = h + model.aud(t["aud"])
+            h = h + (model.slot(t["slot"]) + model.style(t["style"]) + model.nps(t["lognps"].unsqueeze(-1))).unsqueeze(1)
+            if model.n_packs:
+                h = h + (model.pack(t["pack"]) + model.meter(t["meter"]) + model.sty(t["sty"])).unsqueeze(1)
+            h = model.norm(step_through(model.tf.layers, h, kv, n)[:, -1])
+            return [model.tok(h).float().numpy(), h.float().numpy()]
+    return run
+
+
 def echo_plan(beat, rng, mirror=0.0, copy=0.0, far=None, shape=0.0):
     """Decide bar by bar, before any arrow is written, which bars will echo an earlier one. For a bar (4 beats) with at
     least 3 steps one draw decides:
@@ -372,7 +401,7 @@ def arrow_steps(charts, temperature=1.0, max_feet=2, jump_bias=0.0, hold_bias=0.
         return np.where(has, tk, NTOK).astype(np.int64), np.stack([sm * has, has], 1).astype(np.float32)
     for i in range(max(n, default=0)):
         act = [j for j in range(C) if n[j] > i]
-        a = max(0, i + 1 - WRITE_CTX)
+        a = max(0, (i // (CTX // 2) - 1) * (CTX // 2))          # the window's start moves only every CTX/2 steps (see the top of this file)
         f, sub, bar, prev = [], [], [], []
         for j in act:
             held[j][i] = ends[j] > charts[j]["beat"][i] + 1e-6

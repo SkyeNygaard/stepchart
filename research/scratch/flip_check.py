@@ -3,7 +3,7 @@ Run both on the export's check song, find the first "bars" request where they pa
 import sys, json, numpy as np, torch
 sys.path.insert(0, "src")
 import generate, prep, nets, bars, place3, arrows
-site = "/tmp/claude/2f28590c-0a60-4f62-ba3d-18ae8b4ea9a3/scratchpad/site/models"
+site = "web/models"
 meta = json.load(open("runs/meta.json")); cpu = torch.device("cpu"); path = "songs/Dance Music/Dance Music.ogg"
 w22 = prep.decode(path, 22050); mel = prep.logmel(prep.decode(path))
 placer, arrow = place3.load_model(meta["placer"], cpu)[0], arrows.load_model(meta["arrows"], cpu); bar_net = generate.bars_model(meta, cpu)

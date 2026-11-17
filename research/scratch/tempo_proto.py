@@ -3,7 +3,7 @@ import sys, json, glob, numpy as np
 sys.path.insert(0, "src")
 from prep import decode, logmel
 from chart import tempo_map, comb_fit, comb_score, onset_strength, GRID_SHIFT, Grid
-cache = json.load(open("/tmp/claude/2f28590c-0a60-4f62-ba3d-18ae8b4ea9a3/scratchpad/beats_cache.json"))
+cache = json.load(open("runs/beats_cache.json"))
 
 def grid_score(o, grid, last):
     """Mean onset strength on a grid's quarter- and 8th-note lines (8ths count 0.6), and the share of clear sound starts within 15 ms of a 16th line."""

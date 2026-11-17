@@ -27,6 +27,8 @@ PYODIDE_FILES = ["pyodide.js", "pyodide.asm.js", "pyodide.asm.wasm", "python_std
 PYODIDE_PACKAGES = ["numpy", "six"]
 ORT_FILES = ["ort.wasm.min.js", "ort-wasm-simd-threaded.mjs", "ort-wasm-simd-threaded.wasm"]
 MP4BOX_FILES = ["mp4box.all.mjs", "styp-BV5G3FS-.mjs", "rolldown-runtime-CNh9ExCG.mjs", "LICENSE"]   # the module and the two it imports
+ENC = "0.7.0"                                 # wasm-media-encoders: libvorbis in WebAssembly, for the download's Ogg (the page loads it then)
+ENC_FILES = ["dist/umd/WasmMediaEncoder.min.js", "wasm/ogg.wasm", "LICENSE"]
 PYPI = {"simfile": "2.1.1", "msdparser": "2.0.0", "fs": "2.4.16", "appdirs": "1.4.4",   # fs's own setuptools is not needed (webgen)
         "tinytag": "2.3.2"}   # a song's title and artist from its tags (MIT; mutagen would do too, but is GPL)
 PY_FILES = ["prep.py", "beats.py", "chart.py", "rhythm.py", "place.py", "place3.py", "packs.py", "arrows.py", "generate.py", "nets.py",
@@ -34,7 +36,9 @@ PY_FILES = ["prep.py", "beats.py", "chart.py", "rhythm.py", "place.py", "place3.
 # licence texts of what the site redistributes that come neither in a wheel nor in this Python environment
 NOTICES = {f"Pyodide {PYODIDE} (Mozilla Public License 2.0; source: https://github.com/pyodide/pyodide)": f"https://raw.githubusercontent.com/pyodide/pyodide/{PYODIDE}/LICENSE",
            f"ONNX Runtime Web {ORT}": f"https://raw.githubusercontent.com/microsoft/onnxruntime/v{ORT}/LICENSE",
-           f"ONNX Runtime {ORT}: third-party notices": f"https://raw.githubusercontent.com/microsoft/onnxruntime/v{ORT}/ThirdPartyNotices.txt"}
+           f"ONNX Runtime {ORT}: third-party notices": f"https://raw.githubusercontent.com/microsoft/onnxruntime/v{ORT}/ThirdPartyNotices.txt",
+           "libvorbis (inside wasm-media-encoders' ogg.wasm; source: https://github.com/xiph/vorbis)": "https://raw.githubusercontent.com/xiph/vorbis/v1.3.7/COPYING",
+           "libogg (inside wasm-media-encoders' ogg.wasm; source: https://github.com/xiph/ogg)": "https://raw.githubusercontent.com/xiph/ogg/v1.3.5/COPYING"}
 WEB = pathlib.Path(__file__).resolve().parent.parent / "web"
 SRC = pathlib.Path(__file__).resolve().parent
 
@@ -62,6 +66,7 @@ def npm(package, version, files, dest):
     dest.mkdir(parents=True, exist_ok=True)
     for f in files:
         m = next(m for m in tar.getmembers() if m.name.split("/", 1)[1] in (f, f"dist/{f}"))
+        (dest / f).parent.mkdir(parents=True, exist_ok=True)
         (dest / f).write_bytes(tar.extractfile(m).read())
 
 
@@ -74,13 +79,14 @@ def fetch(url, dest, sha256):
 
 def main(working=False):
     vendor = WEB / "vendor"
-    pyo, ort, mp4 = vendor / f"pyodide-{PYODIDE}", vendor / f"onnxruntime-web-{ORT}", vendor / f"mp4box-{MP4BOX}"
+    pyo, ort, mp4, enc = vendor / f"pyodide-{PYODIDE}", vendor / f"onnxruntime-web-{ORT}", vendor / f"mp4box-{MP4BOX}", vendor / f"wasm-media-encoders-{ENC}"
     for old in vendor.glob("*") if vendor.exists() else []:            # other versions: no longer referenced
-        if old.is_dir() and old not in (pyo, ort, mp4, vendor / "pypi"):
+        if old.is_dir() and old not in (pyo, ort, mp4, enc, vendor / "pypi"):
             shutil.rmtree(old)
     npm("pyodide", PYODIDE, PYODIDE_FILES, pyo)
     npm("onnxruntime-web", ORT, ORT_FILES, ort)
     npm("mp4box", MP4BOX, MP4BOX_FILES, mp4)
+    npm("wasm-media-encoders", ENC, ENC_FILES, enc)
     lock = json.loads((pyo / "pyodide-lock.json").read_text())["packages"]
     wheels = []
     for p in PYODIDE_PACKAGES:
@@ -116,7 +122,8 @@ def main(working=False):
                + [pyo / f for f in ("pyodide.asm.wasm", "python_stdlib.zip", "pyodide-lock.json")] + wheels + [ort / "ort-wasm-simd-threaded.wasm"]
                + [py / f for f in PY_FILES])
     manifest = dict(python=PY_FILES, commit=commit + ("+working" if working else ""), pyodide=rel(pyo) + "/", ort=rel(ort) + "/", packages=PYODIDE_PACKAGES,
-                    wheels=[rel(w) for w in wheels if w.parent != pyo], bytes=sum(f.stat().st_size for f in fetched))
+                    wheels=[rel(w) for w in wheels if w.parent != pyo], bytes=sum(f.stat().st_size for f in fetched),
+                    enc=rel(enc) + "/")   # the page's Ogg encoder, loaded when a song is downloaded (not by the worker, not in bytes)
     (py / "manifest.json").write_text(json.dumps(manifest, indent=1))
     for d in (pyo, ort, vendor / "pypi", py, WEB / "models"):
         print(f"  {rel(d):32s} {sum(f.stat().st_size for f in d.iterdir()) / 1e6:7.2f} MB")
@@ -136,6 +143,8 @@ def licences(wheels):
               next(f for f in beat.files if "LICENSE" in f.name.upper()).locate().read_text())]
     parts += [(name, get(url).decode()) for name, url in NOTICES.items()]
     parts.append((f"MP4Box.js {MP4BOX} (vendor/mp4box-{MP4BOX}; source: https://github.com/gpac/mp4box.js)", (WEB / "vendor" / f"mp4box-{MP4BOX}" / "LICENSE").read_text()))
+    parts.append((f"wasm-media-encoders {ENC} (vendor/wasm-media-encoders-{ENC}; source: https://github.com/arseneyr/wasm-media-encoders)",
+                  (WEB / "vendor" / f"wasm-media-encoders-{ENC}" / "LICENSE").read_text()))
     for w in wheels:
         z = zipfile.ZipFile(w)
         parts += [(f"{w.name}: {n.split('/')[-1]}", z.read(n).decode()) for n in z.namelist()

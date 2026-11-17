@@ -23,17 +23,20 @@ if __name__ == "__main__":
         p = np.array([0, 1, (1 << 47) | 5, -1, (1 << 24) | (1 << 23)], np.int64); h = halves(p)
         assert (whole(h) == p).all() and h.tolist() == [0, 0, 1, 0, 5, 1 << 23, -1, -1, 1 << 23, 1]
         print("halfbar.py self-check passed")
-    elif cmd == "prep":
-        pathlib.Path("data/bars24h").mkdir(exist_ok=True)
+    elif cmd == "prep":                                         # prep [from, default data/bars48] [to, default data/bars24h]
+        src, dst = (sys.argv[2:4] + ["data/bars48", "data/bars24h"][len(sys.argv[2:4]):])[:2]; pathlib.Path(dst).mkdir(exist_ok=True)
         for split in ("val", "train"):
-            rows = pickle.load(open(f"data/bars48/{split}.pkl", "rb"))
-            out = [dict(song=r["song"], slot=r["slot"], meter=r["meter"], pack=r["pack"], style=r["style"], gold=r["gold"], q=r["q"], b0=2 * r["b0"],
-                        feats=np.ascontiguousarray(r["feats"]).reshape(-1, 24, 3), pat=halves(r["pat"])) for r in rows]
+            rows = pickle.load(open(f"{src}/{split}.pkl", "rb"))
+            out = [dict(song=r["song"], slot=r["slot"], meter=r["meter"], pack=r["pack"], style=r["style"], gold=r["gold"], q=r["q"], b0=2 * r["b0"], dd=r.get("dd", False),
+                        feats=np.ascontiguousarray(r["feats"]).reshape(-1, 24, r["feats"].shape[-1]), pat=halves(r["pat"])) for r in rows]
             assert all((whole(o["pat"]) == np.asarray(r["pat"])).all() for o, r in zip(out[:200], rows[:200]))
-            pickle.dump(out, open(f"data/bars24h/{split}.pkl", "wb")); print(split, len(out), "charts", flush=True)
-    elif cmd == "train":
-        bars.DATA = "data/bars24h"; bars.CTX = 128
-        bars.train(argparse.Namespace(name="b5", grid=24, styles_from="b1", link=True, steps=int(sys.argv[2]) if len(sys.argv) > 2 else 6000, batch=64, lr=5e-4, device="mps", train_on="train"))
+            pickle.dump(out, open(f"{dst}/{split}.pkl", "wb")); print(split, len(out), "charts", flush=True)
+    elif cmd == "train":                                        # train [steps] [name, default b5] [data, default data/bars24h] [no-dd]
+        steps, name, data = (sys.argv[2:5] + ["6000", "b5", "data/bars24h"][len(sys.argv[2:5]):])[:3]
+        bars.DATA = data; bars.CTX = 128
+        bars.train(argparse.Namespace(name=name, grid=24, styles_from="b1", link=True, steps=int(steps), batch=64, lr=5e-4, device="mps", train_on="train",
+                                      no_dd="no-dd" in sys.argv, channels=3 if "c3" in sys.argv else None))   # no-dd: leave out the drums-down charts
+                                                                                                              # (bars.prep dd_splits); c3: hide the level input
     else:
         import torch
         from sklearn.ensemble import HistGradientBoostingClassifier

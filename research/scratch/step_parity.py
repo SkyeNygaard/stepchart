@@ -5,7 +5,7 @@ import sys, json, time, numpy as np, torch, onnxruntime as ort
 sys.path.insert(0, "src")
 import generate, prep, nets
 from bars import BARS_IN
-site = "/tmp/claude/2f28590c-0a60-4f62-ba3d-18ae8b4ea9a3/scratchpad/site"
+site = "web"
 meta = json.load(open("runs/meta.json")); dev = torch.device("cpu"); path = sys.argv[1] if len(sys.argv) > 1 else "songs/Dance Music/Dance Music.ogg"
 w22 = prep.decode(path, 22050); mel = np.asarray(prep.logmel(prep.decode(path)), np.float32)
 placer = generate.load_placer(meta["placer"], dev)[0]; arrow = generate.load_arrows(meta["arrows"], dev)

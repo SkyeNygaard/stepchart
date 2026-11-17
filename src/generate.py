@@ -66,6 +66,21 @@ def stamina_level(t, meta):
     return int(np.argmax(ok)) + 1 if ok.any() else len(ok)
 
 
+def feel_level(t, six, w):
+    """The level a chart feels like, from its hardest stretches (not rounded): w . [x, x^2, 1] with x = log of the busiest
+    8 s and of the busiest 30 s (steps a second), log of the longest run of steps under FAST apart, and the share of
+    steps on 16ths. t: step times in seconds, one per row (a jump counts once); six: per step, is it on a 16th.
+    Fitted on official arcade charts (research/scratch/fit_feel.py): typical miss half a level."""
+    o = np.argsort(t); t, six = np.asarray(t, float)[o], np.asarray(six, bool)[o]
+    if len(t) < 2:
+        return 1.0
+    span = max(t[-1] - t[0], 1.0); most = lambda win: (np.searchsorted(t, t + win) - np.arange(len(t))).max() / min(win, span); run = best = 0
+    for f in np.diff(t) < FAST:
+        run = run + 1 if f else 0; best = max(best, run)
+    x = np.array([np.log(most(8.0)), np.log(most(30.0)), np.log(best + 1), six.mean()])
+    return float(np.r_[x, x ** 2, 1.0] @ np.asarray(w, float))
+
+
 def pick(conf, heard, n, cap):
     """The n most confident candidates, of which at most cap x n may sit where nothing audibly starts."""
     order = np.argsort(-conf)
@@ -267,9 +282,16 @@ def bar_rhythms(meta, wanted, probs, grid, mel, events, style, honest, seed, tit
     fr = np.clip(np.round(grid.time_at(tick / TICKS) * FPS).astype(int), 0, T - 1)
     bits = lambda m: (m.reshape(nu, P).astype(np.int64) << np.arange(P)).sum(1)       # one number per choice: bit k = position k
     z = bars.onset_z(mel, T)
+    low = bars.level_below(mel, T) if "C" in stock and int(stock["C"]) == 4 else None   # a network trained with the mix's level as a fourth input
+    told = bars.sound_twins(mel, grid.time_at(2.0 * (u0 + np.arange(nu + 1))), u0) if U == 2 and "pointer" in stock else None   # a network pointed at the half bar that sounds most alike
     if lift is not None:                                            # where the vocal carries the song, its sound starts count too (vocal_led)
         z = np.maximum(z, lift)
     heard = bars.near(z, fr) > 0.5                                  # something audibly starts at this position
+    reach = meta.get("bars_reach")                                  # the filter below then counts a sound up to this share of a 16th note from the line (0.5: half way
+    if reach:                                                       # to the next 16th line) instead of 20 ms: a stretch that sits off the tempo grid has its sounds between the lines
+        w = max(int(round(reach * FPS * float(np.median(np.diff(grid.time_at(4.0 * (b0 + np.arange(nb + 1)))))) / 16)), 2)
+        wide = lambda x: np.lib.stride_tricks.sliding_window_view(np.pad(np.asarray(x, np.float32), w, mode="edge"), 2 * w + 1).max(1)[fr]
+        heard = wide(z) > 0.5
     led = None if lead is None else bars.near(lead.astype(np.float32), fr) > 0        # --follow: the followed part starts a sound here
     seconds = float(grid.time_at(4 * (b0 + nb)) - grid.time_at(4 * b0)) if alive is None else max(float(alive[-1]), 10.0)   # of music to step on
     own = stock["by_slot"].cumsum(1) >= meta["bars_own"] if meta.get("bars_own") and "by_slot" in stock else None   # [V, 5]: rhythms human charts of this difficulty or an easier one use
@@ -282,23 +304,33 @@ def bar_rhythms(meta, wanted, probs, grid, mel, events, style, honest, seed, tit
             probs[level] = yield from later(slot, level)
         ok = (fr >= first) & (fr <= last) & ((tick % int(GRID_STEP[slot] * TICKS) == 0) | (slot >= 2))   # inside the chart; this difficulty's note values
         if honest:                                              # only where something audibly starts, or the timing model is itself confident
-            ok &= heard | (bars.near(probs[level], fr) >= meta.get("bars_sure", 0.05)) | (False if led is None else led)
-        chart = dict(feats=bars.position_feats(probs[level], z, fr, P), b0=u0, ctx=U * bars.CTX, slot=slot, meter=level, pack=pack, style=STYLES[style], code=code,
+            ok &= heard | ((wide(probs[level]) if reach else bars.near(probs[level], fr)) >= meta.get("bars_sure", 0.05)) | (False if led is None else led)
+        chart = dict(feats=bars.position_feats(probs[level], z, fr, P, low), b0=u0, ctx=U * bars.CTX, slot=slot, meter=level, pack=pack, style=STYLES[style], code=code,
                      seed=[seed, zlib.crc32(title.encode()), level], own=None if own is None else own[:, slot], guide=meta.get("bars_guide", 1.0), keep_fair=meta.get("bars_keep_fair", False),
                      allowed=bits(ok), keep=None if linked else above, keep_weight=meta.get("bars_keep", 0.5), like=None if led is None else bits(led),
                      below=(below if len(below) else np.zeros((nu, P + 3), np.float32)) if linked else None,
                      budget=None if not stam else (int((FAST - 1e-4) / (bar_sec / (P * U))), stam["run"][level - 1], stam["per8"][level - 1] * n8 * bar_sec / 8.0, n8 * U))
+        if told is not None:
+            chart["twin"], chart["alike"] = told
+        if "aim" in stock:                                      # a network told what to aim for (train_aim.py: the level's typical busiest 8 s,
+            chart["below"] = np.concatenate([chart["below"], np.full((nu, 1), float(stock["aim"][level - 1]) + np.log(density), np.float32)], 1)   # or steps a second): no dial
         # The density dial: the model is asked for this level and for a few easier and harder ones (same draws), and the
         # version whose step count is closest to what is typical of the level is kept. (A flat bonus per step, tried
         # first, pushed every bar towards "busier" alike and erased the contrast between bars.) The allowed positions
         # cap how far it can go, so a sparse song still tops out lower.
         want = meta["level_nps"][str(level)] * density * seconds
-        if meta.get("bars_dial", "level") == "level":
+        if meta.get("bars_dial", "level") in ("level", "feel") and "aim" not in stock:
             asks = sorted({int(np.clip(level + d, 1, 19)) for d in meta.get("bars_asks", (-2, -1, 0, 1, 2, 3, 5, 7))})
             pats = yield from bars.rhythm_steps([dict(chart, meter=m) for m in asks], vocab, temp)
         else:                                                   # "none": take the model's own idea of the level (one draft: half the time for a
             pats = yield from bars.rhythm_steps([chart], vocab, temp)   # song, 3-5% too few steps at the easy levels, overlap 0.709 against 0.714)
         count = [int(bars.pop(q).sum()) for q in pats]; near = np.argsort([abs(c - want) for c in count], kind="stable")      # the drafts, closest step count first
+        if meta.get("bars_dial") == "feel" and len(pats) > 1 and slot >= meta.get("feel_from", 0):   # ... or closest in what the chart would feel like: on a full song with quiet
+            felt = []                                           # stretches the count over the whole song says little about its hardest part
+            for q in pats:
+                tk = tick[((q[:, None] >> np.arange(P)) & 1).astype(bool).ravel()]
+                felt.append(feel_level(grid.time_at(tk / TICKS), np.isin(tk % 48, (12, 36)), meta["feel"]) if len(tk) >= 8 else 0.0)
+            near = np.argsort([abs(f - level) for f in felt], kind="stable")
         above = pats[int(near[0])]    # (keeping the level's own draft whenever it is within 10% or 20% of the count changed nothing: 11-16)
         if meta.get("bars_critic") and len(pats) > 1:           # of the few closest, the one a critic finds most human (src/critic.py)
             few = near[:meta.get("bars_critic_keep", 4)]
@@ -311,6 +343,7 @@ def bar_rhythms(meta, wanted, probs, grid, mel, events, style, honest, seed, tit
 
 
 _BARS = {}
+_ARROWS_CPU = {}                                                  # the arrow network on the CPU, for arrows.cached (fast_runner)
 _CRITIC = {}
 
 
@@ -330,13 +363,17 @@ def critic_pick(name, drafts, feats, arc, b0, level, slot):
 
 
 def fast_runner(meta, dev, placer, arrow):
-    """nets.torch_runner, with the bar-rhythm model answered by bars.cached on the CPU (a third of the time for a song)."""
+    """nets.torch_runner, with the bar-rhythm model and the arrow model answered by bars.cached and arrows.cached on the CPU
+    (the bar model: a third of the time for a song)."""
     run = torch_runner(dev, placer, arrow, beats=meta.get("beats", "final0"))
-    if not meta.get("bars"):
-        return run
-    import bars
-    fast = bars.cached(bars_model(meta, "cpu"))
-    return lambda name, x: fast(x) if name == "bars" else run(name, x)
+    import arrows
+    if meta["arrows"] not in _ARROWS_CPU:
+        _ARROWS_CPU[meta["arrows"]] = load_arrows(meta["arrows"], "cpu")
+    fast = {"arrows": arrows.cached(_ARROWS_CPU[meta["arrows"]])}
+    if meta.get("bars"):
+        import bars
+        fast["bars"] = bars.cached(bars_model(meta, "cpu"))
+    return lambda name, x: fast[name](x) if name in fast else run(name, x)
 
 
 def bars_model(meta, dev):
@@ -478,6 +515,9 @@ def timing_steps(mel, wav22, title, artist, music, meta, style="ddr_ac", seed=0,
         for slot, level, ticks, sm in picked:
             t = grid.time_at(ticks / TICKS)
             real = min(level, max(level_of(per_second(t), meta), stamina_level(t, meta)))     # the harder of its density and its stamina
+            if meta.get("label") == "feel":                     # ... or the level it feels like (it may be above the level asked)
+                felt = feel_level(t, np.isin(ticks % 48, (12, 36)), meta["feel"])      # ("feel_tol": this close to the level asked, the level asked
+                real = level if abs(felt - level) <= meta.get("feel_tol", 0.0) else int(np.clip(round(felt), 1, 19))   # stands - the formula itself is typically half a level off)
             if real > last:
                 kept.append((slot, real, ticks, sm)); last = real       # the difficulty name stays: it says which note values the chart uses
         picked = kept
@@ -536,7 +576,21 @@ def arrow_charts(song, which):
                                        jump_bias=meta.get("jump_bias", 0.0) - 0.3 * attempt, hold_bias=-0.6 * attempt, jack_bias=meta.get("jack_bias", 0.0), **echo)
         for k, st in zip(redo, again):
             out[k] = st
-    return dict(zip(idx, out))
+    last = float(np.floor(song["grid"].beat_at(len(song["mel"]) / FPS))) - 1.0      # a whole beat before the music's last beat
+    return {i: end_holds(st, last) for i, st in zip(idx, out)}
+
+
+def end_holds(steps, last):
+    """Every freeze ends by beat `last` (one beat before the song's audio ends); one that would be under a quarter beat
+    long becomes a plain step. steps: [(beat, panels 0 none / 1 step / 2 freeze, freeze lengths in beats)]."""
+    out = []
+    for b, st, hl in steps:
+        st, hl = list(st), list(hl)
+        for p in range(len(st)):
+            if st[p] == 2 and b + hl[p] > last:
+                st[p], hl[p] = (2, last - b) if last - b >= 0.25 else (1, 0.0)
+        out.append((b, st, hl))
+    return out
 
 
 def sm_of(song, written):
@@ -641,6 +695,8 @@ def make(path, title=None, artist=None, out="songs", style="ddr_ac", seed=0, met
 
 
 if __name__ == "__main__":
+    if len(sys.argv) == 1:                                        # end_holds: a freeze past the limit is cut back to it, one too short
+        assert end_holds([(10.0, [2, 0, 1, 2], [4.0, 0, 0, 1.0]), (13.9, [0, 2, 0, 0], [0, 2.0])], 13.0) == [(10.0, [2, 0, 1, 2], [3.0, 0, 0, 1.0]), (13.9, [0, 1, 0, 0], [0, 0.0])]
     if len(sys.argv) == 1:                                        # no arguments: self-check of the selection helper
         conf = np.array([.9, .8, .7, .6, .5, .4]); heard = np.array([1, 0, 0, 1, 1, 1], bool)
         assert sorted(pick(conf, heard, 4, 0.25)) == [0, 1, 3, 4] and sorted(pick(conf, heard, 4, 0.0)) == [0, 3, 4, 5] and len(pick(conf, heard, 9, 1.0)) == 6
@@ -656,6 +712,7 @@ if __name__ == "__main__":
         assert abs(ring[30 * FPS - 25] - 0.75) < 0.02 and ring[25 * FPS] == 0 and lift[25 * FPS] > 1
         assert vocal_led(np.tile(st[:1], (T, 1)), {9: p}, Grid([0.0, 120.0], [0.0, 60.0]), {9: 0.25}) is None    # drums never drop: nothing changes
         m = {"stamina": {"run": [2, 2, 4, 8], "per8": [8, 16, 24, 32]}}; stream = np.r_[np.arange(0, 20, 1.0), 20 + 0.1 * np.arange(6)]     # one step a second, then six fast ones
+        assert feel_level(np.arange(0, 60, 0.125), np.zeros(480, bool), [1, 1, 1, 1, 0, 0, 0, 0, 0]) > feel_level(np.arange(0, 60, 0.5), np.zeros(120, bool), [1, 1, 1, 1, 0, 0, 0, 0, 0])
         assert stamina(stream) == (6, 13) and stamina_level(stream, m) == 4 and stamina_level(np.arange(0, 20, 1.0), m) == 1 and stamina_level(stream, {}) == 1
         mel = np.zeros((T, 80), np.float32); mel[30 * FPS:] = 3.0; arc = intensity(mel)                             # a song that gets louder half-way
         assert arc[:25 * FPS].max() <= QUIET + 0.1 and arc[:25 * FPS].min() >= QUIET and arc[35 * FPS:].min() > 0.9 and intensity(mel, st).shape == (T,)

@@ -55,9 +55,9 @@ def rows_charts(split):
     """The prepared charts of a split (data/bars48, bars.prep) with the index records they were made from: (row, song, chart)."""
     from place import index, usable
     from packs import FANMIX
-    rows = pickle.load(open(f"data/bars48/{split}.pkl", "rb")); out = []; it = iter(rows)
-    for s in index():
-        if not (usable(s) and s.get("q", 1) > 0 and s["pack"] not in FANMIX and s["split"] == split and pathlib.Path(f"data/beats/{s['id']}.npz").exists()):
+    rows = pickle.load(open(f"data/bars48/{split}.pkl", "rb")); out = []; it = iter(rows); have = {r["song"] for r in rows}
+    for s in index():                                           # (the songs data/bars48 was made from: songs given beat files later are not in it)
+        if not (usable(s) and s.get("q", 1) > 0 and s["pack"] not in FANMIX and s["split"] == split and s["id"] in have):
             continue
         for c in s["charts"]:
             if c["slot"] > 4 or c["n_stops"] or c["is_step"].sum() < 16:

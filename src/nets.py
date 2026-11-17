@@ -9,6 +9,7 @@ on this computer. So one copy of the generator serves both.
           level, and placer_back front, slot, style, pack, meter, lognps, told -> prob; the browser runs the front once
           per window for all levels)
   arrows  f, sub, bar, prev, slot, style, lognps, aud, pack, meter, sty, ref, refsim (see arrows.Arrows) -> tok [B, 81], h [B, 256]
+          (the whole window so far; PyTorch may answer through arrows.cached, and it is exported as "one new step" like bars below)
   dur     h [B, 256], tok [B] int64                            -> logits [B, 4, 40]  (hold lengths per panel)
   bars    bars.BARS_IN: the whole window so far -> scores [B, V] for the newest bar. PyTorch answers through bars.cached;
           exported as "one new bar": the same inputs for the unread part only, plus kv [layers, 2, B, heads, kept bars,
@@ -19,6 +20,44 @@ import numpy as np
 
 PLACER_IN = ("mel", "beat", "slot", "style", "pack", "meter", "lognps", "told")
 ARROWS_IN = ("f", "sub", "bar", "prev", "slot", "style", "lognps", "aud", "pack", "meter", "sty", "ref", "refsim")
+
+
+BARS_SEQ = ("feat", "prev", "ref", "refsim", "pos", "phase")      # the inputs with one row per item in view; the rest are one per chart
+ARROWS_SEQ = ("f", "sub", "bar", "prev", "aud", "ref", "refsim")
+STEPWISE = {"bars": (BARS_SEQ, True), "arrows": (ARROWS_SEQ, False)}   # networks that can keep their earlier work: (per-item inputs, half - see unread)
+
+
+def unread(st, x, seq, half=False):
+    """Bookkeeping for a network that keeps its earlier work (bars.cached, arrows.cached; the exported "one new item"
+    networks in ort_runner and in the browser). x: a request, the whole window so far - one row per item in the inputs
+    named in seq, one value per chart in the others. -> (lo, n): the network still has to read x[k][:, lo:] of those, on
+    top of n kept items (0: start afresh). One item added to the rows of the call before: only that item. Anything else
+    (new charts, a window that moved, drafts swapped): all of it - or, for a network whose window slides by one (half:
+    the bar network), its newer half, so that it does not start over at every item. st: a dict kept between calls."""
+    B, L = x["prev"].shape; n = st.get("n", -1); who = [x[k] for k in sorted(x) if k not in seq]
+    same = st.get("B") == B and all(np.array_equal(a, b) for a, b in zip(who, st["who"]))
+    if same and n < L and np.array_equal(x["prev"][:, L - 1 - n:L - 1], st["prev"]):
+        lo = L - 1
+    else:
+        n = 0; lo = L - max(L // 2, 1) if half and same and L > 1 else 0
+    st.update(B=B, who=[np.array(a) for a in who], n=n + L - lo, prev=x["prev"][:, lo - n:].copy())
+    return lo, n
+
+
+def step_through(layers, h, kv, n):
+    """PyTorch: a pre-norm transformer's layers on the new items only (h [B, new, d]), each looking back at the keys and
+    values kept from the n items read before (kv: one (keys, values) per layer or None, grown here). -> h"""
+    import torch, torch.nn.functional as F
+    B, m = h.shape[:2]; H = layers[0].self_attn.num_heads
+    see = torch.ones(m, n + m, dtype=torch.bool).tril(n)         # a new item sees every kept item and the new ones up to itself
+    for i, layer in enumerate(layers):
+        a = layer.self_attn; q, k, v = (z.reshape(B, m, H, -1).transpose(1, 2) for z in F.linear(layer.norm1(h), a.in_proj_weight, a.in_proj_bias).chunk(3, -1))
+        if kv[i] is not None:
+            k, v = torch.cat([kv[i][0], k], 2), torch.cat([kv[i][1], v], 2)
+        kv[i] = (k, v)
+        h = h + a.out_proj(F.scaled_dot_product_attention(q, k, v, attn_mask=see).transpose(1, 2).reshape(B, m, -1))
+        h = h + layer.linear2(F.gelu(layer.linear1(layer.norm2(h))))
+    return h
 
 
 def drive(gen, run):
@@ -78,12 +117,12 @@ def ort_runner(model_dir="web/models"):
     def run(name, x):
         if name == "placer":
             return call("placer_back", dict(x, front=call("placer_front", x)[0]))
-        if name == "bars" and "bars_kv" in meta:               # exported as "one new bar": what each layer made of the earlier
-            from bars import unread                             # bars goes in with the unread part, and comes back grown
-            lo, n = unread(kept, x); layers, heads, width = meta["bars_kv"]
+        if name + "_kv" in meta:                               # exported as "one new item": what each layer made of the earlier
+            seq, half = STEPWISE[name]; st = kept.setdefault(name, {})   # items goes in with the unread part, and comes back grown
+            lo, n = unread(st, x, seq, half); layers, heads, width = meta[name + "_kv"]
             if not n:
-                kept["kv"] = np.zeros((layers, 2, len(x["prev"]), heads, 0, width), np.float32)
-            scores, kept["kv"] = call("bars", {**{k: v if v.ndim == 1 else v[:, lo:] for k, v in x.items()}, "kv": kept["kv"]})
-            return [scores]
+                st["kv"] = np.zeros((layers, 2, len(x["prev"]), heads, 0, width), np.float32)
+            *out, st["kv"] = call(name, {**{k: v[:, lo:] if k in seq else v for k, v in x.items()}, "kv": st["kv"]})
+            return out
         return call(name, x)
     return run

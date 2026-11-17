@@ -1,0 +1,318 @@
+# Hand-written rules and engineered inputs: what each one is, and what it is known to buy
+
+Written 2026-11-17 for Skye's request: *"I want to minimize hand written filters and hard coded rules. Can you write
+up all of those we have and our feature engineering and justification so we can have a good overview of what patches
+are worth their salt."*
+
+**How this was made.** Two read-only passes went through `src/` line by line (one for rules that act when a chart is
+generated, one for what each network is fed, what it predicts and how it is scored) and looked up each item in
+`README.md` and `NOTEBOOK.md`. I spot-checked a dozen of their claims against the code and the logs; all held. Where
+a number is quoted it is the number the project recorded at the time, usually with an older network than today's, so
+treat it as "this is why it was added", not "this is what it does now". Where nothing was ever recorded, it says so.
+
+**Words used.**
+- *Overlap*: how well our steps match the human chart of the same song and level (1.0 = identical).
+- *Judge* / *critic*: a detector trained to tell our charts from human ones. 0.5 = cannot tell; lower is better.
+- *Sound start*: a moment where the song's loudness rises clearly above its own average.
+- *The timing network's confidence*: its chance, every hundredth of a second, that a step belongs there.
+
+---
+
+## The short version
+
+There are **73 hand-written rules** acting at generation time, about **30 hand-designed inputs** to the five
+networks, and about **15 hand-set choices in training** (what to hide, how to weight, how to blur).
+
+Of the 73 rules, by my reading of the record:
+
+| | count | what to do |
+|---|---|---|
+| Plumbing or bug fixes: the file or the game breaks without them | 14 | keep |
+| A gain was measured when they were added | 13 | keep until re-measured |
+| A gain and a cost were both measured, or harm was found since | 8 | **test removing first** |
+| Never measured at all | about 20 | **test removing** |
+| Switched off, optional, or dead code | about 18 | **delete** |
+
+The five findings I think matter most:
+
+1. **The "only where a sound starts" filter is the costliest rule we have.** Measured tonight on 17 of your songs:
+   it removes 4% of the steps where the music is on the tempo grid and about 60% where it is not. Its threshold was
+   "chosen by eye". What it buys has never been measured on test songs (that run is in progress).
+2. **Three different pipelines exist, and they do not run the same rules.** The test harness runs with that filter
+   and the relabelling off; the browser site runs an older copy of the generator with no instrument separation, so
+   four rules of the local app never fire there; the local app runs everything. No number measured on the test
+   songs describes what either the site or the app produces.
+3. **Two networks are trained on one kind of input and run on another** (section 8). The rhythm network learns from
+   the timing network's plain confidence and at generation gets it after a hand-written loudness push. The arrow
+   network's "how dense is this chart" input is computed two different ways.
+4. **Several rules exist to undo what another rule or input did.** The timing network is told how far it is from the
+   song's start, then at generation that input is overwritten. A penalty on re-hitting a panel was tuned to offset a
+   freeze fault and went wrong once the fault was fixed. This is the pattern to hunt.
+5. **About a fifth of the rules are switched off and still in the code.** Deleting them is free.
+
+What I propose to do about it is in section 9. The short of it: one uniform run that switches each live rule off in
+turn, on the same songs and seeds, so that every rule has a current number next to it instead of a historical one.
+
+---
+
+## 1. Tempo grid (`src/beats.py`, `src/chart.py`)
+
+The beat tracker is a published, pre-trained network; nothing here is learned by us. Everything after it is
+hand-written. All 14 rules are active everywhere.
+
+| # | Rule | What it does | Recorded evidence | Verdict |
+|---|---|---|---|---|
+| 1 | Beat picking | A beat is a local high point of the tracker's score | none; copied from the tracker's own library | plumbing |
+| 2 | Bar marks moved to the nearest beat | | none | never measured |
+| 3 | **Fixed shift of 10.6 ms** | Every beat is moved 10.6 ms earlier | **none: the script its comment cites no longer exists** | never measured; re-measure |
+| 4 | No-beat fallback | Under 8 beats: a plain 120 BPM grid | none | plumbing |
+| 5 | One steady tempo | Tries 1,201 tempos near the typical beat gap, keeps the best | same tempo as the human chart on 91% of 117 songs; the earlier fit gave 57% | earns its place |
+| 6 | Prefer a round tempo | Takes a whole or half BPM if nearly as good | no number of its own | never measured |
+| 7 | Double slow songs | Under 80 BPM the chart runs at twice the tempo | a trade: official songs 0.6 to 2 points worse, pop 4.8 better | mixed |
+| 8 | Steady or wandering? | Steady if 60% of beats sit within 35 ms of the grid | "no test at the time"; it flagged 317 of 5,096 songs, 103 of them wrongly | mixed |
+| 9 | Centre the grid on its beats | | none | never measured |
+| 10 | Slide the grid onto the audio | Up to 40 ms, in 2 ms steps | beat lines within 10 ms of the human's: 75% to 95% | earns its place |
+| 11 | Bar start by vote; grid runs 12 beats past the end | | bars start where the human's do 97%; the 12 beats: none | earns its place |
+| 12 | One beat-jump per song | If the sound sits differently before and after a point, one beat is stretched | fires on 20 of 5,096 songs; 16 better, 3 slightly worse | earns its place, rarely fires |
+| 13 | Wandering songs: pin the grid to the tracker at every bar | | "no test at the time" | never measured |
+| 14 | Second opinion for "wandering" songs | Searches a steady grid in 24 s sections | 63 songs made steady; human steps on our lines 61% to 95% | earns its place |
+
+**Found tonight, not a rule but the consequence of rules 5-14:** one grid per song loses the music wherever it
+leaves that grid: about 11% of 5-second windows in 17 of your songs. A grid that follows such a stretch was tried and
+failed its benchmark (right as often as wrong against 4,441 human charts).
+
+## 2. Timing network (`src/place.py`, `src/place3.py`; model v3e)
+
+**What it is fed (hand-designed inputs)**
+
+| Input | How it is made | Recorded evidence |
+|---|---|---|
+| The spectrogram | 80 pitch bands, 100 slices a second | the raw material |
+| Nine beat-tracker columns | beat and bar-start strength; position inside the beat at three speeds; tempo | **none** |
+| Two place-in-song columns | seconds from the start and from the end, capped at 30 | added so charts wait before the first step, as arcade charts do. **Overwritten at generation** (rule 15) |
+| Told: difficulty, chart family, game release, level | lookups | level and release: overlap 0.771 to 0.781 |
+| Told: exact density | a number and a "told" flag | "worth nothing" (0.775 / 0.781 / 0.777). **Never told at generation: a dead input** |
+
+**What it predicts and how it is scored**
+
+- Two scores per hundredth of a second: "this chart steps here" and "any chart of this song steps here". Only the
+  first is used.
+- Scored by how surprised it was at each step / no step. The second score counts 0.3. The target is 1.0 on the step
+  and 0.25 on the slice either side (a 10 ms blur). **No recorded evidence for the 0.3, the blur, or the second
+  score.**
+- Training choices: only songs whose charts line up with the audio; random loudness shift and a blanked pitch band
+  (no evidence); what it is told is hidden at random (25% nothing, 30% level and release, and so on: no evidence for
+  the rates).
+- Half of v3e's extra training used songs with the drums turned down. Measured: overlap with the drums really
+  removed 0.732 to 0.761, unchanged with drums (0.790). Earns its place.
+
+**Rules on its output**
+
+| # | Rule | What it does | Recorded evidence | Verdict |
+|---|---|---|---|---|
+| 15 | Told "mid-song" throughout | Overwrites the two place-in-song inputs | first step typically 8.1 s after the music starts, then 1.8 s | earns its place, but it is a rule undoing an input: retrain without the input instead |
+| 16 | Game release told to the networks | Always "DDR A3" | none for the choice | never measured |
+| 17 | Stitching 20 s windows | | none | plumbing |
+
+## 3. From timing to rhythm: the hand-off (`src/generate.py`)
+
+This is where most of the hand-written logic that touches your complaints lives.
+
+| # | Rule | What it does | Recorded evidence | Verdict |
+|---|---|---|---|---|
+| 18 | What counts as a sound start | Loudness rise above 0.5 of its typical swing, within 20 ms | human charts keep 91-99% of steps on such moments up to level 12 | a definition; rules 20 and 43 rest on it |
+| 19 | Where a chart may start and end | First and last moment the hardest level is 50% sure | "no number of its own" | never measured |
+| 20 | **The sound-start filter** | A position is allowed only if a sound starts within 20 ms of it, or confidence is 5% or more | the 5% was "chosen by eye". **Tonight: removes 4% of steps on the grid, about 60% off it** (17 songs). Benefit on test songs: being measured | **costly; first to go or be replaced** |
+| 21 | Wider reach for that filter | Counts a sound within half a 16th note | added tonight; fills off-grid stretches about as well as no filter (2.6 to 7.3 and 3.3 to 6.5 steps per 5 s) | a patch on a patch; only if 20 stays |
+| 22 | Note values per difficulty | Beginner: quarter notes only. Easy: quarters and 8ths | a code comment (99% and 99.5% of official charts); no test | never measured |
+| 23 | Seconds of music to step on | Counts only time near a confident moment | fixed a case where near-identical charts were labelled 6 and 11; no number | never measured |
+| 24 | **Loudness push ("dynamics")** | A 2-second loudness curve is added to the confidence: louder sections get more steps | steps follow intensity +0.70 to +0.73 (human +0.77). Cost: longest fast run at hard levels 38 to 43 steps (human 32). Needed two guards of its own | mixed; and it creates mismatch 8.1 |
+| 25 | Vocal-led stretches | Where drums drop out and a voice is present, syllables are moved to 16th lines and confidence raised | King Kunta level 3: 2,0,0,0 to 8,6,8,6 steps per 5 s. One threshold "an accident that happened to work" | one song's evidence. **Local app only: the site never runs it** |
+| 26 | "Follow" one instrument | | optional, command line only | off |
+
+## 4. Rhythm network (`src/bars.py`, `src/halfbar.py`; b5 in the settings file, b11s in tonight's tests)
+
+**What it is fed, per half bar**
+
+| Input | How it is made | Recorded evidence |
+|---|---|---|
+| The timing network's confidence at each of 24 positions | the largest value within 20 ms, never past halfway to the next position | so a sound on a 16th does not also light the triplet beside it; no number |
+| Loudness rise at each position | the same curve as rule 18 | **none as an input** |
+| "A sound starts here" yes/no | rise above 0.5 | **none as an input** |
+| How quiet the mix is | built, then hidden | rejected: charts with a 10 s rest went up (1.3 / 4.3 / 1.3% against 0.4 / 1.7 / 0.9%) |
+| The next easier chart of the song | its steps in this half bar | judge 0.811 to 0.802; hard-level 16th notes 9.1% to 12.7% (human 13.1%). Earns its place |
+| Its own previous choice | | part of the design |
+| "The earlier half bar that sounds most alike" | compared on the raw spectrogram | bars repeating their sound-alike: 23% to 50% at levels 10-13 (human 63%). Cost: favourite rhythms 50% to 54% of bars (human 47%). Earns its place |
+| Place in the chart; place in an 8-half-bar cycle | lookups | **none** |
+| Difficulty, level, release, chart family | lookups | none of their own |
+| Style code 1-8 | charts grouped by 7 hand-picked measures | it steers (a bar repeats the one before 26% to 52% across styles); "not yet played" |
+
+It never hears the song itself. That is tonight's test (section 9).
+
+**What it predicts and how it is scored**
+
+- One choice per half bar out of **731 rhythms**: every half-bar rhythm seen 3 or more times in training. Anything
+  rarer is lumped into one "other" entry that can never be drawn. That is a hand-made limit on what it can write
+  (it covers 99.5% of human half bars).
+- Scored by how surprised it was at the human's choice. **A rhythm one step away from the human's counts exactly as
+  wrong as an unrelated one.** No partial credit.
+- It always sees the human's earlier choices while learning, and its own while generating.
+- Hidden at random while training: the easier chart 30%, the release 25%, the style 15%. No evidence for the rates.
+
+**Rules when choosing**
+
+| # | Rule | What it does | Recorded evidence | Verdict |
+|---|---|---|---|---|
+| 27 | One style per song | Drawn by how common each style is, fixed by the title | styles differ; "not yet played" | never measured by ear |
+| 28 | Style strength 1.5 | Pushes the choice 1.5 times as far towards the style | spread between styles 0.117 (human 0.149) | mixed |
+| 29 | Rhythms allowed per difficulty | Only rhythms human charts of that difficulty or easier use 3+ times | "no number of its own" | never measured |
+| 30 | Draw setting | Neutral | lower was worse (favourites 83%, human 70%) | neutral |
+| 31 | "Other" never drawn | | none | never measured (0.5% of half bars) |
+| 32 | Stamina budget | No longer fast run, no busier 8 s, than 95% of human charts of the level | Medium longest fast run 12.5 to 9.0 (human 7.6). Cost: judge 0.794 to 0.810 | mixed |
+| 33 | Reward for keeping the easier level's steps | | made hard charts collapse; replaced by the easier-chart input | **off: delete** |
+| 34 | Look-back window | 64 bars | none | plumbing |
+| 35 | Own random draws per chart | | fixed the bug where 87% of charts began on Right | bug fix |
+| 36 | A critic picks among drafts | | overlap 0.714 to 0.718, judge worse | **off: delete** |
+
+## 5. How many steps, and which level (`src/generate.py`)
+
+| # | Rule | What it does | Recorded evidence | Verdict |
+|---|---|---|---|---|
+| 37 | Density dial | Writes four drafts asked at neighbouring levels, keeps the one closest to the level's typical step count | without it: overlap 0.013 lower and 8% too few steps | earns its place |
+| 38 | Choose the draft by felt level | The "mixed rule" from Monday night | passed its tests; **not switched on** | waiting to be adopted |
+| 39 | Level tables | Typical steps per second per level, which levels belong to which difficulty | counted from arcade charts | data, not a rule |
+| 40 | At least 8 steps | | none | never measured |
+| 64 | 2 s before the first arrow | | no number of its own | never measured |
+| 65 | **Relabel and drop duplicates** | A chart is renumbered by the density and stamina it actually reaches; one that repeats a lower number is dropped | "no number of its own". This is where "weirdness in which difficulties are available" is decided | never measured; off in the tests |
+| 66 | Label by felt level | | part of the mixed rule; not switched on | waiting |
+
+## 6. Arrow network (`src/arrows.py`; model a4)
+
+**What it is fed, per step**
+
+| Input | Recorded evidence |
+|---|---|
+| Time gaps to the previous step and the next four; which panels are still held; place in the beat and bar | none |
+| Its own earlier arrows, up to 192 steps back | a longer memory helps a little (uncertainty 1.11 against 1.15) |
+| **What the step sounds like** (10 pitch bands: level, attack, sustain) | **bought nothing**: 57.7% exact without, 57.6% with. Recorded as "the idea was wrong, not the implementation" |
+| "The last time the music sounded like this": the matching step in the most alike earlier bar | 58.1% to 60.2% exact; arrows return on a repeated bar 6% to 16% (human 17%). Earns its place |
+| Asked share of jumps and freezes | stopped run-aways (17 of 185 charts went to 40% jumps or 30% freezes before it) |
+| Density, difficulty, level, release | none of their own. **Density is computed differently in training and generation** (8.2) |
+
+**What it predicts and how it is scored.** One of 81 combinations per step (each of four panels: nothing, tap, or
+freeze start), scored by surprise. A side output for freeze lengths is trained and no longer used.
+
+**Rules when choosing.** These are the dials sitting on its output.
+
+| # | Rule | Setting now | Recorded evidence | Verdict |
+|---|---|---|---|---|
+| 45 | Each chart asked for its own share of jumps and freezes | drawn from the human range | arrow-only judge 0.741 to 0.643 | earns its place |
+| 46 | Nudge towards jumps | 0.1 | without it 9.3% / 8.2% jumps (human 9.8% / 9.0%); no test of 0.1 itself | never measured |
+| 47 | Penalty on re-hitting a panel | 0 | it was 0.3, tuned to offset a freeze fault; once the fault was fixed it pushed repeats to 0.6 of human | **off: delete** |
+| 48 | Mirror a repeated bar | 5% of such bars | judge 0.886 to 0.877 | small gain |
+| 49 | Copy a returning bar | 0 | overshot (8.2% against human 6.6%) | **off: delete** |
+| 50 | Repeat a bar's jump-and-freeze shape | 12% / 50% of such bars | hard levels 44% to 61% (human 71%) | earns its place |
+| 51 | Fixed parts of 48-50 | look 1, 2, 4, 8 bars back; pull strength 4.0 | none | never measured |
+| 52 | Jump on a bar's first beat, hard levels | 0.3 | at 0.4: 10.8% to 15.2% (human 15.0%); at 0.3 "shows nothing of its own" | unclear |
+| 53 | **Instrument pushes** | freezes on sung notes, jumps on drum hits | freezes 3.8% to 4.6% of steps (human 4.9%). **Suspected harm: jumps that also start a freeze are 7% in the pipeline against 14-16% human, while the network alone is at the human rate** | mixed; **local app only** |
+| 54 | Never a held panel; never three feet | | none needed | plumbing |
+| 55 | Run-away guard | redraw up to 3 times if over 20% jumps or 15% freezes | origin only; how often it fires now: unknown | never measured |
+| 57 | Memory restart at 192 steps | | none | plumbing |
+
+**Is the arrow stage free of problems?** Mostly, by the measures we have: on 699 generated charts against the human
+charts of the same songs, no single arrow measure tells ours from human better than 0.62 (0.5 = cannot tell), and
+the network alone on human step positions matches human rates on most of them (its jump share is a little low, 6.5%
+against 7.8%, which is what rule 46 nudges). Three things qualify that:
+
+- Rule 53 is a suspected case of a dial introducing a fault the network does not have.
+- A correction to my message of 5:20 am: "jumps inside fast runs, 22% against 15%" is **not** the arrow network's
+  doing. Alone on human rhythms it writes 18.1% against the human 18.5%. The excess comes with our rhythms, whose
+  fast runs are longer than human ones (longest run of 8th notes or faster at hard levels: 76 steps against 62).
+- Nothing measures whether a freeze starts and ends where the sound does (section 7).
+
+## 7. Freeze lengths (`src/holdlen.py`; model h1)
+
+A small network picks one of 40 lengths for each freeze. **It gets no audio at all.** Its inputs are the gaps to
+the coming steps, the place in the beat, tempo, difficulty and the chart's two previous freeze lengths. Each group
+was tested (the previous lengths and the gaps matter most; the rest barely).
+
+| # | Rule | Recorded evidence | Verdict |
+|---|---|---|---|
+| 58 | Lengths from this network | a critic that recognised the old freezes 87% of the time fell to 64% | earns its place |
+| 59 | At most 0 / 2 / 3 / 4 / 4 other steps inside a freeze, by difficulty | the 99% marks of 46,563 human freezes | data-derived |
+| 60 | Three older freeze patches | each recognised by a critic 87-89% of the time | **off: delete** |
+| 61 | A held sung note forces a freeze of its length | King Kunta: ten of twelve levels end the passage on it | one song. **Local app only** |
+| 62 | Freezes end a beat before the audio ends | freezes past the end: 3 to 0 of 507 | bug fix. **Missing from the site's copy** |
+| 63 | A freeze ends a 16th before the next note on its panel | fixes freezes that never ended | bug fix |
+
+Your complaint "freezes not feeling timed correctly" most plausibly lives here: the network deciding the length
+never hears the note it is holding. The one yardstick built for it found no gap on test songs, which may mean the
+yardstick is too blunt. I still need one example of a freeze that felt wrong.
+
+## 8. Where training and generation disagree
+
+These are not rules; they are places where a network runs on something it was not trained on. Each one is a
+candidate cause of problems that no single stage shows when tested alone.
+
+1. **The rhythm network learns from the timing network's plain confidence and runs on the pushed one.** In training
+   the confidence comes with the real place-in-song inputs and no loudness push. At generation it comes with
+   "mid-song" throughout (rule 15) and the push added (rule 24). No measurement of the effect exists.
+2. **The arrow network's density input** is steps per second from first to last step in training, and steps per
+   second of "music with confident moments" at generation. No measurement exists.
+3. **The test harness is not the product.** It runs with the sound-start filter (20) and the relabelling (65) off
+   and the opening behaviour (15, 64) switched to the arcade one. One flag turns the filter and relabelling on
+   together, so until tonight nothing could measure the filter alone.
+4. **The site is not the local app.** The browser runs an older copy of the generator and never separates
+   instruments, so rules 25, 53, 61 and 62 do not run there. If you played your ten songs in the browser, you heard
+   a pipeline without vocal-led stretches; if in the local app, with them.
+5. **The settings file is two decisions behind the notebook.** It still names rhythm network b5 and loudness push
+   2.0; every test since Monday uses b11s and 1.0.
+
+## 9. What I propose
+
+**a. One uniform audit (not yet run).** Take the configuration that would ship (today's networks, the mixed rule,
+filter on, levels as asked). Switch each live rule off in turn: 20, 24, 28, 29, 32, 37, 25, 53, 46, 48, 50, 52, 45,
+58, plus "all arrow dials off" and "all rhythm rules off" together. Same 54 test songs, same random draws, same
+measures for every run: overlap, the judge, steps where nothing sounds, charts with a 6-second gap, how many levels
+a song offers, and on your 17 full songs the steps written in off-grid stretches. A rule whose removal changes
+nothing we can measure gets deleted. About 16 runs of 3-4 minutes. This replaces the historical numbers above with
+current ones measured one way.
+
+**b. Delete what is switched off** (rules 33, 36, 47, 49, 60, the step-by-step chooser's rules 42-44 if we drop that
+path, and the unused density input and freeze-length side output). No behaviour changes; the code gets smaller.
+
+**c. Replace rules with training where a rule fights an input.** The clearest cases: rule 15 (retrain the timing
+network without the place-in-song inputs), mismatch 8.1 (train the rhythm network on what it will actually see, or
+drop the push), rule 20 (if the audit shows the filter protects against steps over silence, teach that instead).
+
+**d. Tonight's two trainings** (running): the rhythm network with the sound itself added, and with the sound alone
+and no timing network. Note the precedent in section 6: letting the arrow network hear the sound bought nothing.
+
+**e. Output and loss, in the order I would try them.**
+1. *Partial credit for the rhythm network.* Alongside "which of 731 rhythms", also predict "which of the 24
+   positions get a step", so that being one step off counts as nearly right. Cheap: same data, same training time.
+2. *A more forgiving target for the timing network.* It is punished for a step 20 ms from the human's as if it had
+   missed. Fan-made charts are often that far off the sound, which may be why training on 4,265 more songs bought
+   nothing. Widen the blur or accept the best match within 20 ms.
+3. *Let the freeze network hear the song*, and predict where the freeze ends relative to the sound rather than a
+   bare length.
+4. *Drop the unused outputs* (the timing network's second score, the arrow network's length side output) and see
+   whether anything changes. Nothing recorded says they help.
+
+One idea I checked and dropped: that our charts, once quiet, stay quiet longer than human ones because the rhythm
+network never practises recovering from its own empty half bars. On the test songs it is not so: of rests of 4
+beats or more, 10% go on to 8 beats in ours against 14-21% in human charts.
+
+---
+
+## Appendix: every rule not in a table above
+
+| # | Rule | Status |
+|---|---|---|
+| 41 | A "density" argument that scales the step target | default 1.0; no evidence |
+| 42-44 | The older step-by-step rhythm chooser and its three groups of rules (candidate snapping, its own density dial and silence caps, vocal pushes) | runs only when asked for |
+| 56 | Arrow draw setting | neutral (1.0); 0.8 and 1.2 were both worse on the judge |
+| 67-69 | Difficulty names, title tidy-up, preview clip | plumbing |
+| 70-71 | Always write Ogg audio from the same decode; row layout | plumbing |
+| 72 | Cut long songs to arcade length | off: the joins did not sound good |
+| 73 | Instrument separation and its fixed loudness scales | no evidence for the scales; local app only |

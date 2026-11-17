@@ -53,7 +53,7 @@ if __name__ == "__main__":
             t = np.array(t) * 1000; print(f"    {B:2d} rows: {np.median(t[:20]):.2f} ms a call with few kept, {np.median(t[100:]):.2f} ms with 64-128 kept (typical {np.median(t):.2f})")
     # the whole-window network as exported today, for comparison (64 and 128 half bars in view)
     import glob
-    cur = sorted(glob.glob("/tmp/claude/2f28590c-0a60-4f62-ba3d-18ae8b4ea9a3/scratchpad/site/models/bars.*.onnx"))
+    cur = sorted(glob.glob("web/models/bars.*.onnx"))
     if cur:
         so = ort.SessionOptions(); so.intra_op_num_threads = 8; s = ort.InferenceSession(cur[0], so, providers=["CPUExecutionProvider"]); names = [i.name for i in s.get_inputs()]
         for Lw in (64, 128):

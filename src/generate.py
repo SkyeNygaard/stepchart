@@ -499,7 +499,7 @@ def timing_steps(mel, wav22, title, artist, music, meta, style="ddr_ac", seed=0,
         js, hs = style_shares(meta, slot, level, seed, title)
         fr = np.clip(np.round(t * FPS).astype(int), 0, len(events) - 1)
         rings = None if led is None else np.maximum.reduce([led["ring"][np.clip(fr + d, 0, len(events) - 1)] for d in (-1, 0, 1)])
-        todo.append(dict(t=t, beat=b, slot=slot, style=STYLES[style], nps=per_second(t), level=level,
+        todo.append(dict(t=t, beat=b, slot=slot, style=STYLES[style], nps=len(t) / max(float(t[-1] - t[0]), 1.0), level=level,     # (steps a second, first step to last: as the arrow network was trained, index.py)
                          freeze=None if rings is None else np.where(rings > 0, grid.beat_at(t + rings) - b, 0.0),   # a sung note that rings on: a freeze that long
                          on_sound=float(events[fr].mean()),
                          inst=None if flags is None or not any(meta.get("inst_bias", ())) else (lambda f, c: np.stack([~f[:, 0] & ~c, f[:, 3] & ~f[:, 0] & ~c], 1))(   # where the vocal carries, its

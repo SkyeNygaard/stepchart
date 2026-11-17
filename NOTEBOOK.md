@@ -3046,6 +3046,25 @@ freeze lengths from h1) is not on the site.
   *Proof asked of both:* `ident_cpu.py` on the processor - three test cuts x (test path, test with the filter, the
   app's path, the site's path) x (today's settings, the settings to be adopted), .sm files compared with those of
   the untouched tree.
+- **Cleanup, proofs and one change that is not neutral (11-17, 6:00 am).** `ident_cpu.py` against the untouched tree
+  (commit 47e809a): cleanup 1 (switched-off rules) and cleanup 2 (the switch split, the wide reach removed) each
+  give 24 of 24 chart files identical - 3 test songs x test / test with the filter / the app's path / the site's
+  path x today's settings / the settings to adopt. Commits e861a5f and ea16d53 on branch `cleanup`.
+  *Cleanup 3, the arrow network's density input as in its training* (steps a second from first step to last,
+  instead of per second of music with confident moments) is **not** neutral, as expected - and it moves the jump
+  count: over the same 24 files, jumps 1,447 -> 1,566 on the test path (+8%), 1,967 -> 2,161 on the site's path
+  (+10%); freezes about level. Reading (not yet tested): the network was being told a density lower than the one it
+  was trained with, wrote fewer jumps for it, and the "nudge towards jumps" (`jump_bias` 0.1, "without it 9.3% /
+  8.2% jumps, human 9.8% / 9.0%") was set to make up the difference - a dial tuned on a mismatch. *To measure on
+  the test cuts once the GPU is free:* jump share against human with the fixed input and the nudge at 0.1 and at 0;
+  the arrow-measures judge for both. If the fixed input alone lands on the human rate, the nudge goes.
+- **Skye, 6:00 am: "Yes"** - the ten songs were played on the upload page in the browser. So the play report of
+  11-16 describes the site's build: an older `generate.py` (before the felt-level code and `end_holds`), rhythm
+  network b5, loudness push 2.0, the sound-start filter on, the relabelling on, and no separated instruments -
+  hence no vocal-led stretches, no instrument pushes on arrows, no freezes on sung notes. Two consequences: the
+  site is rebuilt from `src/` once the cleanup is merged and the settings adopted (it is what Skye judges by); and
+  the three rules that need separated instruments have never run where Skye plays - the audit says what they are
+  worth, and unless that is clear they are removed, which also makes the app and the site one pipeline.
 
 ## Measuring mistakes made, so they are not repeated
 

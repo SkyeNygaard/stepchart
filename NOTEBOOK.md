@@ -3963,6 +3963,43 @@ freeze lengths from h1) is not on the site.
   sweeps: expected to stay short (its copying is 5 points short even in plain sight); if it does not, the three
   inputs were not needed.
   *Cost:* about 15 minutes of GPU.
+- **Revision sweeps, result (queue82; 11-17, 2:26 pm): the repeats rise without anything ranked and without losing
+  the 16ths, but slowly, and two rules fail.** f4, written at random over 32 passes, then K sweeps of a random 15%;
+  382 validation charts, two seeds.
+
+  | | agreement | a bar as the one before (33.4%) | as its sound-alike (60.9%) | judge | 
+  |---|---|---|---|---|
+  | f4, no sweeps | 0.687 | 23.6% | 51.7% | 0.797 |
+  | f4, 8 sweeps | 0.695 | 24.6% | 53.6% | 0.794 |
+  | f4, 16 sweeps | 0.695 | 26.2% | 55.2% | 0.769 |
+  | f4, 32 sweeps | 0.692 | 28.4% | 57.4% | 0.755 |
+  | f4, 64 sweeps | 0.691 | 29.7% | 59.7% | 0.704 |
+  | f2, 32 sweeps | 0.694 | 22.9% | 54.0% | 0.770 |
+  | rule at 32 | 0.700 | 28-38% | 57-65% | |
+
+  At 32 sweeps: both repeat measures pass, by 0.4 points each. Agreement **fails** (0.692; sweeps do not move it).
+  Steps per human step by level band 1.03 / 0.99 / **0.94 / 0.88**: **fails** at the two top bands (no sweeps: 1.06
+  / 1.01 / 0.93 / 0.85). Hard 16ths: official arcade 13.4 -> 10.4, ITG 6.9 -> 6.9, community 8.6 -> 7.5 pass (home
+  versions 11.4 -> 6.5, as before). Runaway rule: from 32 to 64 sweeps the bar measure rises 1.3 points (pass), the
+  sound-alike measure 2.3 (fails by 0.3) - still below the human at 64, about 2 points gained per doubling, not
+  levelled off. f2 with sweeps stays short on the bar measure (22.9%), as predicted: the three inputs were needed.
+  *Reading.* Revision works in the direction the copying check said it would and costs nothing in rare rhythms,
+  but 64 sweeps (about 100 passes in all) still fall short of a human's repeats, and where it ends is unknown. Two
+  things it does not touch: agreement stays at 0.69 - where every network that listens for itself has sat today at
+  an honest draw (f1s 0.688 left to right, f2 0.690, f4 0.687-0.695), under the two-stage rhythm with the timing
+  network (0.704) - and dense charts come out thin (community Challenge 0.87 of the human's steps; with the
+  human chart in view 1.00). What the ranked orders added on top of this was a cooler draw.
+- **Plan: the two conditions that differ from the copying check (queue83; written 11-17, 2:30 pm, before it
+  runs).** The branch the last plan named. *What.* f4 at random over 32 passes (no sweeps, two seeds), three times:
+  told the human chart's OWN style instead of one drawn per song (`OWN=code`); given the HUMAN's easier chart
+  instead of its own (`OWN=below`); both. Agreement, repeats and steps per human step by level band. Neither is
+  available to the generator - this is a measurement of where the thin top levels and the 0.69 come from, not a
+  candidate. *What each outcome means.* The human's easier chart restores the top bands -> the shortfall compounds
+  up the chain of levels, and the order of writing levels (or what is passed between them) is the thing to
+  change. Its own style restores them -> how busy a chart is for its level is carried by the style, and a style
+  drawn at random per song is the wrong draw (it could be drawn per family and level, or the chart's busyness
+  taken from the song). Neither -> the network itself under-fills dense charts when it starts from nothing.
+  *Cost:* about 5 minutes.
 
 ## Measuring mistakes made, so they are not repeated
 

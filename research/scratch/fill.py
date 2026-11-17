@@ -28,6 +28,7 @@ ck0 = torch.load("runs/s_base/best.pt", map_location="cpu", weights_only=False);
 V = len(vocab); tok_of = {int(k): i for i, k in enumerate(vocab)}; MASK, NONE, EXTRA = V, V + 1, P + 3; vp = np.maximum(vocab, 0).astype(np.int64)
 BITS = torch.from_numpy(fine_lib.bits_of(vp))
 key = lambda r: (r["song"], r["slot"], int(r["meter"]), int(r["b0"]), len(r["pat"]))
+OWN = os.environ.get("OWN", "")                 # evaluate only: "code" and/or "below" = told the human chart's own style / given the human's easier chart
 POINT = bool(os.environ.get("POINT"))     # f4: each half bar is also handed the bar before, the bar after and its later sound-alike (set by load() from the saved network)
 
 
@@ -177,12 +178,12 @@ def evaluate(name, ways, n_songs, seeds, panel="val"):
         out = {}; rng = np.random.default_rng(seed)
         for s in keep:
             code = int(rng.choice(bars.NSTYLE, p=st["share"])) + 1
-            for r in by[s]: r["code"] = code
+            for r in by[s]: r["code"] = r.setdefault("own", r["code"]) if "code" in OWN else code       # OWN=code: the human chart's own style (a measurement, not a candidate)
         for depth in range(max(len(v) for v in todo.values())):
             batch = [todo[s][depth] for s in keep if len(todo[s]) > depth]; charts = []
             for r in batch:
                 prev = todo[r["song"]][depth - 1] if depth else None
-                charts.append(dict(r, below=np.zeros_like(r["below"]) if prev is None else bars.below_feats(out[id(prev)], prev["b0"], prev["meter"], len(r["pat"]), r["b0"], P)))
+                charts.append(dict(r) if "below" in OWN else dict(r, below=np.zeros_like(r["below"]) if prev is None else bars.below_feats(out[id(prev)], prev["b0"], prev["meter"], len(r["pat"]), r["b0"], P)))   # OWN=below: the human's easier chart
             for r, w in zip(batch, write(charts, seed)): out[id(r)] = np.asarray(w, np.int64)
         return [out[id(r)] for r in R]
     for way in ways:

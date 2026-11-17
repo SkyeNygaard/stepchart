@@ -10,6 +10,9 @@
   <shape>_<noise>_<N>   N passes, surest first with a noise of that size on "how sure": fade = large at first, none at the
               end (mg16 is fade_4.5_16: loose early, strict late); grow = none at first, large at the end (the surest
               sections first, the rest more freely); flat = the same throughout
+  e<shape>_<noise>_<N>  the same, but "how sure" is how sure the network is of the HALF BAR (how narrow its chances are there),
+              whatever rhythm was drawn. Ordering by the draw's own likelihood keeps likely rhythms and throws rare ones back
+              (a cooler draw in disguise: occasional 16th notes vanish); ordering by the place draws every rhythm at its true rate
   python research/scratch/fill2.py <fill-in network> <way> [...] [songs=120] [seeds=2] [panel=val|valx]"""
 import sys, math, os
 sys.path[:0] = ["src", "research/scratch"]
@@ -35,8 +38,9 @@ def scores(m, rs, tk, a0, guide=None):
 
 
 def settle(m, rows, toks, N, pick, g):
-    """Every hidden half bar of toks settled in N passes; pick(k, N, sure, g) -> the order in which this pass's draws are
-    kept (an equal share is kept per pass)."""
+    """Every hidden half bar of toks settled in N passes; pick(k, N, sure, g, doubt) -> the order in which this pass's
+    draws are kept (an equal share is kept per pass). sure: how likely the network found each DRAW; doubt: how unsure it
+    is of each half bar whatever was drawn (the spread of its chances over all rhythms, in nats)."""
     segs = [(i, a) for i, r in enumerate(rows) for a in range(0, len(r["tok"]), CTX)]
     for b in range(0, len(segs), 64):
         sg = segs[b:b + 64]; rs = [rows[i] for i, _ in sg]; a0 = [a for _, a in sg]; n = [min(len(r["tok"]) - a, CTX) for r, a in zip(rs, a0)]
@@ -46,7 +50,8 @@ def settle(m, rows, toks, N, pick, g):
                 hid = np.flatnonzero(toks[i][a:a + nn_] == MASK)
                 if not len(hid): continue
                 draw = (lp[j, hid] + g.gumbel(size=(len(hid), V))).argmax(1); take = int(math.ceil(len(hid) / (N - k)))
-                keep = pick(k, N, lp[j, hid, draw], g)[:take]; toks[i][a + hid[keep]] = draw[keep]
+                q = lp[j, hid]; doubt = -(np.exp(q) * np.where(np.isfinite(q), q, 0.0)).sum(1)
+                keep = pick(k, N, lp[j, hid, draw], g, doubt)[:take]; toks[i][a + hid[keep]] = draw[keep]
     return toks
 
 
@@ -54,12 +59,13 @@ def decode(m, rows, way, seed):
     order, num = (way.rstrip("0123456789"), int(way[len(way.rstrip("0123456789")):] or 0)) if "_" not in way else (way, 0); g = np.random.default_rng(seed)
     blank = lambda: [np.full(len(r["tok"]), MASK, np.int64) for r in rows]
     if order == "prop":
-        return [fill.vp[t] for t in settle(m, rows, blank(), num, lambda k, N, sure, g: np.argsort(-(sure + g.gumbel(size=len(sure)))), g)]
+        return [fill.vp[t] for t in settle(m, rows, blank(), num, lambda k, N, sure, g, *_: np.argsort(-(sure + g.gumbel(size=len(sure)))), g)]
     if order == "mg":
-        return [fill.vp[t] for t in settle(m, rows, blank(), num, lambda k, N, sure, g: np.argsort(-(sure + 4.5 * (1 - (k + 1) / N) * g.gumbel(size=len(sure)))), g)]
+        return [fill.vp[t] for t in settle(m, rows, blank(), num, lambda k, N, sure, g, *_: np.argsort(-(sure + 4.5 * (1 - (k + 1) / N) * g.gumbel(size=len(sure)))), g)]
     if way.count("_") == 2:
-        shape, tau, N = way.split("_"); tau, N = float(tau), int(N); size = {"fade": lambda k: 1 - (k + 1) / N, "grow": lambda k: k / N, "flat": lambda k: 1.0}[shape]
-        return [fill.vp[t] for t in settle(m, rows, blank(), N, lambda k, N_, sure, g: np.argsort(-(sure + tau * size(k) * g.gumbel(size=len(sure)))), g)]
+        shape, tau, N = way.split("_"); tau, N = float(tau), int(N); by_place = shape.startswith("e"); shape = shape[1:] if by_place else shape
+        size = {"fade": lambda k: 1 - (k + 1) / N, "grow": lambda k: k / N, "flat": lambda k: 1.0}[shape]      # e...: order by how sure the network is of the PLACE, not of the draw
+        return [fill.vp[t] for t in settle(m, rows, blank(), N, lambda k, N_, sure, g, doubt: np.argsort(-((-doubt if by_place else sure) + tau * size(k) * g.gumbel(size=len(sure)))), g)]
     if order in ("rev", "rnd"):
         if not AR:                                              # the left-to-right network, once
             bars.CTX = 128; AR["m"], AR["ck"] = bars.load_model("f1s", dev); AR["m"].feat.tabulate(dev)
@@ -79,7 +85,7 @@ def decode(m, rows, way, seed):
                 like = [g.random(len(t)) for t in toks]
             for t, l in zip(toks, like):
                 t[np.argsort(l)[:int(round(len(t) * num / 100))]] = MASK
-            toks = settle(m, rows, toks, 8, lambda k, N, sure, g: g.permutation(len(sure)), g)
+            toks = settle(m, rows, toks, 8, lambda k, N, sure, g, *_: g.permutation(len(sure)), g)
         return [fill.vp[t] for t in toks]
     return plain_decode(m, rows, way, seed)
 

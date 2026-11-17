@@ -3764,6 +3764,71 @@ freeze lengths from h1) is not on the site.
   where the same network on human grids writes 0.99. So I expect (b) to fail; four songs do not settle it.
   *Boring outcome:* level on everything except too few steps.
   *Cost:* 3 runs of about 2 minutes and the measures: about 15 minutes of GPU.
+- **The fill-in network in the whole generator, result (g1; queue79; 11-17, 12:46 pm): three rules of six - level or
+  better on overlap, long rests, critic and fast streams with four rules gone; too plain at the hard levels.** 62
+  test songs, 231 charts, seeds 0-2, `fade_4.5_16`, against the cleaned pipeline (`dwn0-2`). A run of 62 songs took
+  2 minutes (the cleaned pipeline 3).
+
+  | three-seed mean | cleaned pipeline | fill-in generator | dwn's seeds differ by | rule |
+  |---|---|---|---|---|
+  | overlap (of our steps on a human step / of the human's written) | 0.719 (0.739 / 0.715) | 0.731 (0.766 / 0.717) | 0.008 | (a) pass, higher |
+  | steps per human step, Beginner-Easy / Medium / Hard-Challenge | 0.96 / 0.99 / 0.99 | 0.96 / 0.98 / **0.93** | 0.03 | (b) **fails** at the hard levels |
+  | judge / its rhythm part / its arrow part | 0.691 / 0.660 / 0.630 | **0.742 / 0.716** / 0.653 | 0.014 | (c) **fails** on the judge |
+  | whole-chart critic | 0.606 | 0.579 | 0.036 | (c) better |
+  | charts of 231 with a rest over 6 s / 8 s / 10 s | 15.7 / 9.0 / 3.3 | **8.3 / 3.3 / 2.3** | 3 / 2 / 1 | (d) pass, halved |
+  | bars written as the bar that sounds most alike, levels 10-13 / 14+ (human 63 / 57%) | 53 / 44% | 52 / 47% | | (e) **fails**: not higher at 10-13 |
+  | longest unbroken fast stream, up to Medium (human 2.57) | 2.69 | 2.90 | 0.35 | (f) pass - with no stamina budget |
+
+  By difficulty: Hard x0.94 with 6.4% of steps on 16th notes (human 12.5%, cleaned pipeline 8.4%); Challenge x0.89
+  with 9.4% (human 15.1%, cleaned pipeline 15.0%). The densest third of hard charts x0.88. Elsewhere it holds
+  or gains without its rule: steps following the song's intensity 0.757 up to Medium (cleaned 0.723, human 0.76)
+  with no loudness push; a step on beat 1 where a new layer enters 91 / 92 / 91 / 91% by level band (cleaned 83 /
+  90 / 89 / 87, human 89 / 95 / 93 / 92); bar-to-bar likeness at the hard levels 0.31 (cleaned 0.40, human 0.31).
+  Strong sounds left without a step: no change.
+  *Verdict by the plan:* not a replacement as it stands. The plan's reading for (b) was "it needs to be told how
+  busy to be". That turned out wrong - next entry.
+- **Why it was plain at the top: not the grid, not the release - the settling rule (11-17, 1:05 pm; diagnostics on
+  the GPU and the processor, each a minute or two).** (1) Each song asked in its own release's style (`pack=own`,
+  seed 0): Hard 16ths 5.9% as before. Not it. (2) The sound shifted against the grid on the validation charts
+  (`SHIFT=`, in slices of 1/48 beat, about 8 ms): two slices cost the hard levels a quarter of their 16ths (22.7%
+  -> 16.3% at 10-13) and steps (0.98 -> 0.85). The network IS sensitive to a grid that is off - and I told Skye
+  that fitted. (3) Then measured what I should have measured first: on the 41 steady-tempo test songs our steps
+  sit a median +0.5 ms from the human chart's nearest 16th line, every song within one slice. **The grid was never
+  off on these songs; (2) was a true fact about the wrong question.** (4) By level band on the validation
+  charts, human grids (`fill_bands.py`): `fade_4.5_16` writes 4.2% 16ths at levels 6-9 where the human has 7.7%
+  and random order writes 7.3%; at 14+ it writes 0.93 of the human's steps. **Where 16ths are occasional, the
+  rule throws half of them away.** It keeps the draws the network found LIKELIEST, so a rare rhythm, drawn at its
+  true rate, is put back and drawn again until something commoner comes up: a cooler draw in disguise - which is
+  also where part of its agreement came from (the control of 12:25 said as much from the other side).
+  *The repair is in the order, not in a dial:* rank by how sure the network is of the PLACE (how narrow its
+  chances are there), whatever was drawn, and keep the draw as it fell (`efade_0_N`: no noise at all).
+
+  | validation charts, one seed, style once | agreement | bar as the one before (33.4%) | half bar as its sound-alike (60.9%) | steps per human step, levels 6-9 / 10-13 / 14+ | 16ths: human 7.7 / 25.2 / 39.0% |
+  |---|---|---|---|---|---|
+  | by the draw, fading noise, 16 passes (`fade_4.5_16`) | 0.721 | 33.8% | 65.6% | 1.00 / 0.98 / 0.93 | 4.2 / 22.7 / 35.8 |
+  | at random, 16 passes | 0.681 | 19.5% | 49.4% | 1.02 / 0.94 / 0.81 | 7.3 / 21.9 / 30.0 |
+  | by the place, 16 passes (`efade_0_16`) | 0.707 | 28.2% | 57.7% | 1.03 / 1.03 / 0.99 | 6.5 / 24.9 / 39.7 |
+  | by the place, 32 passes | 0.704 | 32.7% | 61.4% | 1.01 / 0.97 / 0.98 | 5.0 / 22.5 / 40.0 |
+  | by the place, 64 passes | 0.707 | 34.3% | 65.3% | 1.00 / 1.02 / 1.03 | 5.6 / 26.0 / 42.3 |
+  | by the place, one half bar per pass | 0.706 | 39.5% | 68.3% | 1.00 / 0.96 / 1.03 | 4.9 / 20.8 / 41.9 |
+  | by the place with noise 1 / 2 / 4.5, 16 passes | 0.698 / 0.698 / 0.695 | 21.5 / 20.9 / 19.6% | 52 / 51 / 50% | top band 0.86 / 0.85 / 0.84 | |
+
+  *Reading.* Ranked by the place, the chart has the human's steps and 16ths at every level, top included, with no
+  noise and no dial but the number of passes - and that number sets how much it repeats (28% at 16 passes, 33% at
+  32, 34% at 64, 40% at one per pass): more passes, each choice sees more of the chart, more gets copied. 32
+  passes sits on the human rate of both repeat measures. Its agreement is 0.704-0.707: level with today's rhythm
+  stage (0.704), and 0.015 under the by-the-draw recipe - the price of not cooling the draw. **So the 0.717 I
+  called "ahead" this morning was partly a cooler draw; the honest standing is: level on agreement, with the
+  repeats and the step counts of a human chart, no timing network and four rules fewer.** One seed each; the
+  16ths at levels 6-9 wobble between 4.9 and 6.5 across pass counts and want a second seed before I lean on them.
+- **Plan: the generator again with the place-ranked settling (g2; queue80; written 11-17, 1:10 pm, before it
+  runs).** Exactly g1 with `WAY=efade_0_32`; the same 62 test songs, seeds 0-2, the same six rules against
+  `dwn0-2`, the same measures. *Why:* the one thing g1 failed for good reason - hard levels too plain - has a
+  cause and a repair found on validation charts; this is the held-out check of the repair. *What I expect:* (b)
+  and the 16ths recover; overlap falls back towards the cleaned pipeline's (the cooler draw was worth about 0.01);
+  (c) the judge still worse (it keys on rhythm counts); (e) unknown. *Honest note:* it is the second look at
+  these test songs for this stage; a third would need fresh songs. *Cost:* about 4 minutes a run (32 passes), 20
+  with the measures.
 
 ## Measuring mistakes made, so they are not repeated
 

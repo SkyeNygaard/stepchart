@@ -7,7 +7,7 @@ bars.inputs, bars.rhythm_steps and free_run.py are used as they are.
   second_job(weight, rows)    training only: the listening layers also learn, from the sound and the level alone, on which of
                               the 24 positions the human chart steps (what the timing network learns, on the grid)
   hearing(model, rows, dev)   how well that second output ranks a half bar's positions, next to the timing network's opinion"""
-import sys, pathlib
+import sys, pathlib, os
 sys.path[:0] = ["src", "research/scratch"]
 import numpy as np, torch, torch.nn as nn, torch.nn.functional as F, bars
 S, M, P, E, DATA = 96, 4, 24, 32, "data/bars24hf"
@@ -32,7 +32,8 @@ class Front(nn.Module):
             m = (num >= first) & (num < first + len(mel)); x[m] = mel[num[m] - first]
         x = (torch.from_numpy(x).to(idx.device).float() * (12 / 255) - 6.0 - 2.1) / 2.0          # back to the stored units, then place.MEL_MEAN / MEL_STD
         h = self.conv[:-1](x.transpose(1, 2))                    # position k sits on slice M + 4k: the last layer reads slices M - 2 + 4k .. M + 1 + 4k
-        return self.conv[-1](h[:, :, M - 2:M - 2 + S]).transpose(1, 2).reshape(len(num), P * E)
+        d = int(os.environ.get("SHIFT", 0))                       # a test: the sound read d slices late (+) or early (-) against the grid, |d| <= 2
+        return self.conv[-1](h[:, :, M - 2 + d:M - 2 + d + S]).transpose(1, 2).reshape(len(num), P * E)
 
     def tabulate(self, dev):                                     # writing charts: every stored half bar is read once, not once per half bar written
         with torch.no_grad():

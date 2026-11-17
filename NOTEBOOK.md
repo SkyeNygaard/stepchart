@@ -3829,6 +3829,87 @@ freeze lengths from h1) is not on the site.
   (c) the judge still worse (it keys on rhythm counts); (e) unknown. *Honest note:* it is the second look at
   these test songs for this stage; a third would need fresh songs. *Cost:* about 4 minutes a run (32 passes), 20
   with the measures.
+- **The generator with the place-ranked settling, result (g2; queue80; 11-17, 1:13 pm): two rules of six - the
+  repair did not carry over.** The same 62 test songs, 231 charts, seeds 0-2, `efade_0_32`.
+
+  | three-seed mean | cleaned pipeline | g1 (by the draw, 16 passes) | g2 (by the place, 32 passes) | rule for g2 |
+  |---|---|---|---|---|
+  | overlap (of our steps on a human step / of the human's written) | 0.719 (0.739 / 0.715) | 0.731 (0.766 / 0.717) | 0.713 (0.754 / 0.696) | (a) pass, by 0.002 |
+  | steps per human step, Beginner-Easy / Medium / Hard-Challenge | 0.96 / 0.99 / 0.99 | 0.96 / 0.98 / 0.93 | **0.91** / 0.98 / **0.94** | (b) **fails** at both ends |
+  | judge / its rhythm part | 0.691 / 0.660 | 0.742 / 0.716 | **0.803 / 0.790** | (c) **fails**, worse than g1 |
+  | whole-chart critic | 0.606 | 0.579 | 0.586 | (c) fine |
+  | charts of 231 with a rest over 6 s / 8 s / 10 s | 15.7 / 9.0 / 3.3 | 8.3 / 3.3 / 2.3 | 4.7 / 1.7 / 0.3 | (d) pass, a third of the cleaned pipeline's |
+  | bars written as the bar that sounds most alike, levels 10-13 / 14+ (human 63 / 57%) | 53 / 44% | 52 / 47% | **38 / 32%** | (e) **fails**, far lower |
+  | longest unbroken fast stream, up to Medium (human 2.57) | 2.69 | 2.90 | 3.29 (one seed 4.58) | (f) **fails** by the rule, on one seed |
+  | steps on 16th notes, Hard and Challenge (human 13.0%) | 9.6% | 6.8% | 7.5% | |
+  | bars that repeat an earlier bar's rhythm, up to Medium / Hard up (human 23.5 / 28.5) | 23.1 / 28.8 | 20.8 / 29.7 | **17.9 / 24.0** | |
+
+  What I expected and wrote down: (b) and the 16ths recover. They did not (16ths 6.8 -> 7.5%, the human 13.0), and
+  the chart repeats itself LESS than a human's where the validation table said "on the human rate".
+- **Why the prediction was wrong, and what is actually short (11-17, 1:20 pm; five checks, each a minute or less;
+  the validation charts, human grids).**
+  1. *Not songs whose tempo moves.* On the 39 test songs with one steady human tempo, Hard charts carry 5.6% 16ths
+     (g2) against the human 12.1% - the same shortfall (cleaned pipeline 6.9%, g1 5.3%).
+  2. *Not the generator.* `fill_bands.py ... by=style`: the validation charts by family of releases and difficulty
+     instead of by level band. With `efade_0_32`, Hard charts are short of 16ths in EVERY family: official arcade
+     13.4% -> 8.5% (10 charts), home versions 11.4 -> 2.6 (17), ITG 6.9 -> 4.7 (19), community 8.6 -> 5.4 (36); ITG
+     Challenge 17.2 -> 11.4. Only community Challenge is right (34.6 -> 33.0, 57 charts) - and those 57 charts ARE
+     the "levels 14+" band whose 40.0% against 39.0% I read as "recovered at the top". The test songs are all
+     official arcade. (Mistake 42.)
+  3. *Not the stock of 731 rhythms.* Under half a percent of human half bars fall outside it, and they hold none
+     of the 16ths.
+  4. *The network's own chances are about right; every order that ranks takes the 16ths away.* The same split,
+     Hard charts, 16ths written: drawn in one pass (`once`) 10.3 / 5.9 / 6.2 / 8.3; at random over 32 passes 11.1 /
+     7.4 / 7.6 / 8.1 (human 13.4 / 11.4 / 6.9 / 8.6; whole training set 11.9 / 8.3 / 11.8 / 13.0); by the place 8.5
+     / 2.6 / 4.7 / 5.4. Ranking by sureness settles the plain, predictable places first; the doubtful places -
+     where an occasional 16th lives - are then drawn into a chart that already looks plain. Where 16ths are the
+     norm the same pull goes the other way (community Challenge: at random 28.9%, by the place 33.0%). So ranking
+     by the place is also a sharpening, of the chart towards its commonest texture; ranking by the draw sharpened
+     each choice. Twelve orders tried today; what they share is the job I gave them - to supply the repetition.
+  5. *The repetition is short in the network itself* (`fill_copy.py`: a share of half bars hidden at random with
+     the human's chart around them, one rhythm drawn per hidden half bar; among those whose would-be source is in
+     view, how often the draw equals the source against how often the human's own half bar does, same places).
+
+     | hidden | the bar before | the bar after | the earlier sound-alike (a pointer is handed in) | a later sound-alike (no pointer) | Hard: 16ths |
+     |---|---|---|---|---|---|
+     | 15% | 48.0% -> 43.5% | 50.0 -> 44.1 | 59.8 -> 59.3 | 56.0 -> 49.8 | 10.4 -> 10.9 |
+     | 50% | 48.4 -> 43.5 | 48.6 -> 43.5 | 60.5 -> 60.2 | 58.5 -> 51.2 | 10.4 -> 10.4 |
+     | 85% | 48.3 -> 42.9 | 48.9 -> 43.7 | 60.7 -> 60.6 | 60.3 -> 53.7 | 10.3 -> 10.3 |
+     | 97% | 48.0 -> 43.1 | 49.2 -> 43.8 | 62.2 -> 62.3 | 61.1 -> 54.2 | 10.3 -> 10.0 |
+
+     (human -> network; 792 validation charts, 1,200-21,000 places a cell.) With the human chart in view the 16ths
+     are exact, and the one source the network is HANDED - the earlier sound-alike, its rhythm fed in as an input -
+     it copies at exactly the human rate. The three it must find by attention it copies 5-7 points too seldom, at
+     every share hidden. Written from nothing those shortfalls compound (a chart that repeats little reads as a
+     chart that does not repeat): a bar as the one before 23.6% with the exact sampler (one half bar a pass, at
+     random) against 33.4%. And the pointer only points backwards, so in any order but left to right half the
+     pairs cannot use it (as its sound-alike: left to right 59.3%, at random 53.6%, human 60.9%).
+  *Standing.* The fill-in network hears as well as the timing network, sets its own step counts, and has the
+  right 16ths; what it lacks is copying it has to find for itself. The orders were a patch on that. **Reset: fix
+  it in the network's inputs and training, then settle at random - an order that takes nothing away.**
+- **Plan: hand the network every source it should copy (f4; queue81; written 11-17, 1:25 pm, before it trains).**
+  *What.* f2's recipe and data unchanged (14,016 charts of 4,152 songs, 6,000 steps, about 35 minutes) plus three
+  inputs per half bar, each the rhythm at another half bar as known so far (hidden if not yet settled), exactly as
+  the earlier sound-alike is fed today: the half bar one bar before, the one one bar after, and the later half
+  bar that names this one as its sound-alike (with how alike). `POINT=1`; off, the code path is f2's (identity
+  check: `once` on f2 gives the same line as before).
+  *Why.* Check 5: copying is calibrated exactly where the source is an input and 5-7 points short where it is not.
+  *Measures and rules, fixed now.* (i) `fill_copy.py`: all four sources within 2 points of the human at 15 / 50 /
+  85 / 97% hidden (f2: -5, -5, 0, -7). (ii) Written from nothing on the 382 validation charts, at random over 32
+  passes (`rand32`, two seeds; f2 beside it, same seeds): a bar as the one before at least 28% (human 33.4%; f2
+  about 19-21%), as its sound-alike at least 57% (60.9%), steps per human step 0.95-1.05 in every level band,
+  agreement at least 0.700 (today's rhythm stage 0.704; f2 0.694). (iii) `by=style`: 16ths on Hard charts within a
+  quarter of the human's in the four families (f2 at random passes this already; it must not be lost). Also
+  shown, no rule: `once`, `rand64`, `rand0` (one seed), `efade_0_32`.
+  *What each outcome means.* (i) and (ii) pass -> the order question is closed (random, nothing ranked); next is
+  the generator on VALIDATION songs against the cleaned pipeline there, and the test songs once more only at the
+  end. (i) passes, (ii) fails -> copying is right in plain sight but lost when starting from nothing: measure
+  `rand0`; if that passes it is the number of passes, if not the first draws need revising. (i) fails -> an input
+  is not enough; the longer training is next (f2 was still gaining at 5,000 of 6,000 steps, training and validation
+  loss level - not overfitted).
+  *Not closed by this:* f3's "more songs made no difference" was at equal, short training; a network that is still
+  gaining cannot show what more data is worth. That question reopens with the longer training.
+  *Cost:* 35 minutes of training, about 10 of scoring.
 
 ## Measuring mistakes made, so they are not repeated
 
@@ -4037,6 +4118,12 @@ Added after the README snapshot (2026-11-15):
     process list, by luck of having printed it. *Lesson: before stopping or reordering anything, list what is
     running, not what the plan says should be; and a queue that takes the GPU waits until no job of the project is
     alive, whatever its name.*
+42. **A table by level band hid a shortfall, and I predicted a test from it** (11-17). "By the place" had the
+    human's 16ths "at every level, top included" - true of four level bands, false of Hard charts in every family
+    of releases: the top band was 57 community Challenge charts, where 16ths are the norm. The test songs are all
+    official arcade. I wrote "(b) and the 16ths recover"; they did not. *Lesson: before predicting a test set from
+    a validation table, split the table by what the test set is made of; and one seed that "wobbles between 4.9
+    and 6.5" in the band that matters is the finding, not a footnote.*
 
 ## Open questions the README names
 

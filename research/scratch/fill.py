@@ -28,23 +28,43 @@ ck0 = torch.load("runs/s_base/best.pt", map_location="cpu", weights_only=False);
 V = len(vocab); tok_of = {int(k): i for i, k in enumerate(vocab)}; MASK, NONE, EXTRA = V, V + 1, P + 3; vp = np.maximum(vocab, 0).astype(np.int64)
 BITS = torch.from_numpy(fine_lib.bits_of(vp))
 key = lambda r: (r["song"], r["slot"], int(r["meter"]), int(r["b0"]), len(r["pat"]))
+POINT = bool(os.environ.get("POINT"))     # f4: each half bar is also handed the bar before, the bar after and its later sound-alike (set by load() from the saved network)
+
+
+def later_twin(twin, alike):
+    """Per half bar: the later half bar that names it as its sound-alike (the most alike, if several), -1 if none; how alike."""
+    twin = np.asarray(twin); o = np.argsort(alike, kind="stable"); o = o[twin[o] >= 0]; t2 = np.full(len(twin), -1, np.int64); a2 = np.zeros(len(twin), np.float32)
+    t2[twin[o]] = o; a2[twin[o]] = np.asarray(alike)[o]            # the most alike is written last and stays
+    return t2, a2
 
 
 def prepare(rows):
     twins = pickle.load(open(f"{DATA}/sound_twins.pkl", "rb")); bars.link(rows, P)
     for r in rows:
         r["tok"] = np.array([tok_of.get(int(x), 0) if x >= 0 else 0 for x in r["pat"]], np.int64); r["code"] = bars.style_code(r["pat"], r["slot"], st, P)
-        r["twin"], r["alike"] = twins[key(r)]; r["idx"] = r["feats"][:, 0, 0].astype(np.float32)
+        r["twin"], r["alike"] = twins[key(r)]; r["idx"] = r["feats"][:, 0, 0].astype(np.float32); r["twin2"], r["alike2"] = later_twin(r["twin"], r["alike"])
 
 
 def net():
-    return fine_lib.build(V, len(PACK_INDEX), P, EXTRA, 256, 6, C=1).to(dev)
+    m = fine_lib.build(V, len(PACK_INDEX), P, EXTRA, 256, 6, C=1)
+    if POINT:
+        m.more = torch.nn.ModuleList([torch.nn.Embedding(V + 2, 256) for _ in range(3)]); m.sim2 = torch.nn.Linear(2, 256)
+    return m.to(dev)
+
+
+def load(name):
+    """The trained network `name`, ready to write; with the extra pointers if it was trained with them."""
+    global POINT
+    ck = torch.load(f"runs/{name}/best.pt", map_location="cpu", weights_only=False)["model"]; POINT = any(k.startswith("more.") for k in ck)
+    m = net(); m.load_state_dict(ck); m.eval(); return m
 
 
 def run(m, x):
     """bars.Bars with nothing hidden from view: every half bar sees every other. x: pack_rows' list."""
     m.feat.meter = x[7]
     h = m.feat(x[0]) + m.prev(x[1]) + m.ref(x[2]) + m.refsim(x[3]) + m.pos(x[4]) + m.phase(x[5])
+    if POINT:
+        h = h + m.more[0](x[12]) + m.more[1](x[13]) + m.more[2](x[14]) + m.sim2(x[15])
     h = h + (m.slot(x[6]) + m.meter(x[7]) + m.pack(x[8]) + m.fam(x[9]) + m.code(x[10])).unsqueeze(1)
     return m.out(m.norm(m.tf(h, src_key_padding_mask=x[11])))
 
@@ -54,6 +74,7 @@ def pack_rows(rows, toks, a0s, drop=None, code=None):
     B = len(rows); L = CTX      # always the full window: on this GPU every new batch length is compiled and kept, and training ran out of memory inside 300 steps
     feat = np.zeros((B, L, 2 * P + EXTRA), np.float32); tok = np.full((B, L), MASK, np.int64); ref = np.full((B, L), NONE, np.int64); refsim = np.zeros((B, L, 2), np.float32)
     pos = np.zeros((B, L), np.int64); phase = np.zeros((B, L), np.int64); pad = np.ones((B, L), bool); meta = np.zeros((5, B), np.int64)
+    bef, aft, ref2 = (np.full((B, L), NONE, np.int64) for _ in range(3)); sim2 = np.zeros((B, L, 2), np.float32)
     for i, (r, t, a) in enumerate(zip(rows, toks, a0s)):
         n = min(len(r["tok"]) - a, L); idx = np.r_[r["idx"], 0.0]
         feat[i, :n, 0] = idx[a:a + n]; feat[i, :n, P] = idx[a + 1:a + n + 1]         # the store numbers of this half bar and the next (fine_lib.Front)
@@ -62,9 +83,12 @@ def pack_rows(rows, toks, a0s, drop=None, code=None):
         tw = r["twin"][a:a + n]; has = tw >= a                    # the earlier half bar that sounds most alike, if it lies inside the window
         ref[i, :n] = np.where(has, t[np.maximum(tw, 0)], NONE); refsim[i, :n] = np.stack([r["alike"][a:a + n] * has, has], 1)
         pos[i, :n] = np.minimum(np.arange(a, a + n), 255); phase[i, :n] = (r["b0"] + np.arange(a, a + n)) % 8
+        if POINT:                                                   # as known so far, inside the window: one bar before, one bar after, the later sound-alike
+            j = np.arange(a, a + n); at = lambda q, ok: np.where(ok, t[np.clip(q, 0, len(t) - 1)], NONE); t2 = r["twin2"][a:a + n]; has2 = (t2 >= a) & (t2 < a + n)
+            bef[i, :n] = at(j - 2, j - 2 >= a); aft[i, :n] = at(j + 2, j + 2 < a + n); ref2[i, :n] = at(t2, has2); sim2[i, :n] = np.stack([r["alike2"][a:a + n] * has2, has2], 1)
         meta[:, i] = [r["slot"], r["meter"], 0 if (drop is not None and drop[i, 1]) else r["pack"], r["style"], 0 if (drop is not None and drop[i, 2]) else r["code"] if code is None else code[i]]
     ten = lambda z: torch.from_numpy(z).to(dev)
-    return [ten(feat), ten(tok), ten(ref), ten(refsim), ten(pos), ten(phase)] + [ten(z) for z in meta] + [ten(pad)]
+    return [ten(feat), ten(tok), ten(ref), ten(refsim), ten(pos), ten(phase)] + [ten(z) for z in meta] + [ten(pad)] + ([ten(bef), ten(aft), ten(ref2), ten(sim2)] if POINT else [])
 
 
 def train(name, steps):
@@ -148,7 +172,7 @@ def evaluate(name, ways, n_songs, seeds, panel="val"):
             t = r["twin"]; on = (t >= 0) & (h >= 0) & (h[np.maximum(t, 0)] >= 0); num += (x[on] == x[t[on]]).sum(); den += on.sum()
         return 100 * num / max(den, 1)
     print(f"{n} validation charts of {len(keep)} songs ({panel}); human charts: steps per bar {Dh[:, 5].mean():.2f}, bars filled by the 4 favourite rhythms {Dh[:, 8].mean():.1f}%, a bar the same as the one before {100 * Dh[:, 0].mean():.1f}%, a half bar the same as the one that sounds most alike {alike(human):.1f}%", flush=True)
-    m = net(); m.load_state_dict(torch.load(f"runs/{name}/best.pt", map_location="cpu", weights_only=False)["model"]); m.eval(); m.feat.tabulate(dev)
+    m = load(name); m.feat.tabulate(dev)
     def chain(write, seed):                                     # as free_run.chain: one style per song, each level on the written easier chart
         out = {}; rng = np.random.default_rng(seed)
         for s in keep:

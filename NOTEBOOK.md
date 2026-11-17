@@ -4397,6 +4397,17 @@ freeze lengths from h1) is not on the site.
   memorising (audio changes that keep the rhythm, e.g. loudness and small pitch shifts; more dropout).
   *Next (cheap, CPU, after g5):* ask the detector which measures give f5's charts away, before choosing between
   those.
+- **Plan: which measures give f5 and f6 away? (queue90, behind queue89; written 11-17, 6:30 pm, before it runs).**
+  *What.* `keyed_free.py`: the standard harness once per network (fill2 `write`, CODE=level, GUIDE=1, 382 charts,
+  two seeds; the same charts and draws as the f6 result), keeping every chart's 12 measures; then the detector
+  retrained with each measure left out, and with each measure alone. *Why.* The detector (0.632) is the yardstick
+  with room; agreement is near the human-to-human level. Knowing what it keys on says whether the fault is one a
+  training change can reach (e.g. too-even bars = memorising typical bars) or one of conditioning (the style drawn,
+  the level). *What each outcome means.* One or two measures carry it (leaving them out drops the detector by more
+  than the seeds differ, 0.03) -> that is the fault to fix at its source; f5 and f6 share it -> it is the design's,
+  not the data's. Nothing carries it alone (every leave-one-out within 0.03) -> the giveaway is spread over many
+  measures; no single fix, and the next step is the training change (stop the memorising) rather than a targeted
+  one. *Cost:* about 6 minutes of GPU per network, a few of CPU.
 
 
 ## Measuring mistakes made, so they are not repeated

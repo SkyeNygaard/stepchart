@@ -4408,6 +4408,27 @@ freeze lengths from h1) is not on the site.
   not the data's. Nothing carries it alone (every leave-one-out within 0.03) -> the giveaway is spread over many
   measures; no single fix, and the next step is the training change (stop the memorising) rather than a targeted
   one. *Cost:* about 6 minutes of GPU per network, a few of CPU.
+- **Skye (6:20 pm): "Can you check all the other metrics. How does it compare to human charts. This seems like an
+  upgrade?"** (it = f6). Fair: the f6 rule asked "does more data improve the standard charts", not "is f6 at least
+  as good as f5 and better somewhere" - and on the harness f6 ties f5 on the standard panel (within the seeds) and is
+  better on the fan-pack panel, whose songs are closer to Skye's library (rap, indie, game music) than arcade cuts.
+  First, a measure for the play set's out-of-order levels on the validation songs (`level_order.py`; every pair of
+  charts of one song at different difficulties; 407 pairs, three seeds): a harder difficulty with fewer steps than
+  an easier one - human 2.7%, cleaned pipeline 2.1%, timing alone 1.5%, **f5 (g4) 3.1%** (next difficulty up only:
+  human 3.8%, f5 5.4%). Across difficulties f5 is near human; what the play set showed is WITHIN a difficulty (levels
+  17-19 of one song), which human data cannot test (no song has 19 human charts).
+- **Plan: is f6 an upgrade over f5 in the whole generator? (g6; queue91, behind queue90; written 11-17, 6:35 pm,
+  before it runs).** g4 exactly with `FILL=f6`: 62 validation songs, seeds 0-2, every measure of g4 (detector and its
+  parts, whole-chart critic, overlap, steps per human step by difficulty, 16ths, rests and breaks, bar evenness,
+  bursts, freezes, entries, copying sound-alikes, missed sounds, levels in order) beside the cleaned pipeline and
+  f5, all against the human charts of the same songs; then f5's harness bands rerun with the window fix, for a
+  like-for-like table. *Rule, fixed now:* f6 replaces f5 (in the play set and as the default to beat) if the
+  detector and the critic are each no worse than g4's by more than their seeds differ, and none of Skye's yardsticks
+  (long rests, sound-alike copying by band, missed strong sounds, easy-level bursts, levels in order) moves away from
+  the human figure by more than the seeds differ. *What each outcome means.* Passes -> f6 is the better network for
+  Skye's songs (equal on arcade charts, better on fan-pack charts). Fails on one yardstick -> say which, and keep f5
+  unless the fan-pack gain outweighs it (Skye's call). *Limit:* the generator test is arcade songs only; there is no
+  whole-generator test on fan-pack songs. *Cost:* about 25 minutes of GPU and 10 of CPU.
 
 
 ## Measuring mistakes made, so they are not repeated

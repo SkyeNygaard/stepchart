@@ -50,7 +50,7 @@ def run(m, x):
 
 def pack_rows(rows, toks, a0s, drop=None, code=None):
     """Network inputs for windows of charts. toks: per chart, its half bars as known so far (MASK where hidden)."""
-    B = len(rows); L = min(CTX, max(len(r["tok"]) - a for r, a in zip(rows, a0s)))
+    B = len(rows); L = CTX      # always the full window: on this GPU every new batch length is compiled and kept, and training ran out of memory inside 300 steps
     feat = np.zeros((B, L, 2 * P + EXTRA), np.float32); tok = np.full((B, L), MASK, np.int64); ref = np.full((B, L), NONE, np.int64); refsim = np.zeros((B, L, 2), np.float32)
     pos = np.zeros((B, L), np.int64); phase = np.zeros((B, L), np.int64); pad = np.ones((B, L), bool); meta = np.zeros((5, B), np.int64)
     for i, (r, t, a) in enumerate(zip(rows, toks, a0s)):

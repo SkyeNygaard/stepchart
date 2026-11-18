@@ -4811,6 +4811,48 @@ freeze lengths from h1) is not on the site.
   passes -> 192 stays and the remaining levers are the graphics chip (Skye's call: its download) or handing back
   only the new step's work. *Cost:* 9 runs of about 2.5 minutes on the graphics chip, then the measures: about 30
   minutes.
+- **Skye (10:40 pm), their words: "No I don't want to do graphics chip. What is the 85MB download compromised of? Also
+  I realized the problem. Need to make it support 32nd notes and maybe 64th? Whatever ITG supports. Slow BPM songs
+  just are way too easy, and its because they cap at 16th notes".** The download, by file: networks 56 MB (arrows
+  19.8, f6 24.4 = writing layers 15.7 + song-reading layers 8.4 + hearing 0.3, beat tracker 10.5, freeze lengths
+  1.0), ONNX Runtime 14.9, Pyodide 11.2 + numpy about 3, our Python and data 0.6 (0.16 of it the old chooser's trees,
+  unused now). The rhythm side: every rhythm network since b5 works on 24 positions per half bar, 12 per beat - 4ths,
+  8ths, 12ths, 16ths, 24ths and 48ths; a 32nd (8 a beat) or 64th (16 a beat) is not a position, so a half bar of a
+  human chart holding one is stored as "not in the stock" and is never written. (StepMania and ITG read 4th, 8th,
+  12th, 16th, 24th, 32nd, 48th, 64th and 192nd.)
+- **Plan: how much do human charts use 32nds and 64ths, and where? (written 10:45 pm, before running; counting
+  only).** *What.* `fine_notes.py`: every human chart in the index (train and validation), each step's place in its
+  beat: on our 12-a-beat grid, on a 32nd, on a 64th, or finer; per chart family, difficulty and the chart's stated
+  tempo (under 110 BPM, 110-150, over 150): share of steps and of charts that use them. And how often a slow song's
+  human chart states double the tempo (charted at 200 for a 100 BPM song, so its 16ths are the music's 32nds).
+  *Why.* Skye's diagnosis is that slow songs come out too easy because nothing finer than a 16th can be written.
+  Retraining on a finer grid (48 or 96 positions a half bar) is several hours of work and GPU; it is worth it only if
+  human charts use those notes where it matters - hard charts of slow songs. *Outcomes.* 32nds common in hard charts
+  of slow songs -> a finer grid is the fix (the plan for it next). Rare, with slow songs mostly charted at double
+  tempo -> the fix is reading slow songs at double tempo (`double_below`, a setting, no retraining), not a finer
+  grid. *Cost:* a few minutes of processor.
+- **Skye (10:50 pm): "I am not seeing any 24ths or 48ths in the generated charts either".**
+- **Results (10:50-11:00 pm; `fine_notes.py`, `quant_mix.py`, two short counts).** (1) Human charts (train +
+  validation, every family) put on 32nds / 64ths: Challenge stated under 110 BPM 5.3% / 3.7% of steps (83 of 321
+  charts use them), Hard under 110 1.3% / 1.3%, Challenge 110-150 2.3% / 0.5%, over 150 BPM under 1% at every
+  difficulty; official DDR 0.18% / 0.05% overall; nearly all of it is the community (fan) packs. (2) On the 62
+  official validation songs (run e6b, shipped settings) our charts use 24ths at the human rate (Hard 0.51% human ->
+  0.43% ours, Challenge 0.54 -> 0.58, up to Medium 0.12 -> 0.13) and 48ths not at all, as the human charts (0.00%);
+  12ths a little more than human (Hard 1.24 -> 1.86). So 24ths are written, as rarely as official DDR writes them:
+  about 1 step in 200 at Hard. (Our page's player colours only 4ths, 8ths and 16ths; every other value shows as the
+  same green.) The writer is told to write official DDR style (settings: DDR A3); the fan packs, which use finer notes
+  most, are not the style asked for. (3) Songs our beat tracker reads under 110 BPM (few: 83 one-tempo charts): the
+  human chart states the same tempo 69-72% of the time, double 9-14%. (4) Our steps per human step by the song's tempo
+  as we read it (e6b; medians): Hard/Challenge under 130 BPM 0.80 (6 charts), 130-169 1.08 (42), 170 up 1.08 (28);
+  Beginner-Medium 0.93 / 1.07 / 1.25. *Reading (inferred, small sample at the slow end):* f6 hears every half bar
+  stretched to the same 96 slices whatever the tempo and is never told the tempo, so a level comes out with the same
+  rhythms per half bar at 100 BPM as at 200 - half the steps a second. The missing 32nds matter mainly for
+  Challenge charts of slow songs; the larger effect is that the writer does not know how fast the song is.
+  *Options:* (A) read slow songs at double tempo (`double_below`, now 80 BPM; a setting, no retraining; what DDR's
+  own charts of slow songs often do) - f6 then writes them as the faster songs it knows, and its 16ths are the
+  music's 32nds; (B) tell f6 the tempo and retrain; (C) a finer grid (48 positions a half bar: 32nds and 48ths; 96:
+  64ths too, everything ITG writes but 192nds) - a new rhythm stock, the hearing layers' last step, the writer, a
+  retrain. C without A or B would rarely be used: the network would not know when a song is slow.
 
 
 ## Measuring mistakes made, so they are not repeated

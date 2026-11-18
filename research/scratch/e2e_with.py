@@ -3,7 +3,7 @@
 filter: the "only where a sound starts" filter of generate.bar_rhythms ON while the charts keep exactly the levels asked for.
       (The site runs with it on; endtoend.py's honest=false turns it off TOGETHER with the relabelling of charts by the
       level they reach, and honest=true turns both on, so neither measures the filter alone.)
-half: the timing, rhythm and arrow networks' weights (every float tensor of 1024+ numbers, as src/export_onnx.py half()
+half: the timing, rhythm, writer and arrow networks' weights (every float tensor of 1024+ numbers, as src/export_onnx.py half()
       picks them) rounded to 16-bit numbers and back - what the site's half-size files hold. The beat tracker is untouched.
 v4:   timing networks loaded by v4.load, which reads both v3e-style and v4 checkpoints (runs/v4 is a Placer4).
 No flags: the script exactly as it is (the identity check of this wrapper)."""
@@ -29,6 +29,8 @@ if "half" in flags:
     place3.load_model = lambda *a: (lambda m, ck: (r16(m, "timing"), ck))(*lp(*a))
     arrows.load_model = lambda *a: r16(la(*a), "arrow")
     bars.load_model = lambda *a: (lambda m, ck: (r16(m, "rhythm"), ck))(*lb(*a))
+    import writer; lw = writer.load                                 # 11-18: the rhythm writer f6 too (kept per name: rounding twice is rounding once)
+    writer.load = lambda name: r16(lw(name), "writer")
 else:
     place3.load_model = lp
 generate.load_placer, generate.load_arrows = place3.load_model, arrows.load_model   # bound by name at import

@@ -562,7 +562,10 @@ const letGo = () => { if (drag && drag.was) play(); drag = null; };
 cv.addEventListener('pointerup', letGo); cv.addEventListener('pointercancel', () => { letGo(); dragged = false; });   // no click follows a cancel
 // The field is drawn in StepMania's units: a 480-unit-high screen, 64-unit lanes, 64 units per beat at X1.
 const COLS = [-96, -32, 32, 96], ROT = [Math.PI / 2, 0, Math.PI, -Math.PI / 2];   // Left, Down, Up, Right
-const COLOR = q => q == 4 ? ['#ff6b7a', '#d92743'] : q == 8 ? ['#6aa5ff', '#2a62e0'] : q == 16 ? ['#ffe27a', '#e0a514'] : ['#6bea9c', '#1fa85a'];   // quarter, 8th, 16th, other
+// arrow colour by note value, as StepMania's and ITG's note skins colour them (light, dark); 192nds and anything finer grey
+const QCOL = {4: ['#ff6b7a', '#d92743'], 8: ['#6aa5ff', '#2a62e0'], 12: ['#c58bff', '#8a3fe0'], 16: ['#ffe27a', '#e0a514'], 24: ['#ff8fd8', '#d63fa6'],
+  32: ['#ffb36b', '#e0741f'], 48: ['#7ff0f0', '#1fb3b3'], 64: ['#6bea9c', '#1fa85a']};
+const COLOR = q => QCOL[q] || ['#c8ccd6', '#7a8090'];
 // timing windows in seconds, as in the arcade game: name, colour, points
 const WINS = [[0.0225, 'MARVELOUS', '#8ff7ff', 3], [0.045, 'PERFECT', '#ffe680', 3], [0.09, 'GREAT', '#7dff9a', 2], [0.135, 'GOOD', '#8fb6ff', 1], [0.18, 'ALMOST', '#ffa8e4', 0]];
 const TURNS = {none: [0, 1, 2, 3], mirror: [3, 2, 1, 0], left: [1, 3, 0, 2], right: [2, 0, 3, 1]};   // old column -> new column

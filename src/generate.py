@@ -461,9 +461,12 @@ def end_holds(steps, last):
 def sm_of(song, written):
     """(.sm text, info) for the charts in written ({index into song["todo"]: steps}), named as in the full set."""
     todo, named, grid, mel, meta = song["todo"], song["named"], song["grid"], song["mel"], song["meta"]
-    charts, summary = [], []
+    charts, summary, k = [], [], 1.0
+    if meta.get("true_bpm") and song["info"].get("doubled"):     # 11-18: charted at twice its tempo, written at its own (16ths -> 32nds)
+        from chart import Grid
+        grid, k = Grid(grid.b / 2, grid.t), 0.5
     for i in sorted(written):
-        c, steps = todo[i], written[i]
+        c, steps = todo[i], [(b * k, st, [h * k for h in hl]) for b, st, hl in written[i]]
         meter = c["level"]
         is_named = named[c["slot"]] == meter
         charts.append((SLOT_NAMES[c["slot"]] if is_named else "Edit", meter, chart_rows(steps), "" if is_named else f"Level {meter}"))

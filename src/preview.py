@@ -48,7 +48,8 @@ const D = __DATA__;
 const W = 400, H = 640, cv = document.getElementById('c'), g = cv.getContext('2d'), au = document.getElementById('a');
 const dpr = Math.max(1, window.devicePixelRatio || 1); cv.width = W * dpr; cv.height = H * dpr; cv.style.width = W + 'px'; cv.style.height = H + 'px'; g.scale(dpr, dpr);
 const COLS = [80, 160, 240, 320], ROT = [Math.PI/2, 0, Math.PI, -Math.PI/2], Y0 = 92;       // Left, Down, Up, Right
-const COLOR = q => q==4 ? ['#ff6b7a','#d92743'] : q==8 ? ['#6aa5ff','#2a62e0'] : q==16 ? ['#ffe27a','#e0a514'] : ['#6bea9c','#1fa85a'];   // quarter, 8th, 16th, other
+const QCOL = {4: ['#ff6b7a','#d92743'], 8: ['#6aa5ff','#2a62e0'], 12: ['#c58bff','#8a3fe0'], 16: ['#ffe27a','#e0a514'], 24: ['#ff8fd8','#d63fa6'], 32: ['#ffb36b','#e0741f'], 48: ['#7ff0f0','#1fb3b3'], 64: ['#6bea9c','#1fa85a']};
+const COLOR = q => QCOL[q] || ['#c8ccd6','#7a8090'];   // by note value, as StepMania's and ITG's note skins; 192nds grey
 const KEYS = {ArrowLeft:0, ArrowDown:1, ArrowUp:2, ArrowRight:3, KeyA:0, KeyS:1, KeyW:2, KeyD:3};
 // timing windows in seconds, as in the arcade game: name, colour, points
 const WINS = [[0.0225,'MARVELOUS','#8ff7ff',3],[0.045,'PERFECT','#ffe680',3],[0.09,'GREAT','#7dff9a',2],[0.135,'GOOD','#8fb6ff',1],[0.18,'ALMOST','#ffa8e4',0]];
@@ -188,7 +189,7 @@ def chart_json(sm_path):
         for n in NoteData(ch):
             t = round(float(eng.time_at(n.beat)), 4)
             frac = float(n.beat) % 1
-            q = 4 if frac < 1e-3 else 8 if abs(frac - 0.5) < 1e-3 else 16 if abs(frac % 0.25) < 1e-3 else 12
+            q = next((v for v, k in ((4, 1), (8, 2), (12, 3), (16, 4), (24, 6), (32, 8), (48, 12), (64, 16)) if abs(frac * k - round(frac * k)) < 1e-3), 192)   # its note value
             if n.note_type == NoteType.TAP:
                 notes.append([t, n.column, q, t])
             elif n.note_type in (NoteType.HOLD_HEAD, NoteType.ROLL_HEAD):

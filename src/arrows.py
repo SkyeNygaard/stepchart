@@ -233,7 +233,7 @@ def train(a):
     out = pathlib.Path("runs") / a.name; out.mkdir(parents=True, exist_ok=True)
     from place3 import PACK_INDEX
     from packs import ORDER
-    model = Arrows(use_audio=not a.no_audio, n_packs=len(PACK_INDEX), use_ref=True).to(dev)
+    model = Arrows(a.d, a.layers, a.heads, use_audio=not a.no_audio, n_packs=len(PACK_INDEX), use_ref=True).to(dev)
     print(f"{sum(p.numel() for p in model.parameters()) / 1e6:.1f}M parameters", flush=True)
     dl = torch.utils.data.DataLoader(Charts("train", a.steps * a.batch), batch_size=a.batch, num_workers=4, drop_last=True)
     vl = torch.utils.data.DataLoader(Charts("val", augment=False), batch_size=128)
@@ -256,7 +256,7 @@ def train(a):
             model.train()
             log.write(json.dumps({"step": step, "train": run, "val_arrow_nats": r[0], "val_hold_nats": r[1], "val_acc": r[2]}) + "\n"); log.flush()
             print(f"== step {step} val arrow loss {r[0]:.4f} hold-length loss {r[1]:.4f} accuracy {r[2]:.3f}", flush=True)
-            ck = {"model": model.state_dict(), "step": step, "val": r.tolist(), "use_audio": not a.no_audio, "n_packs": model.n_packs, "packs": list(ORDER), "use_ref": True}
+            ck = {"model": model.state_dict(), "step": step, "val": r.tolist(), "use_audio": not a.no_audio, "n_packs": model.n_packs, "packs": list(ORDER), "use_ref": True, "size": [a.d, a.layers, a.heads]}
             torch.save(ck, out / "last.pt")
             if r[0] < best:
                 best = r[0]
@@ -268,7 +268,7 @@ def load_model(name, dev):
     if ck.get("packs"):
         from packs import ORDER
         assert ck["packs"] == ORDER[:len(ck["packs"])], "src/packs.py ORDER changed under this model: its pack numbers no longer match"
-    model = Arrows(use_audio=ck.get("use_audio", False), n_packs=ck.get("n_packs", 0), use_ref=ck.get("use_ref", False)).to(dev).eval()
+    model = Arrows(*ck.get("size", (256, 6, 4)), use_audio=ck.get("use_audio", False), n_packs=ck.get("n_packs", 0), use_ref=ck.get("use_ref", False)).to(dev).eval()
     model.load_state_dict(ck["model"], strict=False)       # older checkpoints have no audio layer; it is unused for them
     return model
 
@@ -495,6 +495,9 @@ if __name__ == "__main__":
     ap.add_argument("--eval-every", type=int, default=1000)
     ap.add_argument("--split", default="test")
     ap.add_argument("--no-audio", action="store_true")
+    ap.add_argument("--d", type=int, default=256)          # 11-18: width, layers and heads (a4: 256, 6, 4)
+    ap.add_argument("--layers", type=int, default=6)
+    ap.add_argument("--heads", type=int, default=4)
     a = ap.parse_args()
     import sys; sys.path.insert(0, str(pathlib.Path(__file__).parent))
     train(a) if a.cmd == "train" else evaluate(a)

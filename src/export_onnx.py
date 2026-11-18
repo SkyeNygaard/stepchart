@@ -35,7 +35,7 @@ from place import beat_features, peaks, STYLES, FPS, NBEAT, MEL_MEAN, MEL_STD
 PART = 24 << 20                                  # bytes per published file at most (Cloudflare Pages: 25 MiB)
 SONG = "songs/Dance Music/Dance Music.ogg"
 SONG_SM = "songs/Dance Music/Dance Music.sm"      # charts the generator wrote for SONG: real step times to write arrows on
-HALVED = ("placer_front", "placer_back", "arrows", "dur", "bars")   # --half: these networks' weights go out as 16-bit numbers
+HALVED = ("placer_front", "placer_back", "arrows", "dur", "bars", "fill_hear", "fill_enc", "fill_step")   # --half: these networks' weights go out as 16-bit numbers
 
 
 class Wrap(torch.nn.Module):
@@ -350,7 +350,7 @@ def main(a):
                 (out / q).unlink()
             half(f); files[n] = publish(out, f)
         settings(HALVED); ort = ort_runner(out)
-        for name in (("placer",) if ship_placer else ()) + ("arrows", "dur") + (("bars",) if bar_net is not None else ()):
+        for name in (("placer",) if ship_placer else ()) + ("arrows", "dur") + (("bars",) if bar_net is not None else ()) + tuple(x for x in FILL if x in HALVED):
             diff = max(float(np.abs(np.asarray(o) - r).max()) for n, x, got in log if n == name for o, r in zip(ort(name, x), got))
             rows.append((f"16-bit weights, {name}: largest output difference from PyTorch, the same requests", f"{diff:.2e}", diff < (0.01 if name == "placer" else 0.05)))
         # No whole free-running analysis here: a rounding flip changes every later random draw, and the generator's own

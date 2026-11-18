@@ -4868,6 +4868,79 @@ freeze lengths from h1) is not on the site.
   its arrows (9.9 before; arrow network 2.4 s against 3.8), 5-minute song 17.1 s (22.1; arrow network 5.5 s
   against 9.5).** Since the old bar network: 23 s -> 7.9 s and 50 s -> 17.1 s.
 
+### 2026-11-18: a night queue (queue98)
+
+- **Skye (11-18), their words: "Can you queue up some machine learning runs. I don't have a lot of tokens left for
+  talking to you but I want to use compute efficiently. Still want things running faster and higher accuracy if
+  possible. Added some more feedback on website. Can we color the different positions differently (24th, 32nd, 48th,
+  64ths). And support more fine grain and train on fan data. Tweak BPM. Try first Read slow songs at double tempo. Any
+  ways to reduce the amount that needs to be downloaded? [the download table] Any further tweaks to arrow model
+  justified? We have put much less effort into it".**
+- **Two facts found before planning.** (1) f6 already learned from the fan packs (`WIDE=1`: 2,459 fan-pack songs of
+  its 6,611). What it cannot learn from them is their 32nds and 64ths, which are not positions on its grid. (2) The
+  85 MB is file sizes, not what travels: the public site sends the runtimes compressed (ONNX Runtime 14.85 -> 3.55 MB,
+  Python 8.65 -> 2.75 MB, measured with curl), but network weights do not compress (arrows 19.8 -> 18.3 MB with
+  gzip). The networks are about four fifths of a real first visit. And 16-bit weights were tested and adopted on
+  11-16 (queue56: charts as good, download -34 MB), but `deploy_web.sh` and the exports since run without `--half`,
+  and f6's three files were never in the halved list.
+- **Plan 1: read slow songs at double tempo, and write them back at their own tempo (written 11-18 before running).**
+  *What.* New setting `true_bpm` (unset = as before, same .sm): a song charted at twice its tempo (`double_below`) is
+  written in the .sm at its own tempo, every beat halved, so the writer's 16ths become the music's 32nds and its 24ths
+  48ths, and the stated BPM is the song's (until now a doubled song said 200 for a 100 BPM song). `chart.tempo_map`
+  now records `doubled`. Trial on Numb (100 BPM): written at 100 BPM with 32-line and 48-line measures; levels 14 / 16
+  3.9 / 5.2 steps a second. `slow_songs.py`: every validation song (any release) whose human chart is at one tempo under
+  130 BPM, and every 4th one at 130 or more as a control; levels 2, 5, 8, 11, 13, 15, 17, 19; each chart's steps a
+  second divided by the median of human arcade-DDR charts of its level (1.0 = typical density for the level; no human
+  chart of the song is needed). Arms: now (doubling under 80, as shipped), and doubling under 110, 130 and 150, all
+  with `true_bpm`. Human arcade DDR, levels 13-19, on the same measure: 100-130 BPM 0.925 (28 charts), 130-160 0.974,
+  160 up 1.019 - slow human charts are a little sparser, not a fifth. *Why.* Our Hard/Challenge charts of slow songs
+  had 0.80 of the human steps (e6b, 6 charts); Skye: Numb "crazy easy". *Rule, fixed now:* an arm passes if at levels
+  13-19 the 100-130 BPM songs' density is at least 0.90 of the 130+ control songs' in the same arm (human 0.93) and
+  not above 1.10 of it; and at levels 2-11 not above 1.15 of the control (easy charts must not turn hard). Adopt the
+  lowest threshold that passes - a setting chosen on validation songs, so Skye's play is its real test (play set for
+  the slow songs). None passes -> the writer must be told the tempo (option B). *Not separated:* bar lines of a
+  doubled song may sit half a bar off (the bar phase is chosen on doubled beats). *Cost:* about 25 minutes of GPU
+  per arm (about 250 songs, 8 levels).
+- **Plan 2: 16-bit weights again, now with f6 (written before running).** *What.* queue56's test: the whole generator
+  on the 62 validation songs, seeds 0-2, with every weight tensor of 1,024+ numbers rounded to 16 bits and back after
+  loading (`e2e_with.py half`; now also the rhythm writer; beat tracker untouched), against `lk96s0-2` (shipped
+  settings), after an identity check that today's code writes the same .sm files as `lk96s0` (seed 0, 62 songs).
+  *Why.* arrows 19.8 + f6 24.4 MB -> about 22 MB: the first visit about a third smaller, nothing else changes.
+  *Rules (queue56's, fixed now):* overlap mean at least the comparison's minus 0.004; steps per human step within 3%
+  in each difficulty group; judge on arrow measures not above the comparison's mean + 0.020; whole-chart critic not
+  above + 0.015; no arrow count moving away from the human in both difficulty groups. *Pass:* export with `--half`
+  (local site and `deploy_web.sh`). *Cost:* about 10 minutes of GPU. *Already checked (11-18, 9:40 am):*
+  `export_onnx.py --without-bars --half` into a scratch folder passes every per-request check (largest difference
+  from PyTorch 0.0006-0.0033, limit 0.05); networks 56.0 -> 33.8 MB (arrows 9.9, f6 12.3, beat tracker 10.5 whole).
+- **Plan 2b: the beat tracker at 16 bits too (written before running; processor only).** *What.* `beats_half.py`:
+  the exported beat tracker and the same file halved (10.53 -> 6.36 MB), both with ONNX Runtime, on 100 validation
+  songs of every release: beat and bar-start times identical? tempo grid identical (`tempo_map` as the generator
+  calls it; tempo within 0.01 BPM, beat 0 within 1 ms)? *Why it was kept whole:* on 11-16 halving the large tracker
+  (final0) moved a beat on 1 song of 12; the small one was never tried. *Rule, fixed now:* the grid identical on at
+  least 99 of 100 songs -> halve it as well (another 4.2 MB); fewer -> it stays whole. *Cost:* about 10 minutes of
+  processor. (Trial, 3 songs: all identical.)
+- **Plan 3: the arrow network, smaller and longer-trained (written before running).** *Why it is worth it.* The arrow
+  network is now the largest cost in a browser (5-minute song: 5.5 s of 17.1, plus 1.6 s of its Python) and the
+  largest download (19.8 MB); and the critics find our fingerprint mostly in the arrows (11-16: 0.85-0.88 with arrows
+  visible against 0.67 rhythm alone). It was trained once (a4, 11-13, 37 minutes, 12,000 rounds) and never sized.
+  Its curve was still creeping down at the end (validation 1.0602 -> 1.0591 -> 1.0584 at 10, 11, 12 thousand).
+  *What.* Two trainings, everything as a4 but: `a5s` width 192, 4 layers (about a third of a4's weights; a browser
+  arrow call costs in proportion to layers x width of kept work: about half); `a5l` a4's size for 24,000 rounds.
+  Then each through the whole generator, 62 validation songs, seeds 0-2, against `lk96s0-2`. *Rules, fixed now.*
+  a5s adopted if its validation arrow loss is at most a4's + 0.015 (1.0734) AND in the generator: judge on arrow
+  measures not above the comparison's + 0.020, whole-chart critic not above + 0.015, no arrow count moving away in
+  both difficulty groups (queue97's rules). a5l adopted if its validation loss is at most a4's - 0.010 (1.0484) AND
+  in the generator the judge on arrow measures and the critic are each no worse than the comparison's mean. Both
+  pass -> a5l's accuracy is the goal, a5s the browser's; the next step would be a5l's recipe at a5s's size. *What each
+  outcome means.* a5s within loss but worse in the generator -> the loss does not see what makes arrows human; a5l
+  no better -> a4 is not under-trained, and arrow gains must come from what it is shown, not from training longer.
+  *Cost:* about 25 + 75 minutes of GPU for the trainings, 6 x 2.5 minutes for the generator runs.
+- **Not queued, and why.** (B) telling f6 the tempo and (C) a finer grid (48 or 96 positions a half bar) with a
+  retrain: C needs a new rhythm stock, data preparation, writer, export and site code (several hours of work), and
+  its gain is 32nds and 64ths. Plan 1 gives slow songs 32nds and 48ths with no retraining, and outside slow songs human
+  arcade DDR uses 32nds on 0.18% of steps. If plan 1 fails its rule, B is next; C after B only if Skye wants the fan
+  packs' Challenge style (5.3% 32nds and 3.7% 64ths under 110 BPM).
+
 
 ## Measuring mistakes made, so they are not repeated
 

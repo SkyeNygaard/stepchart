@@ -217,7 +217,8 @@ def tempo_map(beats, downbeats, steady_share=0.6, tol=0.035, shift=GRID_SHIFT, d
         if abs(cand - 60 / period) < 0.25 and comb_fit(beats, 60 / cand)[0] >= score[best] - 0.01:
             period = 60 / cand
             break
-    if 60 / period < double_below:
+    doubled = 60 / period < double_below
+    if doubled:
         period /= 2
     agree, t_line = comb_fit(beats, period)
     k = np.round((beats - t_line) / period)                    # beat number of every tracked beat on that grid
@@ -236,11 +237,12 @@ def tempo_map(beats, downbeats, steady_share=0.6, tol=0.035, shift=GRID_SHIFT, d
             phase = 0
         t0 = t_line + (k0 - (4 - phase) % 4) * period           # time of chart beat 0 (a bar start at or before the first beat)
         last = float(k.max() - k0) + 12
-        g, info = Grid([0.0, last], [t0, t0 + last * period]), {"steady": True, "bpm": round(60 / period, 3), "on_grid_share": float(on_grid.mean()), "bar_phase": phase}
+        g, info = Grid([0.0, last], [t0, t0 + last * period]), {"steady": True, "bpm": round(60 / period, 3), "on_grid_share": float(on_grid.mean()), "bar_phase": phase, "doubled": doubled}
         return (g, info) if onset is None else jumped(g, (o - o.mean()) / (o.std() + 1e-6), t0, period, info)
     # unsteady tempo: number the beats as tracked and pin the grid to the tracked beat at every bar start
     k = np.concatenate([[0], np.cumsum(np.maximum(np.round(d / coarse), 1))])
-    if 60 / coarse < double_below:
+    doubled = 60 / coarse < double_below
+    if doubled:
         k, coarse = 2 * k, coarse / 2
     if len(downbeats):
         near = k[np.abs(beats[None, :] - downbeats[:, None]).argmin(1)].astype(int)
@@ -262,15 +264,16 @@ def tempo_map(beats, downbeats, steady_share=0.6, tol=0.035, shift=GRID_SHIFT, d
         cand = steady_from_audio(z, beats)
         if cand:
             t_line, period = cand
-            if 60 / period < double_below:
+            d_audio = 60 / period < double_below
+            if d_audio:
                 period /= 2
             if on_sixteenths(z, Grid([0.0, 4.0], [t_line, t_line + 4 * period])) >= on_sixteenths(z, g) + margin:
                 kk = np.round((beats - t_line) / period); k0 = kk.min()
                 ph = int(np.bincount((np.round((downbeats - t_line) / period) - k0).astype(int) % 4, minlength=4).argmax()) if len(downbeats) else 0
                 t0 = t_line + (k0 - (4 - ph) % 4) * period; last = float(kk.max() - k0) + 12
                 return jumped(Grid([0.0, last], [t0, t0 + last * period]), z, t0, period,
-                              {"steady": True, "bpm": round(60 / period, 3), "on_grid_share": float(on_grid.mean()), "bar_phase": ph, "steady_from": "audio"})
-    return g, {"steady": False, "bpm": round(60 / coarse, 3), "on_grid_share": float(on_grid.mean()), "bar_phase": phase, "tempo_changes": len(g.bpms) - 1}
+                              {"steady": True, "bpm": round(60 / period, 3), "on_grid_share": float(on_grid.mean()), "bar_phase": ph, "steady_from": "audio", "doubled": d_audio})
+    return g, {"steady": False, "bpm": round(60 / coarse, 3), "on_grid_share": float(on_grid.mean()), "bar_phase": phase, "tempo_changes": len(g.bpms) - 1, "doubled": doubled}
 
 
 def rhythm_class(beat_pos):

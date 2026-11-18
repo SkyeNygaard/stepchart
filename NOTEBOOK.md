@@ -4556,6 +4556,69 @@ freeze lengths from h1) is not on the site.
   crazy innovative but good". Mean 4.2 stars over five songs. Open from these: level calibration on Numb, timing
   on Up The Wolves, steps through quiet or spoken stretches (No Role Modelz 2:45 and the end), a pattern change
   near the end of No Role Modelz.
+- **Skye (8:30 pm), their words:** "How long does everything take to run in a browser? I am generally happy with f6
+  aside from the notes I put as I played the songs. Should we train a smaller model and see if it performs equally as
+  well? Have we optimized it? I want processing songs to run quickly ... we are feeding with beat from small beat
+  this model right? And the arrow model hasn't changed? Is the whole thing working? How many custom rules do we now
+  have with f6? How fast can things run for one song? And can we start adding some quality of life to the website?
+  Give UI for allowing people to cut the song down into smaller pieces, like people do only keep the cool parts of
+  the song and support that for download. And support a queue where we can add a bunch of videos to process at once"
+- **Website: a queue and a cut tool (8:40-9:05 pm; `web/app.js`, `web/index.html` in the main folder, which is what
+  port 8824 serves; uncommitted).** *Queue:* the file picker and the drop zone take any number of files; they wait as
+  chips under the progress bar ("Next"), each removable, and are made one after another; a file that fails stays as a
+  red chip with its reason. *Cut:* a "Cut" button on each song opens the song's loudness (decibels, scaled from its
+  quietest tenth to its loudest moment) with its bar lines; dragging keeps a part, its ends snapped to the nearest bar
+  line (from the song's chart), so the beat runs on across a join; a click plays the song from there; "Play cut"
+  plays the joined result; "Make chart" joins the parts with a 30 ms crossfade, writes a 16-bit WAV and queues it as a
+  new song "<title> (cut)", which is listened to and charted from scratch and downloads like any other song (.sm and
+  Ogg). A music video's cut keeps only the sound. *Checked in the built-in browser:* the page's own self-check
+  (`ddr.check()`, two new tests: parts merge; a join takes each part from the right place and the crossfade sums to
+  one) passes; two cuts of a 2-minute song (0:51 and 0:20) queued together were made one after the other in 8 s with
+  9 and 8 levels; both cut ends sat exactly on bar lines; the cut read as one steady 167.7 BPM; its download held
+  `dance (cut).sm` (9 charts, `#MUSIC:dance (cut).ogg`) and the Ogg; two unreadable files sent through the picker at
+  once each ended as a red chip ("Can't read this file"). No console errors. Test songs deleted afterwards.
+  *Not done:* the site still runs the earlier chart writer (bar network b5), not f6 - see the next entries.
+- **Plan: where a song's time goes with f6, and the exact speed-ups (written 9:05 pm, before running).** *What.*
+  (1) Measure: one song through the local tool's f6 path (`e2e_fill.py` + `generate.make`, processor only, as the
+  play sets were made) with a clock on each stage - beat tracker, timing network, the rhythm (f6 writing all 19
+  levels), arrows, freezes, files - on `runs/speedtest/dance.ogg` (2 min) and one of Skye's 4-minute songs; on an
+  idle machine, so after f7's queue ends. (2) Change, without retraining: f6 writes a chart half bar by half bar and,
+  for every half bar, runs the WHOLE network over its whole 256-half-bar window again - the two layers that hear the
+  song both ways (whose answer never changes while writing) and the four writing layers over every earlier half bar.
+  `research/scratch/fast_write.py` hears the song once per window and keeps what each writing layer made of the half
+  bars already written (the same "kept work" that cut the bar network's browser time from 165 s to 36 s on 11-16).
+  *Why.* Skye wants songs processed quickly and asked whether a smaller network is needed; a smaller network only
+  helps if the network's own arithmetic is the slow part, and so far it is mostly repeated work. *Identity check.*
+  With the random numbers drawn exactly as `fill2.decode` draws them (`EXACT=1`), the fast writer must give the same
+  charts on validation charts (allowed: a rare near-tie falling the other way from float rounding; every difference
+  counted and reported); its scores must equal the slow writer's to about 1e-5. Without `EXACT` it draws only the
+  random numbers it uses (fill2 draws a fresh block for every half bar still to write and keeps one row) - the same
+  procedure in distribution, but other charts than before, like another seed. *What each outcome means.* If the
+  rhythm stage is most of the time and the fast writer is exact: adopt it, re-time, and only then ask whether a
+  smaller network is worth training. If the rhythm stage is NOT most of the time: the smaller-network question is
+  moot; the next lever is whichever stage is. If the fast writer is not exact: find the difference before using it.
+  *Cost:* processor only; about 30 minutes of my time, a few minutes of runs.
+- **The fast writer is exact, and the rhythm stage was nearly all of a song's time (9:15 pm; f7 training on the
+  graphics chip meanwhile, so seconds are "about").** *Identity* (`fast_check.py f6 6`, processor): six validation
+  charts of 58-774 half bars (the longest spans four windows); with the human chart given, the largest difference in
+  any log-chance between the two writers 1.5e-5; written from nothing with the same random numbers, 0 of 1,318 half
+  bars differ (14.3 s against 2.2 s). Whole song (`time_song.py`, `runs/speedtest/dance.ogg`, 118 s of music, 19
+  levels, processor): the .sm written with `FAST=exact` is byte for byte the slow one's (fingerprint 11a451c5eabc).
+
+  | seconds, one 2-minute song, 19 levels | slow writer (as the play sets) | fast, exact random numbers | fast (`FAST=1`) |
+  |---|---|---|---|
+  | rhythm: fill-in network | **35.5** | 4.9 | **2.1** |
+  | arrows and freezes (651 network calls) | 2.7 | 2.6 | 2.8 |
+  | beat tracker (small) | 0.7 | 0.7 | 1.2 |
+  | timing network (asked once: f6 needs only the hardest level's, for where the chart starts and ends) | 0.5 | 0.5 | 0.5 |
+  | reading the file, spectrogram, tempo grid, files, play page, the rest | 1.7 | 2.7 | 1.9 |
+  | **in all** | **41.1** | 11.4 | **8.5** |
+
+  *What it means:* the play sets' 31-92 s a song were almost all repeated work in the writer, not the network's size;
+  a smaller network could now save at most the rhythm stage's 2 s. `FAST=1` draws only the random numbers it uses, so
+  its charts differ from the slow writer's as another seed's would (same procedure: Gumbel noise per half bar,
+  most likely kept). `e2e_fill.py` takes `FAST=1` / `FAST=exact`; unset, it is unchanged. Clean timings (idle
+  machine, a 2- and a 4-minute song) after f7's queue.
 
 
 ## Measuring mistakes made, so they are not repeated

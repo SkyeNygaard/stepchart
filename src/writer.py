@@ -132,7 +132,7 @@ def build(V, n_packs, point=True, like=False):
             return self.conv[-1](h[:, :, M - 2:M - 2 + S]).transpose(1, 2).flatten(1)      # (flatten, not reshape(len(x), ..): the export keeps any number of rows)
 
         def steps(self, heard, meter):                           # the listening layers' own step head: [N, 768], level [1] -> step logit per position [N, 24]
-            return self.step(heard.unflatten(-1, (P, E)) + self.level(meter.expand(len(heard)))[:, None, :] + self.where.weight).squeeze(-1)
+            return self.step(heard.unflatten(-1, (P, E)) + self.level(meter)[:, None, :] + self.where.weight).squeeze(-1)   # (meter [1]: one level for every row)
 
     m = bars.build(V, n_packs, P, EXTRA, 256, 4, 4, 0.1, C=1); m.feat = Front(EXTRA, 256)
     m.enc = nn.TransformerEncoder(nn.TransformerEncoderLayer(256, 4, 1024, 0.1, "gelu", batch_first=True, norm_first=True), 2)

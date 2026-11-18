@@ -382,27 +382,13 @@
  ],
  "fill": "f6",
  "relabel": false,
+ "fill_ends": "hearing",
  "files": {
   "beats": {
    "bytes": 10527767,
    "sha256": "a94516e10ac4558ce3ffadf433bbb54ce787927b0a7d04793734f61a1eadb435",
    "parts": [
     "beats.a94516e10ac4.onnx"
-   ]
-  },
-  "placer_front": {
-   "bytes": 571130,
-   "sha256": "838f2cc6770ef3554f7606a4fe650fee6de40c0a2ba04c9076ac59bdd34f9898",
-   "parts": [
-    "placer_front.838f2cc6770e.onnx"
-   ]
-  },
-  "placer_back": {
-   "bytes": 25668413,
-   "sha256": "247a3179799840cde85597bbbc77522fe7faab6aa34c52fe005f90cd53ae9745",
-   "parts": [
-    "placer_back.4e943074135d.onnx.0",
-    "placer_back.2d5583454440.onnx.1"
    ]
   },
   "arrows": {
@@ -439,6 +425,13 @@
    "parts": [
     "fill_step.b91cda0be811.onnx"
    ]
+  },
+  "fill_sure": {
+   "bytes": 18495,
+   "sha256": "dd300da3e9a7578c23f3b741bb520fc252b298a5b40292ec22235a958877c178",
+   "parts": [
+    "fill_sure.dd300da3e9a7.onnx"
+   ]
   }
  },
  "data": {
@@ -456,12 +449,6 @@
    "bytes": 8451101,
    "modified": "2026-11-16T13:55:31",
    "sha256": "6074be2c4d490c5f6101fcc374a1ec72ae93456e23bb6019783b849f5dc7d47b"
-  },
-  "placer": {
-   "file": "runs/v3e/best.pt",
-   "bytes": 26119440,
-   "modified": "2026-11-15T20:03:48",
-   "sha256": "f57e5d4d73d918a10f4ca5135e2db15ba2321f4bd8f9b593b7dacf4e66669ca5"
   },
   "arrows": {
    "file": "runs/a4/best.pt",

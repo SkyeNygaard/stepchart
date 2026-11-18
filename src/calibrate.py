@@ -45,6 +45,11 @@ EXTRA = {"echo_mirror": 0.05,                          # (was also "echo_copy": 
          # for, as in its tests and Skye's play sets (no renumbering by density). The settings before: runs/meta_r21.json.
          "fill": "f6",
          "relabel": False,
+         # 2026-11-17 10:15 pm (Skye: "Drop it now"): where charts start and end comes from the writer's own listening layers
+         # (50% sure of a step at the hardest level) instead of the timing network, which is then never run or shipped. Its
+         # test (NOTEBOOK "Result: the timing network keeps its one job") was level on 62 validation songs and failed one
+         # pre-set rule on Wesley's Theory, one seed; Skye chose to drop it. The settings before: runs/meta_r22.json.
+         "fill_ends": "hearing",
          # Round of 2026-11-15 evening (README, Results 16).
          # Freeze lengths (Results 16-18) come from their own small network, trained on human freezes only. The arrow model's
          # own length guess ended a freeze on the next step 25% of the time (human 51%); two patches on it ("hold_temp" 0.5,

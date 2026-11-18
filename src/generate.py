@@ -504,7 +504,7 @@ def make(path, title=None, artist=None, out="songs", style="ddr_ac", seed=0, met
     if rhythm == "steps":
         meta = {k: v for k, v in meta.items() if k not in ("bars", "fill")}
     dev = dev or torch.device("mps" if torch.backends.mps.is_available() else "cpu")
-    placer, arrow = models or (load_placer(meta["placer"], dev)[0], load_arrows(meta["arrows"], dev))
+    placer, arrow = models or (None if meta.get("fill") and meta.get("fill_ends") else load_placer(meta["placer"], dev)[0], load_arrows(meta["arrows"], dev))   # (no timing network when the writer decides where charts start and end)
     tag_title, tag_artist = tags(path)
     title, artist = clean(title or tag_title), clean(artist or tag_artist)
     pieces = None                                                 # which stretches of the original the cut is made of

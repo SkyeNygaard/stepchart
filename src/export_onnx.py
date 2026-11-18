@@ -205,7 +205,8 @@ def main(a):
     if meta.get("fill"):                                         # the rhythm writer (src/writer.py): three networks
         import writer
         fill_net = writer.load(meta["fill"]); fill_run = writer.torch_answers(fill_net)
-    FILL = ("fill_hear", "fill_enc", "fill_step") if fill_net is not None else ()
+    FILL = (("fill_hear", "fill_enc", "fill_step") + (("fill_sure",) if meta.get("fill_ends") == "hearing" else ())) if fill_net is not None else ()
+    ship_placer = not (fill_net is not None and meta.get("fill_ends"))   # (the writer decides where charts start and end: the timing network is not shipped)
     whole = bar_net is not None or fill_net is not None          # a rhythm network runs in the whole analysis
     pack = place3.PACK_INDEX.get(meta["pack"], 0)
 
@@ -234,12 +235,13 @@ def main(a):
     ex = lambda name: max((x for n, x, _ in log if n == name), key=lambda x: sum(v.size for v in x.values()))
     b, bl = {0: "b"}, {0: "b", 1: "l"}
     export(Wrap(bt, beats_out), ex("beats"), ["spect"], ["logits"], {"spect": {1: "t"}, "logits": {1: "t"}}, out / "beats.onnx")
-    xp = ex("placer"); front_in = ["mel", "beat"] + (["style", "pack"] if hasattr(placer, "trunk") else [])
-    with torch.no_grad():
-        xp = dict(xp, front=placer_front(placer, *(torch.from_numpy(xp[k]) for k in front_in)).numpy())
-    export(Wrap(placer, placer_front), xp, front_in, ["front"], {k: b for k in front_in + ["front"]}, out / "placer_front.onnx")
-    back_in = ["front"] + list(PLACER_IN[2:])
-    export(Wrap(placer, placer_back), xp, back_in, ["prob"], {k: b for k in back_in + ["prob"]}, out / "placer_back.onnx")
+    if ship_placer:
+        xp = ex("placer"); front_in = ["mel", "beat"] + (["style", "pack"] if hasattr(placer, "trunk") else [])
+        with torch.no_grad():
+            xp = dict(xp, front=placer_front(placer, *(torch.from_numpy(xp[k]) for k in front_in)).numpy())
+        export(Wrap(placer, placer_front), xp, front_in, ["front"], {k: b for k in front_in + ["front"]}, out / "placer_front.onnx")
+        back_in = ["front"] + list(PLACER_IN[2:])
+        export(Wrap(placer, placer_back), xp, back_in, ["prob"], {k: b for k in back_in + ["prob"]}, out / "placer_back.onnx")
     def kept_example(x, seq, net):                              # a request's newer half, on top of three kept items: what the "one new item" networks are traced on
         a0 = net.tf.layers[0].self_attn; dims = [len(net.tf.layers), a0.num_heads, a0.head_dim]
         x = {k: v[:, v.shape[1] // 2:] if k in seq else v for k, v in x.items()}
@@ -258,12 +260,14 @@ def main(a):
         export(Wrap(fill_net, writer.enc), ex("fill_enc"), enc_in, ["e"], {}, out / "fill_enc.onnx")
         xf, fill_kv = kept_example(ex("fill_step"), writer.FILL_SEQ, fill_net)
         export(Wrap(fill_net, fill_step_out), xf, list(writer.FILL_SEQ) + ["kv"], ["scores", "kv_out"], {**{k: bl for k in writer.FILL_SEQ}, "scores": b, **kept_dyn}, out / "fill_step.onnx")
+        if "fill_sure" in FILL:                                  # its listening layers' step head: where charts start and end
+            export(Wrap(fill_net, lambda m, heard, meter: m.feat.steps(heard, meter)), ex("fill_sure"), ["heard", "meter"], ["logits"], {"heard": b, "logits": b}, out / "fill_sure.onnx")
 
     # 3. the rhythm chooser's trees and the settings; every file under a name that changes with its content
     d = pickle.load(open(meta["rhythm"], "rb"))
     np.savez_compressed(out / "rhythm.npz", **rhythm.tree_arrays(d["model"]), bias=np.array([d["bias"][k] for k in range(len(d["bias"]))]))
     trees = publish(out, out / "rhythm.npz")["parts"][0]
-    nets = ("beats", "placer_front", "placer_back", "arrows", "dur") + (("bars",) if bar_net is not None else ()) + FILL
+    nets = ("beats",) + (("placer_front", "placer_back") if ship_placer else ()) + ("arrows", "dur") + (("bars",) if bar_net is not None else ()) + FILL
     files = {n: publish(out, out / f"{n}.onnx") for n in nets}
     data = {}                                                    # other files, by the path generate.py opens them at
     if fill_net is not None:                                     # the writer's rhythm stock and style tables (src/writer.py data)
@@ -278,7 +282,7 @@ def main(a):
     hub = pathlib.Path(torch.hub.get_dir()) / "checkpoints" / f"beat_this-{meta.get('beats', 'final0')}.ckpt"
     def settings(halved=()):
         json.dump(dict(meta, rhythm=f"models/{trees}", files=files, data=data, arrows_flags={"use_audio": arrow.use_audio, "n_packs": arrow.n_packs, "use_ref": arrow.use_ref},
-                       sources={"beats": source(hub), "placer": source(f"runs/{meta['placer']}/best.pt"), "arrows": source(f"runs/{meta['arrows']}/best.pt"),
+                       sources={"beats": source(hub), **({"placer": source(f"runs/{meta['placer']}/best.pt")} if ship_placer else {}), "arrows": source(f"runs/{meta['arrows']}/best.pt"),
                                 "rhythm": source(meta["rhythm"]), **({"bars": source(f"runs/{meta['bars']}/best.pt")} if bar_net is not None else {}),
                                 **({"fill": source(f"runs/{meta['fill']}/best.pt")} if fill_net is not None else {})},
                        halved=list(halved), arrows_kv=arrows_kv, **({"bars_kv": kv_dims} if bar_net is not None else {}),
@@ -288,16 +292,20 @@ def main(a):
     # 4. parity: the recorded requests answered again by ONNX Runtime, then every stage run again with ONNX Runtime alone
     ort = ort_runner(out)
     rows = []
-    for name in ("beats", "placer", "arrows", "dur") + (("bars",) if bar_net is not None else ()) + FILL:
+    for name in ("beats",) + (("placer",) if ship_placer else ()) + ("arrows", "dur") + (("bars",) if bar_net is not None else ()) + FILL:
         diff = max(float(np.abs(np.asarray(o) - r).max()) for n, x, got in log if n == name for o, r in zip(ort(name, x), got))
         tol = 1e-5 if name == "placer" else 1e-3
         rows.append((f"{name}: largest output difference, {sum(n == name for n, *_ in log)} real requests", f"{diff:.2e}", diff < tol))
     for k, v in songs.items():
-        (_, b1, d1), p1 = timing(*v, ort); (_, b0, d0), p0 = ref[k]
+        (_, b0, d0), p0 = ref[k]
+        if ship_placer:
+            (_, b1, d1), p1 = timing(*v, ort)
+            diff = float(np.abs(p1 - p0).max())
+            rows.append((f"placer, {k}: step probability, Medium level 9", f"{diff:.2e}; peaks identical: {np.array_equal(peaks(p1, 0.02)[0], peaks(p0, 0.02)[0])}",
+                         diff < 1e-4))                                    # it also reads the beat tracker's activations
+        else:
+            _, b1, d1 = drive(beats.track_steps(v[0]), ort)
         rows.append((f"beats, {k}: beat and bar-start times identical", f"{len(b0)} beats, {len(d0)} bar starts", np.array_equal(b1, b0) and np.array_equal(d1, d0)))
-        diff = float(np.abs(p1 - p0).max())
-        rows.append((f"placer, {k}: step probability, Medium level 9", f"{diff:.2e}; peaks identical: {np.array_equal(peaks(p1, 0.02)[0], peaks(p0, 0.02)[0])}",
-                     diff < 1e-4))                                        # it also reads the beat tracker's activations
     got = drive(arrows.arrow_steps(charts), ort)
     if whole:                                                    # the whole analysis, twice
         # (a) the rhythm network(s) alone from ONNX Runtime, everything else as in the reference: the same song to the step.
@@ -342,7 +350,7 @@ def main(a):
                 (out / q).unlink()
             half(f); files[n] = publish(out, f)
         settings(HALVED); ort = ort_runner(out)
-        for name in ("placer", "arrows", "dur") + (("bars",) if bar_net is not None else ()):
+        for name in (("placer",) if ship_placer else ()) + ("arrows", "dur") + (("bars",) if bar_net is not None else ()):
             diff = max(float(np.abs(np.asarray(o) - r).max()) for n, x, got in log if n == name for o, r in zip(ort(name, x), got))
             rows.append((f"16-bit weights, {name}: largest output difference from PyTorch, the same requests", f"{diff:.2e}", diff < (0.01 if name == "placer" else 0.05)))
         # No whole free-running analysis here: a rounding flip changes every later random draw, and the generator's own

@@ -4735,6 +4735,37 @@ freeze lengths from h1) is not on the site.
 
   The site as deployed (Friday's writer) took 11.4 s / 31.2 s before its levels showed, arrows on top. The arrows
   are now half of a long song's time.
+- **Skye (10:00 pm): "Why can't I get rid of timing network? What was the result?"** - answered with the table above
+  (B level with A on the 62 songs; the one failure, Wesley's Theory, may be chance: one seed). Offered: a re-test
+  with three seeds on more of Skye's songs. **Then: "I want to speed up more".**
+- **Skye (10:15 pm), their words: "Yeah that's fine. Drop it now, note in notebook" ("that was in reference to timing
+  model").** Skye's decision, against the rule written before the test (B failed only on Wesley's Theory's quiet
+  intro and ending, one seed; level with the timing network on everything measured over 62 validation songs). Done:
+  `runs/meta.json` `"fill_ends": "hearing"` (before: `runs/meta_r22.json`; `calibrate.py` the same): where the charts
+  start and end comes from f6's own step head (50% sure at the hardest level, request `fill_sure`), and the timing
+  network v3e is neither run nor loaded (`make` passes no placer) nor shipped (`export_onnx.py`: `ship_placer`).
+  Rules 15-17 of `HAND_WRITTEN_RULES.md` (told "mid-song", release told DDR A3, 20 s windows stitched) go with it;
+  rule 19 (start and end at 50% sure) now reads f6's head. The local tool on Dance Music: 5.6 s, the same .sm as
+  with the timing network (abd3091b8ec7: on this song the two picked the same start and end). Export: every check
+  passes (fill_sure 3.8e-6; whole analysis identical with the writer from ONNX Runtime). **Download 111.6 -> 85.4 MB.**
+  Browser, idle, same two files: 2-minute song levels 5.1 s, everything 9.9 s (9.8 before); 5-minute song 10.5 s /
+  22.1 s (21.8) - the timing network's 0.5-1.2 s gone, the other stages 5-10% slower than in the run before (arrows
+  9.5 s against 8.9): one run each, so "no change in speed". What it bought is a quarter of the download and one
+  network fewer.
+- **Plan: where the arrow stage's time goes (written 10:05 pm, before running; measuring only).** *What.*
+  `arrow_calls.py`: one song's charts (the shipped settings: f6, 19 levels) handed to `generate.arrow_charts`, every
+  "arrows" request answered by the site's own network files through ONNX Runtime on this machine's processor, and
+  each call sorted by what the kept-work bookkeeping (`nets.unread`) does: carries on (one new step per chart), or
+  starts afresh because the window moved (every 96 steps: the arrow network numbers steps by their place in the
+  window, so nothing kept survives a move) or because a chart finished and the batch of charts shrank. Per kind:
+  calls, chart-steps read, seconds. The 2- and the 5-minute test songs. *Why.* The arrows are half of the browser's
+  time (10.7 of 21.8 s on the 5-minute song, 1,705 calls); from the code, every finished chart makes all the others
+  start afresh, re-reading up to 192 steps each - and that kind can be made to carry on exactly (drop the finished
+  chart's kept work), with no retraining and identical arrows. *What each outcome means.* Fresh starts after a chart
+  finishes are a large share -> keep the other charts' work across a finish (exact; checked by identical .sm files).
+  Window moves are the large share -> the fix needs an arrow network retrained to number steps so that nothing
+  shifts (a model change with a benchmark). Neither -> the per-call cost itself is the lever (calls are small; a
+  browser-side batch-size test next). *Cost:* a few minutes of processor on an idle machine.
 
 
 ## Measuring mistakes made, so they are not repeated

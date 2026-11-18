@@ -4446,6 +4446,46 @@ freeze lengths from h1) is not on the site.
   Skye's songs (equal on arcade charts, better on fan-pack charts). Fails on one yardstick -> say which, and keep f5
   unless the fan-pack gain outweighs it (Skye's call). *Limit:* the generator test is arcade songs only; there is no
   whole-generator test on fan-pack songs. *Cost:* about 25 minutes of GPU and 10 of CPU.
+- **g6 result: in the whole generator f6 and f5 cannot be told apart beyond the noise of three draws; by the rule,
+  f6 replaces f5 (queue91; 11-17, 7:11 pm).** 62 validation songs, 236 charts, seeds 0-2, against the human charts
+  of the same songs. "Spread" = how far the three draws of one network differ (the largest minus the smallest).
+
+  | three-draw mean (spread) | cleaned pipeline | f5 (g4) | **f6 (g6)** | human |
+  |---|---|---|---|---|
+  | detector, all / rhythm part / arrow part (0.5 = cannot tell) | 0.713 / 0.702 / 0.599 | 0.678 (0.029) / 0.640 / 0.626 | 0.680 (0.043) / 0.671 / 0.591 | |
+  | whole-chart critic (0.5 = cannot tell) | 0.606 | 0.569 (0.038) | 0.597 (0.050) | |
+  | overlap with the human chart | 0.726 | 0.699 | 0.701 | |
+  | steps per human step, B-E / Medium / Hard / Challenge | 0.97 / 0.99 / 0.96 / 0.98 | 0.92 / 0.97 / 0.94 / 0.98 | **0.95 / 1.01 / 0.97** / 1.03 | 1 |
+  | 16ths, Medium / Hard / Challenge | 2.8 / 7.8 / 13.7% | 3.0 / 9.1 / 16.0% | 2.9 / 9.3 / 16.9% | 2.1 / 10.0 / 17.3% |
+  | charts with a rest over 6 / 8 / 10 s, of 236 | 12.7 / 5.0 / 1.0 | 6.3 (3) / 3.0 / 2.0 | 9.0 (2) / 2.0 / 1.0 | |
+  | copies its sound-alike bar, levels 1-5 / 6-9 / 10-13 / 14+ | 70 / 60 / 60 / 52% | 73 (14) / 59 (7) / 52 (5) / 42 (14)% | 67 (8) / 62 (5) / 50 (5) / 38 (10)% | 75 / 68 / 80 / 63% |
+  | strong sounds with no step, by band | 73 / 44 / 23 / 16% | 74 / 45 / 25 / 13% | 74 / 44 / 23 / 12% | 71 / 43 / 24 / 11% |
+  | longest fast run up to Medium (same-tempo songs) | 1.88 | 2.97 (1.24) | 3.37 (1.61) | 1.67 |
+  | harder difficulty with fewer steps than an easier one | 2.1% | 3.1% (0.7) | 2.6% (0.7) | 2.7% |
+  | Hard up: different bar rhythms per 100 bars / repeats of an earlier bar | 39.0 / 30.0 | 46.0 / 24.8 | 47.2 / 24.1 | 40.8 / 29.9 |
+  | Hard up: rests of 2+ beats per 100 beats | 2.89 | 3.20 | 2.73 | 3.37 |
+  | freezes per chart, levels 10-13 / 14+ | | 19.8 / 21.3 | 19.4 / 20.5 | 16.9 / 16.9 |
+
+  *Against the rule:* detector +0.002, critic +0.028 (worse, inside f5's spread 0.038), rests over 6 s +2.7 (inside
+  3), sound-alike copying -6 / +3 / -2 / -4 points (inside the spreads), fast runs +0.4 (inside 1.24), levels in
+  order closer to human, missed sounds closer. Every check passes, but several only inside the noise and in the
+  wrong direction; the honest summary is "the same network on arcade songs, a little better on step counts
+  (Beginner-Easy 0.95 against 0.92), better on fan-pack songs (harness)". f5's harness bands rerun with the window
+  fix: levels 14-19 16ths 41.1% (f6 34.9%, human 39.0%; 30 charts), ddr_cs Hard 5.2% (f6 2.6%, human 11.4%) - f6
+  thinner at the top on the harness, but not in the generator (Challenge 16.9% against f5 16.0%, human 17.3%).
+  *Done:* f6's play set beside f5's, folders "<song> (new writer v2)" (not in place: Skye had rated five f5 charts).
+- **Skye's ratings of the f5 play set (5:25-5:44 pm, local app, `songs/ratings.jsonl`), their words.** King Kunta
+  13: 5 stars, "Much better!". Numb (Linkin Park Cover) 14: 3, "Good patterns, solid design, but way too easy for
+  the difficulty level set" (f5's Numb levels 11-15: 591, 565, 608, 595, 688 steps, 2.4 a second at 100 BPM - level
+  14 lighter than 13, and slow; the open double-tempo question applies). Up The Wolves 13: 4, "I think you really
+  felt the notes were not always on the song. But difficulty was good and it was reasonably fun. No breaks but I
+  guess that reflects the song and there were some points of lower intensity." No Role Modelz 13: 4, "Overall huge
+  improvement. Notes kept going until the end after it got really quiet ... Ditto with around 2:45, the george bush
+  talking part. Really good that it was long holds that is the more typical rest. But towards the end really
+  changed pattern which was kinda werid." HUMBLE. 14: 5, "One of the best calibrated difficulties. Pretty fun. Not
+  crazy innovative but good". Mean 4.2 stars over five songs. Open from these: level calibration on Numb, timing
+  on Up The Wolves, steps through quiet or spoken stretches (No Role Modelz 2:45 and the end), a pattern change
+  near the end of No Role Modelz.
 
 
 ## Measuring mistakes made, so they are not repeated

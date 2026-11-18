@@ -4619,6 +4619,122 @@ freeze lengths from h1) is not on the site.
   its charts differ from the slow writer's as another seed's would (same procedure: Gumbel noise per half bar,
   most likely kept). `e2e_fill.py` takes `FAST=1` / `FAST=exact`; unset, it is unchanged. Clean timings (idle
   machine, a 2- and a 4-minute song) after f7's queue.
+- **Clean timings, idle machine (queue95, 21:09-21:11; processor, all 19 levels, the generator code of `f2a8867`,
+  i.e. without the unused chooser's load).**
+
+  | seconds | 2-minute song (Dance Music test file, 118 s), slow / fast | King Kunta (235 s), slow / fast |
+  |---|---|---|
+  | rhythm: f6 writing | 34.1 / 1.9 | 42.1 / 2.3 |
+  | arrows and freezes | 2.3 / 2.3 | 4.5 / 3.8 |
+  | timing network (one level) | 0.3 / 0.3 | 1.6 / 1.5 |
+  | beat tracker | 0.6 / 0.6 | 1.1 / 1.1 |
+  | reading, tempo grid, files, the rest | 0.7 / 0.8 | 0.8 / 0.7 |
+  | **in all** | **38.0 / 5.9** | **50.1 / 9.4** |
+
+  The slow writer's .sm again 11a451c5eabc and the fast one's abd3091b8ec7 (as on the busy machine). The arrows are
+  now the largest stage; the rhythm is a quarter of a 4-minute song's time.
+- **Skye (9:25 pm): "Yes, bring it over"** (f6 into the main generator and the website).
+- **f7 result: likeness in ranges changes nothing; f6 stays (queue94, 21:10).** Rules as written at 7:58 pm.
+
+  | | human | f6 | f7 | rule |
+  |---|---|---|---|---|
+  | with the human chart in view: strong repeats (0.9+) copied, levels 6-9 | 87.8% | 80.1% | 79.9% | within 5 points: **fails** |
+  | ... levels 10-13 | 85.4% | 77.1% | 78.3% | within 5 points: **fails** |
+  | hidden half bars guessed exactly (validation) | | 72.9% | 72.8% | at least 72.6%: passes |
+  | standard panel, written from nothing: agreement / detector | | 0.700 / 0.638 | 0.700 / 0.651 | detector not worse by over 0.020: passes |
+  | written from nothing, strong repeats copied at 10-13 (two seeds) | 80.4% | 71.0% | 78.8 / 72.7% | closer than f6: yes, but 59 charts and the seeds 6 points apart |
+
+  *Reading.* Telling the network finely how alike two passages sound did not make it copy the strongly alike ones,
+  even with the human chart in view, so the input's resolution was not the limit (the plan's "no change" branch:
+  next would be weighting the strong-repeat places in training). Like f5 and f6 it was best early (round 4,500 of
+  12,000). Also in its log: its listening layers' own step head ranks a step position above a stepless one 0.9878 of
+  the time on 106,970 validation half bars, the timing network 0.9841 (f6: 0.9876) - f6 hears where steps go at least
+  as well as the timing network does.
+- **f6 in the generator and on the local site (9:25-10:05 pm; merge `af1ab18`).** `src/writer.py` is the writer
+  (network definition, `load`, the per-half-bar inputs as `fill.pack_rows` makes them, the fast writer's kept work
+  through `nets.unread` / `nets.step_through`, the rhythm stage of `e2e_fill.fill_rhythms`); three network requests,
+  `fill_hear` (the song's half bars heard, once a song), `fill_enc` (a window, once per window and level),
+  `fill_step` (one new half bar, kept work). `runs/f6/writer.npz` holds the rhythm stock and style tables
+  (`research/scratch/writer_data.py`; its draws checked equal to `fill.level_styles`). Settings: `runs/meta.json`
+  gets `"fill": "f6"`, `"relabel": false` (levels exactly as asked, as in f6's tests and the play sets; before:
+  `runs/meta_r21.json`; `calibrate.py` writes the same); `"bars": "b5"` stays until the main folder's running app is
+  restarted, and is ignored when "fill" is set. `generate.timing_steps` loads the old step-by-step chooser only when
+  it is used (about a second a song, scikit-learn included); `make(rhythm="steps")` drops "fill" as it drops "bars".
+  *Identity:* Dance Music (118 s, 19 levels) through `src/writer.py` gives the .sm of the play-set path with
+  `FAST=1` byte for byte (fingerprint abd3091b8ec7); the old path with the new code also gives abd3091b8ec7.
+  *Export* (`export_onnx.py`, every check passes): largest output differences fill_hear 1.9e-6, fill_enc 5.0e-6,
+  fill_step 1.3e-5 over 3,116 real requests; the whole analysis with the writer from ONNX Runtime has the same 19
+  levels and the same steps; with every network from ONNX Runtime too (step counts identical at all 19 levels).
+  Download: 111.6 MB (fill_step 15.7 MB, fill_enc 8.4, fill_hear 0.3; the bar network b5 no longer shipped; before
+  about 109). The cleanup branch was merged into the main folder (`snapshot-2026-11-17`, where Skye had committed the
+  website queue and cut tool as `fbd980b`, "f6 is good"); the local site rebuilt (`export_onnx.py`,
+  `vendor_web.py --working`; its last step, refreshing LICENSES.txt from the web, failed on a 404 - the old file stays).
+  *Browser check (built-in browser, port 8824; f7 training beside it and the tab in the background, so no speed
+  figure):* a song cut from Dance Music to its whole length went through the queue; 19 levels written by v3e / f6 /
+  a4 (3,116 fill_step requests), every level's arrows, no console errors; test song deleted.
+- **Skye (9:40 pm), their words: "Why do I still need the timing network? And what is the everything else category?"**
+  Answered: with f6 the timing network only says where the charts start and end (first and last moment it is 50%
+  sure of a step at level 19; under 8 such moments, no charts) - 0.5 s a song here and 26 MB of the site's download;
+  "everything else" was about a second of loading the unused step-by-step chooser (removed, above), reading the file
+  twice, the tempo grid, files.
+- **Plan: let f6 decide where charts start and end, without the timing network (written 10:05 pm, before running).**
+  *What.* Three versions of the whole generator on the 62 validation songs (`src/endtoend.py 62 val keep=true`,
+  seed 0), all with the opening NOT kept empty the DDR way (`ddr_intro=false`, as the site and the local tool run):
+  (A) today: start and end from the timing network at the hardest level asked; (B) `fill_ends=hearing`: from f6's
+  own listening layers' step head (the same rule, 50% sure, at the hardest level; the head was trained beside f6 on
+  human charts and is where the 0.9876 above comes from) - no timing network at all; (C) `fill_ends=song`: the whole
+  song from its first bar to its last, f6 alone decides where to leave half bars empty. Measures, human charts of the
+  same songs and levels as the reference: where each chart's first and last step fall against the human's (typical
+  difference in seconds; share of charts starting 4 s or more before / after the human); steps in near-silence
+  (`rest_measures.py`: more than 15 dB below the song's typical level), longest rest, stray steps; agreement with the
+  human chart and the judge (`judge_fair.py`). Plus Skye's two songs with an intro/outro complaint (Wesley's Theory:
+  arrows over the quiet intro; No Role Modelz: steps after it gets quiet at the end, and at 2:45): steps in
+  near-silence in their first and last 30 s, per version. *Why.* With f6 the timing network does one small job; if
+  f6's own hearing does it as well, a network, a stage and a quarter of the download go. *Rules, fixed now.* B (or
+  C) replaces the timing network if, against A: near-silence steps not higher by more than 0.2 points; charts
+  starting 4 s or more before the human's first step not more than 5 points more often, and ending 4 s or more after
+  the human's last not more than 5 points more often; agreement and judge within one seed's spread (0.008 and
+  0.020); and on Skye's two songs no more steps in the quiet intro / outro than A. *What each outcome means.* Passes
+  -> the site drops the timing network (about 26 MB and a stage). B passes and C fails -> f6 needs its own 50% rule
+  but not a second network. Both fail -> the timing network keeps this job; the next idea would be training f6 on
+  whole songs including the unstepped intros and outros. *Cost:* three runs of about 3 minutes on the graphics chip,
+  after the timing queue; about 20 minutes of code (CPU).
+- **Result: the timing network keeps its one job (queue96, 21:11-21:20; `ends_check.py`, `ends_songs.py`; tags
+  e6a / e6b / e6c, 239 charts of 62 validation songs, seed 0, `ddr_intro=false`).**
+
+  | | A: timing network (today) | B: f6's own step head | C: the whole song | rule for B / C against A |
+  |---|---|---|---|---|
+  | charts starting 4 s+ before the human's first step | 66.9% | 66.9% | 67.8% | not 5 points more: both pass |
+  | charts ending 4 s+ after the human's last step | 1.3% | 1.3% | **24.7%** | not 5 points more: C fails |
+  | steps in near-silence | 0.04% | 0.03% | **0.41%** | not 0.2 points more: C fails |
+  | agreement / judge (one seed's spread 0.008 / 0.020) | 0.707 / 0.773 | 0.705 / 0.755 | 0.699 / **0.797** | C fails on the judge |
+  | Wesley's Theory (35% of its first 30 s near-silent): steps in near-silence, first / last 30 s, all 19 levels | 192 / 0 | **210 / 9** | 220 / 27 | not more than A: **B fails** |
+  | No Role Modelz (48% of its last 30 s near-silent): the same | 0 / 124 | 0 / 124 | 0 / 222 | B passes |
+
+  *Verdict by the rules:* B fails on one of Skye's two songs (18 more steps over the quiet intro, 9 over the quiet
+  ending, of about 19,000), C fails on four counts. The timing network stays. B is otherwise level with A on every
+  validation measure (one seed), so the gap is small; a re-test with more seeds would be a new experiment, and
+  dropping the network anyway is Skye's call. *What this shows beyond the verdict:* with every version, charts
+  start about 5 s before the human DDR chart (the DDR habit of an empty opening is not kept, by design), and neither
+  start-and-end rule touches Skye's two complaints: about 10 steps per level over Wesley's Theory's quiet intro and
+  6.5 per level over No Role Modelz's quiet ending - f6 itself writes steps where the music is near-silent inside
+  the chart, because its training charts never asked it to leave a stretch of near-silence empty at a song's ends.
+  `fill_ends` stays in the code, off (it changes nothing unset).
+- **f6 in the browser, timed (21:22-21:25; built-in browser, port 8824, idle machine, tab in front, files kept, 12
+  cores, 8 threads; the page's own `makeSong`, then every level's arrows).**
+
+  | seconds | 2-minute song (Dance Music test file) | 5-minute song (Killers, 305 s) |
+  |---|---|---|
+  | **until the levels are found** | **5.3** (bar network, 11-16: 19.8) | **10.7** (40.2) |
+  | **until every level has its arrows** | **9.8** (about 23) | **21.8** (about 50) |
+  | f6 writing, 19 levels (network / its Python) | 1.5 / 0.1 (3,116 calls, 0.5 ms each) | 2.7 / 0.2 (4,940 calls) |
+  | arrows (network / Python) | 3.6 / 0.7 | 8.9 / 1.9 |
+  | beat tracker (network / its spectrogram) | 1.2 / 0.3 | 3.5 / 0.7 |
+  | timing network (one level) | 0.5 | 1.2 |
+  | reading the sound, spectrogram, tempo grid, finishing | 1.4 | 2.0 |
+
+  The site as deployed (Friday's writer) took 11.4 s / 31.2 s before its levels showed, arrows on top. The arrows
+  are now half of a long song's time.
 
 
 ## Measuring mistakes made, so they are not repeated

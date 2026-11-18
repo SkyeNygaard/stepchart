@@ -337,14 +337,18 @@ def timing_steps(mel, wav22, title, artist, music, meta, style="ddr_ac", seed=0,
     # (bar_rhythms, "late"). Same requests and answers in another order: a browser runs the two networks side by side.
     # The rhythm writer ("fill", src/writer.py) needs only the hardest level's: no other level's is ever asked for.
     late = bool(meta.get("bars") or meta.get("fill"))
-    for slot, level in ([top] if late else wanted):
+    timed = not (meta.get("fill") and meta.get("fill_ends"))     # (fill_ends: the writer decides where charts start and end - no timing network; 11-17 test)
+    for slot, level in ([top] if late else wanted) if timed else []:
         probs[level] = yield from predict_steps(mel, bf, slot, STYLES[style], pack=pack, meter=level)
     # Seconds of music there is to step on, up to each frame: within 2 s of a moment the timing model is sure of a step at
     # the hardest level. A chart's steps per second - which is what its level says - is counted over that time, the same
     # for every level of the song: a song given whole can have a minute of spoken outro, and neither that nor a chart
     # stopping a few bars early may change which of two charts counts as the harder one.
-    sure = np.flatnonzero(probs[max(lv for _, lv in wanted)] >= 0.5)
-    live = np.convolve(probs[max(lv for _, lv in wanted)] >= 0.5, np.ones(4 * FPS + 1), "same") > 0
+    if timed:
+        sure = np.flatnonzero(probs[max(lv for _, lv in wanted)] >= 0.5)
+        live = np.convolve(probs[max(lv for _, lv in wanted)] >= 0.5, np.ones(4 * FPS + 1), "same") > 0
+    else:                                                         # (the writer works out its own; all music counts for steps per second)
+        sure, live = None, np.ones(mel.shape[0], bool)
     alive = np.concatenate([[0.0], np.cumsum(live) / FPS])
     per_second = lambda t: len(t) / max(float(alive[-1]), 10.0)
     # Only now, with where the chart starts, ends and has music to step on settled by the timing model's own confidence:

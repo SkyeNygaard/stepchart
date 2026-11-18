@@ -79,7 +79,17 @@ def rhythms(meta, wanted, grid, mel, seed, title, pack, sure, style):
     from generate import TICKS, FPS, GRID_STEP, STYLES
     d = data(meta["fill"]); crc = zlib.crc32(title.encode())
     code = int(meta.get("style_code") or np.random.default_rng([seed, crc]).choice(len(d["share"]), p=d["share"]) + 1)
-    T = len(mel); out = []
+    T = len(mel); out = []                                        # the song as the training data stores it (prep_fine.py): 40 bands, bytes; cut(u0, nu): half bars u0.. of the grid, 96 slices each and 4 either side
+    m40 = np.clip(np.round((np.asarray(mel, np.float32)[:T].reshape(T, 40, 2).mean(2) + 6.0) * (255 / 12.0)), 0, 255).astype(np.uint8)
+    cut = lambda u0, nu: m40[np.clip(np.round(np.asarray(grid.time_at(2.0 * u0 + np.arange(-M, nu * S + M) * (2.0 / S)), float) * FPS).astype(int), 0, T - 1)[np.arange(nu)[:, None] * S + np.arange(S + 2 * M)[None]]]
+    ends = meta.get("fill_ends")                                  # 11-17 test (NOTEBOOK "Plan: let f6 decide where charts start and end"): no timing network
+    if ends == "song":                                            # the whole song; the writer alone leaves half bars empty
+        sure = np.arange(T)
+    elif ends == "hearing":                                       # where the writer's own listening layers are 50% sure of a step at the hardest level
+        na = 2 * (int(np.floor(float(grid.beat_at((T - 1) / FPS)) / 4)) + 1); heard = yield from hear(cut(0, na))
+        z = (yield "fill_sure", {"heard": heard[1:], "meter": np.array([max(lv for _, lv in wanted)], np.int64)})[0]
+        f = np.round(grid.time_at(4 * np.arange(na * P) / TICKS) * FPS).astype(int)   # each position's frame (a position is 4 ticks)
+        sure = np.unique(f[(z.ravel() >= 0) & (f >= 0) & (f < T)])
     if len(sure) < 8:
         return out, code
     first, last = int(sure[0]) - 4, int(sure[-1]) + 4               # no step before or after these moments
@@ -87,10 +97,7 @@ def rhythms(meta, wanted, grid, mel, seed, title, pack, sure, style):
     u0, nu = 2 * b0, 2 * nb; tick = 192 * b0 + 4 * np.arange(nu * P)
     fr = np.clip(np.round(grid.time_at(tick / TICKS) * FPS).astype(int), 0, T - 1)
     bits = lambda mk: (mk.reshape(nu, P).astype(np.int64) << np.arange(P)).sum(1)
-    gb = 2.0 * u0 + np.arange(-M, nu * S + M) * (2.0 / S)           # the song on this grid as the training data stores it (prep_fine.py)
-    f96 = np.clip(np.round(np.asarray(grid.time_at(gb), float) * FPS).astype(int), 0, T - 1)
-    m40 = np.clip(np.round((np.asarray(mel, np.float32)[:T].reshape(T, 40, 2).mean(2) + 6.0) * (255 / 12.0)), 0, 255).astype(np.uint8)
-    table = yield from hear(m40[f96[np.arange(nu)[:, None] * S + np.arange(S + 2 * M)[None]]])
+    table = yield from hear(cut(u0, nu))
     twin, alike = bars.sound_twins(mel, grid.time_at(2.0 * (u0 + np.arange(nu + 1))), u0); prev = None
     for slot, level in sorted(wanted, key=lambda x: x[1]):
         if not meta.get("style_code"):
@@ -123,6 +130,9 @@ def build(V, n_packs, point=True, like=False):
         def hear(self, x):                                       # [N, 104, 40] stored bytes -> [N, 768]
             h = self.conv[:-1](((x * (12 / 255) - 6.0 - 2.1) / 2.0).transpose(1, 2))
             return self.conv[-1](h[:, :, M - 2:M - 2 + S]).transpose(1, 2).flatten(1)      # (flatten, not reshape(len(x), ..): the export keeps any number of rows)
+
+        def steps(self, heard, meter):                           # the listening layers' own step head: [N, 768], level [1] -> step logit per position [N, 24]
+            return self.step(heard.unflatten(-1, (P, E)) + self.level(meter.expand(len(heard)))[:, None, :] + self.where.weight).squeeze(-1)
 
     m = bars.build(V, n_packs, P, EXTRA, 256, 4, 4, 0.1, C=1); m.feat = Front(EXTRA, 256)
     m.enc = nn.TransformerEncoder(nn.TransformerEncoderLayer(256, 4, 1024, 0.1, "gelu", batch_first=True, norm_first=True), 2)
@@ -180,5 +190,5 @@ def torch_answers(m):
             with torch.no_grad():
                 return [f(*(ten(x[k]) for k in names)).numpy()]
         return run
-    return {"fill_hear": plain(m.feat.hear, ["mel"]), "fill_step": step,
+    return {"fill_hear": plain(m.feat.hear, ["mel"]), "fill_step": step, "fill_sure": plain(m.feat.steps, ["heard", "meter"]),
             "fill_enc": plain(lambda *a: enc(m, *a), ["heard", "below", "pos", "phase", "slot", "meter", "pack", "fam", "code", "pad"])}

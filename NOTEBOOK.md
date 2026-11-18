@@ -4474,6 +4474,29 @@ freeze lengths from h1) is not on the site.
   fix: levels 14-19 16ths 41.1% (f6 34.9%, human 39.0%; 30 charts), ddr_cs Hard 5.2% (f6 2.6%, human 11.4%) - f6
   thinner at the top on the harness, but not in the generator (Challenge 16.9% against f5 16.0%, human 17.3%).
   *Done:* f6's play set beside f5's, folders "<song> (new writer v2)" (not in place: Skye had rated five f5 charts).
+- **Which measures give f5 and f6 away: no single one; both lean the same way (queue92, after queue90 failed on
+  its count check; 11-17, 7:26 pm).** Detector 0.632 (f5) / 0.638 (f6), two seeds. Leaving out one measure lowers
+  it by at most 0.023 (f5: empty bars) / 0.030 (f6: steps on odd sixteenths) - no more than two seeds differ
+  (0.025 / 0.020). No measure alone gets above 0.56. By the plan: the giveaway is spread, no single fix. The one
+  lean both networks share, near the top of both lists and also in the whole generator: at Hard and Challenge too
+  many different bar rhythms (per 100 bars: human 38.0, f5 45.7, f6 45.0; generator, same-tempo songs: 40.8 / 46.0 /
+  47.2) and too few repeats of a bar from 1, 2, 4 or 8 bars back (47.1 / 40.5 / 41.5; generator 29.9 / 24.8 / 24.1)
+  - the same as the generator's low copying of sound-alike bars at levels 10+ (human 80 / 63%, f5 52 / 42%, f6
+  50 / 38%). Shared by f5 and f6, so the design's, not the data's. The harness's single copying number (59.3%
+  against 60.9%) pools every level, so it cannot say whether the network itself under-repeats at hard levels or
+  only the generator does.
+- **f6's play set (7:21 pm):** "<song> (new writer v2)", 31-92 s a song on the CPU. Levels out of order: 21 of 144
+  neighbouring pairs (f5's set 19), level 19 lighter than 18 in 4 of 8 (f5's 6). Numb level 14: 689 steps (f5 595).
+- **Plan: copying by level band, written from nothing (queue93; written 11-17, 7:30 pm, before it runs).** *What.*
+  `copy_bands.py`: the standard harness for f5 and f6 (fill2 `write`, CODE=level, GUIDE=1, 382 charts, two seeds),
+  keeping the written charts this time (`runs/free_<net>.pkl`, so later questions need no rewriting); per level
+  band (1-5, 6-9, 10-13, 14-19), human and written: half bars equal to their earlier sound-alike, bars repeating a
+  bar 1/2/4/8 back, different rhythms per 100 bars. *Why.* The lean the detector found (too varied, too few repeats
+  at hard levels) is Skye's complaint "inconsistent behaviour on similar music sections"; this says where it
+  arises. *What each outcome means.* The written charts copy at the human rate at levels 10+ -> the network can, and
+  the shortfall is the generator's (its tempo grid, its sound-alike pointers, or the level chain); next, swap those
+  in one at a time. They fall short on the harness too -> the network's; its pointer inputs reach it, so the next
+  lever is training (e.g. rewarding a copy where the human copied), not the wiring. *Cost:* about 12 minutes of GPU.
 - **Skye's ratings of the f5 play set (5:25-5:44 pm, local app, `songs/ratings.jsonl`), their words.** King Kunta
   13: 5 stars, "Much better!". Numb (Linkin Park Cover) 14: 3, "Good patterns, solid design, but way too easy for
   the difficulty level set" (f5's Numb levels 11-15: 591, 565, 608, 595, 688 steps, 2.4 a second at 100 BPM - level

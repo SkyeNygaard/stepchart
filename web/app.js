@@ -41,10 +41,11 @@ function setPads(p){ PAD = p; panelOf = {}; p.forEach((bs, c) => bs.forEach(b =>
   $('keyhint').textContent = [0, 1, 2, 3].map(c => PAD[c].filter(b => b.startsWith('key:')).map(label).join('/') || '?').join(' ');
   const t = $('ptab'); t.replaceChildren();
   PAD.forEach((bs, c) => { const r = t.insertRow(), th = document.createElement('th'), td = r.insertCell(); th.textContent = PANELS[c]; r.prepend(th);
-    for (const b of bs){ const s = document.createElement('span'), x = document.createElement('button'); s.className = 'chip'; s.textContent = label(b);
-      Object.assign(x, {type: 'button', textContent: '×', title: 'Remove'}); x.onclick = () => setPads(PAD.map(q => q.filter(y => y != b))); s.append(x); td.append(s); }
+    for (const b of bs) td.append(chip(label(b), () => setPads(PAD.map(q => q.filter(y => y != b)))));
     const add = Object.assign(document.createElement('button'), {type: 'button', textContent: '+', title: 'Add'});
     add.onclick = () => listen([c]); r.insertCell().append(add); }); }
+function chip(text, remove){ const s = document.createElement('span'), x = document.createElement('button'); s.className = 'chip'; s.textContent = text;   // a label with a × that removes it
+  Object.assign(x, {type: 'button', textContent: '×', title: 'Remove'}); x.onclick = remove; s.append(x); return s; }
 function listen(panels){ capture = panels && panels.length ? panels : null; $('cap').textContent = capture ? `Step on ${PANELS[capture[0]]}` : ''; }
 function bind(b){ const c = capture.shift(), p = PAD.map(q => q.filter(y => y != b)); p[c].push(b); setPads(p); listen(capture); }
 setPads(store.get('pads', PAD_DEF));
@@ -396,13 +397,22 @@ async function makeFromFile(f, o = {}){   // for automation: listen, write one l
   const s = await makeSong(f, o);
   await playLevel(s, nearest(s.levels, o.level == null ? store.get('level', 5) : o.level).level);
   return s.id; }
-function choose(f){ if (!f) return;
-  if (busy){ $('drop').animate([{borderColor: '#ff5470'}, {}], 700); return; }   // one song at a time: a red flash says not now
-  makeSong(f).catch(() => {}); }
-$('file').onchange = e => { choose(e.target.files[0]); e.target.value = ''; };
+// The queue: any number of files (or cuts) wait their turn; one song is made at a time, the next as soon as it is done.
+const queue = [], failed = [];   // queue: [{f, o}] not started; failed: [{name, why}], shown until removed
+function showQueue(){
+  const q = queue.map((x, i) => chip(x.o.title || x.f.name, () => { queue.splice(i, 1); showQueue(); })),
+    bad = failed.map((x, i) => Object.assign(chip(`${x.name}: ${x.why}`, () => { failed.splice(i, 1); showQueue(); }), {className: 'chip err'}));
+  $('queue').replaceChildren(...(q.length ? [Object.assign(document.createElement('span'), {className: 'dim small hv', textContent: 'Next'}), ...q] : []), ...bad);
+  $('queue').hidden = !q.length && !bad.length; }
+async function pump(){
+  while (!busy && queue.length){ const {f, o} = queue.shift(); showQueue();
+    try { await makeSong(f, o); } catch (e) { failed.push({name: o.title || f.name, why: brief(e.message)}); } }
+  showQueue(); }
+function choose(files, o = {}){ for (const f of files) queue.push({f, o}); showQueue(); pump(); }
+$('file').onchange = e => { choose([...e.target.files]); e.target.value = ''; };
 addEventListener('dragover', e => { e.preventDefault(); if ($('home').hidden) e.dataTransfer.dropEffect = 'none'; else $('drop').classList.add('over'); });
 addEventListener('dragleave', () => $('drop').classList.remove('over'));
-addEventListener('drop', e => { e.preventDefault(); $('drop').classList.remove('over'); if (!$('home').hidden) choose(e.dataTransfer.files[0]); });
+addEventListener('drop', e => { e.preventDefault(); $('drop').classList.remove('over'); if (!$('home').hidden) choose([...e.dataTransfer.files]); });
 
 // ---------------------------------------------------------------- library: every song, and the level picker of the open one
 function block(l, have){   // a level as a chunky block in its difficulty's colour; outlined until written
@@ -428,7 +438,7 @@ function render(){   // the song list as a music wheel: the lit row (openRow) ho
     if (s.video) t.querySelector('span').insertAdjacentHTML('beforeend', '<i class="tag">Video</i>');
     t.querySelector('.mt').innerHTML = s.levels.map(l => `<i style="--c:${SLOTC[l.slot]}">${+l.level}</i>`).join('');
     if (s.id == openRow){ li.append(picker(s)); li.insertAdjacentHTML('beforeend', '<div class="row acts"><button data-a="zip" title="Unzip into ITGmania/Songs/&lt;pack&gt;/">Download</button>'
-      + '<button data-a="sm">.sm</button><button data-a="del">Delete</button></div>'); }
+      + '<button data-a="sm">.sm</button><button data-a="cut" title="Keep only the parts you choose, as a new song">Cut</button><button data-a="del">Delete</button></div>'); }
     return li; }));
   $('wheel').hidden = !rows.length; $('home').classList.toggle('solo', !rows.length); }
 function select(id){ openRow = id; render(); const b = $('songs').querySelector('li.on .lvb.on');
@@ -452,8 +462,85 @@ $('songs').onclick = async e => { const b = e.target.closest('button'); if (!b) 
   if (b.dataset.lv) playLevel(s, +b.dataset.lv, b).catch(() => {});
   if (a == 'play') select(id);
   if (a == 'zip' || a == 'sm') zipButton(b, id, a == 'sm');
+  if (a == 'cut') openTrim(id).catch(e => { $('trimm').textContent = brief(e.message); });
   if (a == 'del' && confirm(`Delete “${s.title}”?`)){ await del(id); refresh(); } };
 $('dl').onclick = () => song && zipButton($('dl'), song.id);
+
+// ---------------------------------------------------------------- cut: keep only the parts of a song you choose, as a new song
+// Drag across a part to keep it; its ends snap to the song's bar lines (from its chart), so the beat carries on across a
+// join. A click plays the song from there. "Make chart" joins the parts with a 30 ms crossfade and queues the result as a
+// new song, "<title> (cut)", listened to and written from scratch: it gets its own levels and plays and downloads like
+// any other. Only the sound is kept, also from a music video.
+const XF = 0.03;   // seconds of crossfade at each join
+const TR = {s: null, b: null, env: null, bars: [], parts: [], drag: null, src: null, t0: 0, from: 0, map: null};
+const mmss = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+function mergeParts(ps){   // sorted, with overlapping or touching parts made one
+  const out = [];
+  for (const [a, b] of [...ps].sort((x, y) => x[0] - y[0])){ const l = out[out.length - 1]; if (l && a <= l[1] + 1e-6) l[1] = Math.max(l[1], b); else out.push([a, b]); }
+  return out; }
+function joinParts(b, parts){   // the parts [[from, to] seconds] of AudioBuffer b one after another, each join a linear crossfade of XF centred on it
+  const r = b.sampleRate, h = Math.round(XF * r / 2), lens = parts.map(([a, e]) => Math.round(e * r) - Math.round(a * r)), n = lens.reduce((s, x) => s + x, 0);
+  const out = new AudioBuffer({numberOfChannels: b.numberOfChannels, length: Math.max(n, 1), sampleRate: r});
+  for (let c = 0; c < b.numberOfChannels; c++){ const src = b.getChannelData(c), dst = out.getChannelData(c);
+    for (let p = 0, o = 0; p < parts.length; o += lens[p++]){ const s0 = Math.round(parts[p][0] * r), len = lens[p];
+      for (let i = -h; i < len + h; i++){ const k = s0 + i, d = o + i; if (k < 0 || k >= src.length || d < 0 || d >= n) continue;
+        dst[d] += src[k] * Math.min(1, (i + h) / (2 * h), (len + h - i) / (2 * h)); } } }
+  return out; }
+function envelope(b, per = 5){   // loudness of every 1/per s in decibels, scaled so the song's quietest tenth sits at the bottom and its loudest at the top
+  const r = b.sampleRate / per, n = Math.ceil(b.length / r), e = new Float32Array(n), cnt = new Float32Array(n);
+  for (let c = 0; c < b.numberOfChannels; c++){ const x = b.getChannelData(c); for (let i = 0; i < x.length; i += 4){ const j = (i / r) | 0; e[j] += x[i] * x[i]; cnt[j]++; } }
+  for (let j = 0; j < n; j++) e[j] = 10 * Math.log10(e[j] / (cnt[j] || 1) + 1e-10);
+  const s = [...e].sort((p, q) => p - q), lo = s[Math.floor(0.1 * (n - 1))], hi = s[n - 1];
+  return e.map(v => Math.max(0.03, Math.min(1, (v - lo) / (hi - lo || 1)))); }
+function snap(t){   // the nearest bar line (or the song's start or end)
+  if (!TR.bars.length) return t;
+  return [0, ...TR.bars.filter(x => x > 0 && x < TR.b.duration), TR.b.duration].reduce((a, x) => Math.abs(x - t) < Math.abs(a - t) ? x : a); }
+function showParts(){ const D = TR.b ? TR.b.duration : 0, kept = TR.parts.reduce((s, [a, b]) => s + b - a, 0);
+  $('trimp').replaceChildren(...TR.parts.map((p, i) => chip(`${mmss(p[0])}–${mmss(p[1])}`, () => { TR.parts.splice(i, 1); showParts(); })));
+  $('trimm').textContent = !TR.b ? 'Loading' : (TR.parts.length ? `Keeping ${mmss(kept)} of ${mmss(D)}` : `${mmss(D)} · nothing chosen yet`) + (TR.bars.length ? '' : ' · no bar lines known: parts do not snap');
+  $('trimgo').disabled = $('trimplay').disabled = !TR.parts.length; }
+async function openTrim(id){
+  const s = await getSong(id); stopTrim();
+  Object.assign(TR, {s, b: null, env: null, parts: [], drag: null, bars: s.chart ? s.chart.beats.filter(x => x[1]).map(x => x[0]) : []});
+  $('trim-h').textContent = 'Cut · ' + s.title; showParts(); $('trimd').showModal(); trimLoop();
+  const b = await soundOf(await audioOf(id), s.file, 48000);
+  if (TR.s === s){ Object.assign(TR, {b, env: envelope(b)}); showParts(); } }
+function stopTrim(){ const s = TR.src; TR.src = null; if (s) try { s.stop(); } catch (e) {} }
+function playTrim(buf, from, map = null){ stopTrim(); ac = ac || new AudioContext(); ac.resume();
+  const s = ac.createBufferSource(); s.buffer = buf; s.connect(ac.destination); s.start(0, from); s.onended = () => { if (TR.src === s) TR.src = null; };
+  Object.assign(TR, {src: s, t0: ac.currentTime, from, map}); }
+function trimNow(){   // where in the song the sound being played comes from
+  const u = TR.from + ac.currentTime - TR.t0; if (!TR.map) return u;
+  const m = TR.map.find(([a, b, o]) => u < o + b - a); return m ? m[0] + u - m[2] : null; }
+const trimAt = e => { const r = $('trimc').getBoundingClientRect(); return Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * TR.b.duration; };
+function trimLoop(){ if ($('trimd').open){ drawTrim(); requestAnimationFrame(trimLoop); } }
+function drawTrim(){   // the song's loudness, bar lines, the kept parts lit, the part being dragged, where it plays
+  const c = $('trimc'), w = c.clientWidth, h = c.clientHeight, k = devicePixelRatio || 1;
+  if (c.width != Math.round(w * k) || c.height != Math.round(h * k)){ c.width = Math.round(w * k); c.height = Math.round(h * k); }
+  const x = c.getContext('2d'); x.setTransform(k, 0, 0, k, 0, 0); x.clearRect(0, 0, w, h);
+  if (!TR.b) return;
+  const D = TR.b.duration, X = t => t / D * w, E = TR.env, d = TR.drag, sel = d && d.to != null ? [snap(Math.min(d.t, d.to)), snap(Math.max(d.t, d.to))] : null;
+  for (const [a, b] of TR.parts){ x.fillStyle = 'rgba(255,255,255,.10)'; x.fillRect(X(a), 0, X(b) - X(a), h); }
+  if (sel){ x.fillStyle = 'rgba(255,255,255,.06)'; x.fillRect(X(sel[0]), 0, X(sel[1]) - X(sel[0]), h); }
+  x.fillStyle = 'rgba(255,255,255,.07)'; for (const t of TR.bars) x.fillRect(Math.round(X(t)), 0, 1, h);
+  for (let i = 0; i < w; i++){ const j0 = Math.floor(i / w * E.length), j1 = Math.max(j0 + 1, Math.floor((i + 1) / w * E.length)), t = (i + 0.5) / w * D;
+    let m = 0; for (let j = j0; j < j1; j++) m = Math.max(m, E[j]);
+    x.fillStyle = TR.parts.some(([a, b]) => t >= a && t < b) ? '#f2f2f2' : sel && t >= sel[0] && t < sel[1] ? '#bdbdbd' : '#5c5c5c';
+    const y = Math.max(1, m * (h / 2 - 4)); x.fillRect(i, h / 2 - y, 1, 2 * y); }
+  const now = TR.src ? trimNow() : null; if (now != null){ x.fillStyle = '#ff5470'; x.fillRect(X(now) - 1, 0, 2, h); } }
+$('trimc').onpointerdown = e => { if (!TR.b) return; $('trimc').setPointerCapture(e.pointerId); TR.drag = {x: e.clientX, t: trimAt(e), to: null}; };
+$('trimc').onpointermove = e => { if (TR.drag && Math.abs(e.clientX - TR.drag.x) > 4) TR.drag.to = trimAt(e); };
+$('trimc').onpointerup = e => { const d = TR.drag; TR.drag = null; if (!d) return;
+  if (d.to == null) return playTrim(TR.b, trimAt(e));   // a click: listen from there
+  const a = snap(Math.min(d.t, d.to)), b = snap(Math.max(d.t, d.to));
+  if (b - a > 0.5){ TR.parts = mergeParts([...TR.parts, [a, b]]); showParts(); } };
+$('trimc').onpointercancel = () => { TR.drag = null; };
+$('trimplay').onclick = () => { let o = 0; const map = TR.parts.map(([a, b]) => [a, b, (o += b - a) - (b - a)]); playTrim(joinParts(TR.b, TR.parts), 0, map); };
+$('trimstop').onclick = stopTrim;
+$('trimd').addEventListener('close', stopTrim);
+$('trimgo').onclick = () => { const s = TR.s;
+  const f = new File([wav(joinParts(TR.b, TR.parts))], `${safeName(s.title)} (cut).wav`, {type: 'audio/wav'});
+  $('trimd').close(); choose([f], {title: s.title + ' (cut)', artist: s.artist}); };
 
 // ---------------------------------------------------------------- the player
 const cv = $('c'), g = cv.getContext('2d');
@@ -716,6 +803,12 @@ async function check(){   // self-check of the pure helpers: ddr.check() -> 'ok'
   const b = new AudioBuffer({length: 10, numberOfChannels: 2, sampleRate: 8000}); b.getChannelData(0).fill(0.5); b.getChannelData(1).fill(-0.25);
   eq(Math.round(mono(b)[3] * 1e6), Math.round(0.25 / Math.SQRT2 * 1e6), 'mono');
   const w = new DataView(await wav(b).arrayBuffer()); eq([w.getUint32(24, true), w.getUint16(22, true), w.byteLength, w.getInt16(44, true), w.getInt16(46, true)], [8000, 2, 84, 16384, -8192], 'wav');
+  eq(mergeParts([[4, 6], [0, 2], [2, 3], [5, 8]]), [[0, 3], [4, 8]], 'mergeParts');
+  const r4 = x => Math.round(x * 1e4) / 1e4, ramp = new AudioBuffer({length: 4000, numberOfChannels: 1, sampleRate: 4000}), flat = new AudioBuffer({length: 4000, numberOfChannels: 1, sampleRate: 4000});
+  ramp.getChannelData(0).forEach((_, i, a) => a[i] = i / 4000); flat.getChannelData(0).fill(1);   // 30 ms crossfade = 60 samples either side of a join
+  const jr = joinParts(ramp, [[0.1, 0.3], [0.6, 0.8]]).getChannelData(0), jf = joinParts(flat, [[0.1, 0.3], [0.6, 0.8]]).getChannelData(0);
+  eq([jr.length, r4(jr[400]), r4(jr[800]), r4(jr[1200])], [1600, 0.2, 0.45, 0.7], 'joinParts: where each part comes from, half of each at the join');
+  eq([jf[0], jf[60], r4(jf[760]), r4(jf[800]), r4(jf[840])], [0.5, 1, 1, 1, 1], 'joinParts: the crossfade adds up to one');
   return 'ok'; }
 window.ddr = {makeFromFile, list, open, exportZip, setAuto, state, seek, check, readZip, timing, ratingOf, levels: () => (current() || {}).levels,
   write: async lv => { const s = await write(current(), lv); if (song === s){ setChart(s.chart); diffButtons(); } return writtenOf(s); }};

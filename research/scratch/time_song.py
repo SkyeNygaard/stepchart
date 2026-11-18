@@ -4,7 +4,8 @@ on each stage and on every network request by name. Charts go to a temporary fol
 Run through e2e_fill.py, which swaps in the network:
   env FILL=f6 CODE=level WAY=write GUIDE=1 DEV=cpu [FAST=1] .venv/bin/python -W ignore research/scratch/e2e_fill.py \\
       research/scratch/time_song.py runs/speedtest/dance.ogg ..."""
-import sys, json, time, collections, tempfile, pathlib, hashlib, torch
+import sys, os, json, time, collections, tempfile, pathlib, hashlib, torch
+sys.path.insert(0, "src")
 import generate, preview
 
 T, N = collections.defaultdict(float), collections.Counter()
@@ -32,7 +33,9 @@ for fn, name, gen in (("decode", "read the file (ffmpeg)", False), ("logmel", "s
                       ("load_placer", "load the timing network", False), ("load_arrows", "load the arrow network", False)):
     setattr(generate, fn, clock(name, getattr(generate, fn), gen))
 preview.write = clock("play page", preview.write)
-meta = dict(json.load(open("runs/meta.json")), bars="b11s", dynamics=1.0)
+meta = dict({k: v for k, v in json.load(open("runs/meta.json")).items() if k != "fill"}, bars="b11s", dynamics=1.0)    # (as play_new.py: e2e_fill swaps the bar path)
+if os.environ.get("WRITER"):                                     # 11-17: the writer through src/writer.py (generate's "fill" setting) instead of e2e_fill's swap
+    meta = dict({k: v for k, v in meta.items() if k != "bars"}, fill=os.environ["WRITER"])
 for path in sys.argv[1:]:
     T.clear(); N.clear(); t0 = time.time()
     info = generate.make(path, meta=meta, dev=torch.device("cpu"), honest=True, relabel=False, out=tempfile.mkdtemp())

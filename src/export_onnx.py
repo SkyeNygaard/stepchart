@@ -130,6 +130,14 @@ def arrows_out(m, f, sub, bar, prev, slot, style, lognps, aud, pack, meter, sty,
     return m.tok(h), h, kv
 
 
+def fill_step_out(m, e, prev, ref, refsim, bef, kv):
+    """The rhythm writer's writing layers as "one new half bar" (src/writer.py fill_step): the inputs of the half bars not
+    read yet, and kv -> the scores of the newest, and kv grown."""
+    import writer
+    h, kv = kept_layers(m.tf, writer.step_in(m, e, prev, ref, refsim, bef), kv)
+    return m.out(m.norm(h[:, -1])), kv
+
+
 def export(net, example, names, outs, dyn, path):
     # eval() before export: the exporter puts the wrapper's training flag back afterwards, and a wrapper left in training
     # mode switches dropout on in everything inside it - which once showed up as a false mismatch
@@ -190,9 +198,15 @@ def main(a):
     from beat_this.inference import load_model as load_beats
     bt = load_beats(meta.get("beats", "final0"), "cpu")           # which Beat This! checkpoint (nets.torch_runner reads the same setting)
     placer, arrow = place3.load_model(meta["placer"], cpu)[0], arrows.load_model(meta["arrows"], cpu)
-    if a.without_bars:
+    if a.without_bars or meta.get("fill"):                       # (the rhythm writer replaces the bar network: not shipped)
         meta = {k: v for k, v in meta.items() if k != "bars"}
     bar_net = generate.bars_model(meta, cpu)                     # None unless the settings name a bar-rhythm network
+    fill_net = None
+    if meta.get("fill"):                                         # the rhythm writer (src/writer.py): three networks
+        import writer
+        fill_net = writer.load(meta["fill"]); fill_run = writer.torch_answers(fill_net)
+    FILL = ("fill_hear", "fill_enc", "fill_step") if fill_net is not None else ()
+    whole = bar_net is not None or fill_net is not None          # a rhythm network runs in the whole analysis
     pack = place3.PACK_INDEX.get(meta["pack"], 0)
 
     def timing(wav22, mel, run):                                 # beat tracker, then the timing model for Medium level 9
@@ -205,7 +219,7 @@ def main(a):
     if bar_net is not None:                                      # the bar network as generate.make runs it: with its earlier work kept
         import bars
         kept_run = bars.cached(bar_net)
-    log = []; run = recorded(lambda name, x: kept_run(x) if name == "bars" else base(name, x), log)
+    log = []; run = recorded(lambda name, x: kept_run(x) if name == "bars" else fill_run[name](x) if name in FILL else base(name, x), log)
     wav22, mel = decode(SONG, 22050), logmel(decode(SONG))
     songs = {"whole song": (wav22, mel), "first 10 s": (wav22[:220500], mel[:1000])}
     ref = {k: timing(*v, run) for k, v in songs.items()}
@@ -213,7 +227,7 @@ def main(a):
     charts = [sm_chart(c, meta, mel) for c in sorted(read_charts(SONG_SM)[1], key=lambda c: -c["n_steps"])[:2]]   # the two busiest side
                                                                      # by side: the batch shrinks when one ends
     ref_arrows = drive(arrows.arrow_steps(charts), run)
-    if bar_net is not None:                                      # the whole analysis, which is where the bar network runs
+    if whole:                                                    # the whole analysis, which is where the rhythm network runs
         ref_song = drive(generate.timing_steps(mel, wav22, "T", "A", "t.ogg", meta), run)
 
     # 2. export, traced on the largest request each network actually received
@@ -238,14 +252,23 @@ def main(a):
     if bar_net is not None:
         xb, kv_dims = kept_example(ex("bars"), BARS_SEQ, bar_net)
         export(Wrap(bar_net, bars_out), xb, list(bars.BARS_IN) + ["kv"], ["scores", "kv_out"], {**{k: bl if k in BARS_SEQ else b for k in bars.BARS_IN}, "scores": b, **kept_dyn}, out / "bars.onnx")
+    if fill_net is not None:                                     # the rhythm writer: hearing (once a song), the window (once per window and level), one new half bar
+        export(Wrap(fill_net, lambda m, mel: m.feat.hear(mel)), ex("fill_hear"), ["mel"], ["heard"], {"mel": b, "heard": b}, out / "fill_hear.onnx")
+        enc_in = ["heard", "below", "pos", "phase", "slot", "meter", "pack", "fam", "code", "pad"]
+        export(Wrap(fill_net, writer.enc), ex("fill_enc"), enc_in, ["e"], {}, out / "fill_enc.onnx")
+        xf, fill_kv = kept_example(ex("fill_step"), writer.FILL_SEQ, fill_net)
+        export(Wrap(fill_net, fill_step_out), xf, list(writer.FILL_SEQ) + ["kv"], ["scores", "kv_out"], {**{k: bl for k in writer.FILL_SEQ}, "scores": b, **kept_dyn}, out / "fill_step.onnx")
 
     # 3. the rhythm chooser's trees and the settings; every file under a name that changes with its content
     d = pickle.load(open(meta["rhythm"], "rb"))
     np.savez_compressed(out / "rhythm.npz", **rhythm.tree_arrays(d["model"]), bias=np.array([d["bias"][k] for k in range(len(d["bias"]))]))
     trees = publish(out, out / "rhythm.npz")["parts"][0]
-    nets = ("beats", "placer_front", "placer_back", "arrows", "dur") + (("bars",) if bar_net is not None else ())
+    nets = ("beats", "placer_front", "placer_back", "arrows", "dur") + (("bars",) if bar_net is not None else ()) + FILL
     files = {n: publish(out, out / f"{n}.onnx") for n in nets}
     data = {}                                                    # other files, by the path generate.py opens them at
+    if fill_net is not None:                                     # the writer's rhythm stock and style tables (src/writer.py data)
+        wd = f"runs/{meta['fill']}/writer.npz"; (out / "writer.npz").write_bytes(pathlib.Path(wd).read_bytes())
+        data[wd] = "models/" + publish(out, out / "writer.npz")["parts"][0]
     if bar_net is not None:
         stock = f"runs/{meta['bars']}/stock.npz"; (out / "stock.npz").write_bytes(pathlib.Path(stock).read_bytes())
         data[stock] = "models/" + publish(out, out / "stock.npz")["parts"][0]
@@ -256,14 +279,16 @@ def main(a):
     def settings(halved=()):
         json.dump(dict(meta, rhythm=f"models/{trees}", files=files, data=data, arrows_flags={"use_audio": arrow.use_audio, "n_packs": arrow.n_packs, "use_ref": arrow.use_ref},
                        sources={"beats": source(hub), "placer": source(f"runs/{meta['placer']}/best.pt"), "arrows": source(f"runs/{meta['arrows']}/best.pt"),
-                                "rhythm": source(meta["rhythm"]), **({"bars": source(f"runs/{meta['bars']}/best.pt")} if bar_net is not None else {})},
-                       halved=list(halved), arrows_kv=arrows_kv, **({"bars_kv": kv_dims} if bar_net is not None else {})), open(out / "meta.json", "w"), indent=1)
+                                "rhythm": source(meta["rhythm"]), **({"bars": source(f"runs/{meta['bars']}/best.pt")} if bar_net is not None else {}),
+                                **({"fill": source(f"runs/{meta['fill']}/best.pt")} if fill_net is not None else {})},
+                       halved=list(halved), arrows_kv=arrows_kv, **({"bars_kv": kv_dims} if bar_net is not None else {}),
+                       **({"fill_step_kv": fill_kv} if fill_net is not None else {})), open(out / "meta.json", "w"), indent=1)
     settings()
 
     # 4. parity: the recorded requests answered again by ONNX Runtime, then every stage run again with ONNX Runtime alone
     ort = ort_runner(out)
     rows = []
-    for name in ("beats", "placer", "arrows", "dur") + (("bars",) if bar_net is not None else ()):
+    for name in ("beats", "placer", "arrows", "dur") + (("bars",) if bar_net is not None else ()) + FILL:
         diff = max(float(np.abs(np.asarray(o) - r).max()) for n, x, got in log if n == name for o, r in zip(ort(name, x), got))
         tol = 1e-5 if name == "placer" else 1e-3
         rows.append((f"{name}: largest output difference, {sum(n == name for n, *_ in log)} real requests", f"{diff:.2e}", diff < tol))
@@ -274,14 +299,15 @@ def main(a):
         rows.append((f"placer, {k}: step probability, Medium level 9", f"{diff:.2e}; peaks identical: {np.array_equal(peaks(p1, 0.02)[0], peaks(p0, 0.02)[0])}",
                      diff < 1e-4))                                        # it also reads the beat tracker's activations
     got = drive(arrows.arrow_steps(charts), ort)
-    if bar_net is not None:                                      # the whole analysis, twice
-        # (a) the bar network alone from ONNX Runtime, everything else as in the reference: the same song to the step. This is
-        #     the exported "one new bar" network with its bookkeeping, running freely on its own output.
-        only = ort_runner(out)
-        song = drive(generate.timing_steps(mel, wav22, "T", "A", "t.ogg", meta), lambda name, x: only(name, x) if name == "bars" else base(name, x))
+    if whole:                                                    # the whole analysis, twice
+        # (a) the rhythm network(s) alone from ONNX Runtime, everything else as in the reference: the same song to the step.
+        #     This is the exported "one new item" network with its bookkeeping, running freely on its own output.
+        only = ort_runner(out); mine = ("bars",) + FILL
+        song = drive(generate.timing_steps(mel, wav22, "T", "A", "t.ogg", meta), lambda name, x: only(name, x) if name in mine else run(name, x))
         levels = [c["level"] for c in song["todo"]]
-        same = levels == [c["level"] for c in ref_song["todo"]] and all(np.array_equal(c["beat"], r["beat"]) for c, r in zip(song["todo"], ref_song["todo"]))
-        rows.append(("bars: whole analysis with the bar network from ONNX Runtime, levels and steps identical", f"levels {levels}", same))
+        differ = sum(int((len(c["beat"]) != len(r["beat"])) or not np.array_equal(c["beat"], r["beat"])) for c, r in zip(song["todo"], ref_song["todo"]))
+        same = levels == [c["level"] for c in ref_song["todo"]] and not differ
+        rows.append((f"{'fill' if FILL else 'bars'}: whole analysis with the rhythm network from ONNX Runtime, levels and steps identical", f"levels {levels}; {differ} charts differ", same))
         # (b) every network from ONNX Runtime: a wiring check, not an equality. The runtimes' numbers agree to about 1e-5, and
         #     the analysis has yes/no decisions on them (which earlier bar sounds most like this one; is a moment a sure step),
         #     so one decision can fall the other way and the draws part from there - seen: one level more, the levels below it

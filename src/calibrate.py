@@ -39,6 +39,12 @@ EXTRA = {"echo_mirror": 0.05,                          # (was also "echo_copy": 
          # hard charts less samey (four favourite rhythms fill 46.9% of bars; human 46.5%, b3 52.4%) and their fast runs
          # nearer human; about three times slower to write. "b3" brings the whole-bar model back.
          "bars": "b5",
+         # 2026-11-17 (Skye: "Yes, bring it over"): the rhythm writer f6 (src/writer.py; NOTEBOOK 11-17 "f5", "f6"): one network
+         # hears the song and writes every level's rhythm left to right; it replaces the bar network above and the rules around
+         # it (sound-start filter, loudness push, step-count dial and drafts, stamina budget). Levels are exactly those asked
+         # for, as in its tests and Skye's play sets (no renumbering by density). The settings before: runs/meta_r21.json.
+         "fill": "f6",
+         "relabel": False,
          # Round of 2026-11-15 evening (README, Results 16).
          # Freeze lengths (Results 16-18) come from their own small network, trained on human freezes only. The arrow model's
          # own length guess ended a freeze on the next step 25% of the time (human 51%); two patches on it ("hold_temp" 0.5,

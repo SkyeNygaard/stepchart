@@ -244,7 +244,10 @@ def fast_runner(meta, dev, placer, arrow):
     if meta["arrows"] not in _ARROWS_CPU:
         _ARROWS_CPU[meta["arrows"]] = load_arrows(meta["arrows"], "cpu")
     fast = {"arrows": arrows.cached(_ARROWS_CPU[meta["arrows"]])}
-    if meta.get("bars"):
+    if meta.get("fill"):                                          # the rhythm writer (src/writer.py), on the CPU, its work kept
+        import writer
+        fast.update(writer.torch_answers(writer.load(meta["fill"])))
+    elif meta.get("bars"):
         import bars
         fast["bars"] = bars.cached(bars_model(meta, "cpu"))
     return lambda name, x: fast[name](x) if name in fast else run(name, x)
@@ -328,12 +331,12 @@ def timing_steps(mel, wav22, title, artist, music, meta, style="ddr_ac", seed=0,
         events = events | lead
     wanted = [(int(meta["level_slots"][str(lv)]), int(lv)) for lv in (levels or meta["levels"])]     # (named difficulty 0-4, level number)
     # 1. timing: the timing model scores every moment for each level; the rhythm chooser turns that into steps
-    net, chooser = rhythm.load(meta["rhythm"])
     probs, top = {}, max(wanted, key=lambda x: x[1])
     # With the bar model, only the hardest level's timing is needed before the rhythm starts
     # (it says where the chart begins and ends); every other level's is asked for just before that level's rhythm
     # (bar_rhythms, "late"). Same requests and answers in another order: a browser runs the two networks side by side.
-    late = bool(meta.get("bars"))
+    # The rhythm writer ("fill", src/writer.py) needs only the hardest level's: no other level's is ever asked for.
+    late = bool(meta.get("bars") or meta.get("fill"))
     for slot, level in ([top] if late else wanted):
         probs[level] = yield from predict_steps(mel, bf, slot, STYLES[style], pack=pack, meter=level)
     # Seconds of music there is to step on, up to each frame: within 2 s of a moment the timing model is sure of a step at
@@ -351,8 +354,12 @@ def timing_steps(mel, wav22, title, artist, music, meta, style="ddr_ac", seed=0,
     # 0.917 at 0.5 and 0.927 at 1.0 with it (the bar model: 0.802 -> 0.804), overlap 0.770 -> 0.766 / 0.764.
     strength = meta.get("dynamics", DYNAMICS) if meta.get("bars") else meta.get("dynamics_steps", 0.0)
     arc = strength * intensity(mel) if strength else None
-    if meta.get("bars"):                                          # rhythm one bar at a time, in one of the styles human charts come in
-        push = (lambda p: p) if arc is None else (lambda p: (lambda q: 1 / (1 + np.exp(-(np.log(q / (1 - q)) + arc))))(np.clip(p.astype(np.float64), 1e-6, 1 - 1e-6)).astype(np.float32))
+    if meta.get("fill"):                                          # the rhythm writer: hears the song, writes every level left to right
+        import writer
+        picked, info["style_code"] = yield from writer.rhythms(meta, wanted, grid, mel, seed, title, pack, sure, style)
+        picked.sort(key=lambda x: x[1])
+    elif meta.get("bars"):                                        # rhythm one bar at a time, in one of the styles human charts come in
+        push =(lambda p: p) if arc is None else (lambda p: (lambda q: 1 / (1 + np.exp(-(np.log(q / (1 - q)) + arc))))(np.clip(p.astype(np.float64), 1e-6, 1 - 1e-6)).astype(np.float32))
         moved = {lv: push(p) for lv, p in probs.items()}          # denser where the song is intense, sparser where it is mellow
 
         def later(slot, level):                                   # (generator) a level's timing, asked for when its rhythm is about to be written
@@ -362,12 +369,13 @@ def timing_steps(mel, wav22, title, artist, music, meta, style="ddr_ac", seed=0,
                                                              later if late else None)
         picked.sort(key=lambda x: x[1])
     else:
+        net, chooser = rhythm.load(meta["rhythm"])                # (loaded only here: about a second a song, scikit-learn included)
         picked = sorted(with_memory(net, {int(k): v for k, v in chooser["bias"].items()}, wanted, probs, grid, beats, downs, mel, events, lead, meta, style, honest, density, arc),
                         key=lambda x: x[1])
     if not meta.get("ddr_intro"):                                 # ... but not before the player has had time to see the first arrow
         picked = [(sl, lv, tk[grid.time_at(tk / TICKS) >= READY], sm) for sl, lv, tk, sm in picked]
         picked = [x for x in picked if len(x[2]) >= 8]
-    if honest if relabel is None else relabel:
+    if meta.get("relabel", honest) if relabel is None else relabel:     # (meta "relabel": false - levels exactly as asked, as the writer's tests and play sets had them)
         # label each chart by the level whose typical density it actually reaches - or, if its fast runs and busiest
         # stretches belong to a harder level, by that - (never above the level asked for); a chart that only repeats a
         # lower level's label is dropped
@@ -459,7 +467,7 @@ def sm_of(song, written):
                         "sync_shift_ms": 10 * shift, "sync_sharpness": round(sharp, 1),
                         "jumps": sum(1 for _, st, _ in steps if sum(v > 0 for v in st) > 1), "holds": sum(1 for _, st, _ in steps if 2 in st)})
     info = dict(song["info"], title=song["title"], artist=song["artist"], charts=summary, seconds=round(mel.shape[0] / FPS, 1),
-                models=[meta["placer"], meta.get("bars") or meta["rhythm"], meta["arrows"]])
+                models=[meta["placer"], meta.get("fill") or meta.get("bars") or meta["rhythm"], meta["arrows"]])
     return sm_text(song["title"], song["artist"], song["music"], grid, charts, preview_start=max(song["sample"], 0)), info
 
 
@@ -490,7 +498,7 @@ def make(path, title=None, artist=None, out="songs", style="ddr_ac", seed=0, met
     if style_code:
         meta = dict(meta, style_code=int(style_code))
     if rhythm == "steps":
-        meta = {k: v for k, v in meta.items() if k != "bars"}
+        meta = {k: v for k, v in meta.items() if k not in ("bars", "fill")}
     dev = dev or torch.device("mps" if torch.backends.mps.is_available() else "cpu")
     placer, arrow = models or (load_placer(meta["placer"], dev)[0], load_arrows(meta["arrows"], dev))
     tag_title, tag_artist = tags(path)

@@ -5007,6 +5007,33 @@ freeze lengths from h1) is not on the site.
   most a5l's + 0.015 (1.0573); in the generator (62 validation songs, seeds 0-2, against `a5l98`): judge on arrow
   measures not above a5l's mean + 0.020 (0.632), critic not above + 0.015 (0.629), no arrow count moving away from the
   human in both difficulty groups. Pass -> the site ships a6s (browser timing then). *Cost:* about 85 minutes of GPU.
+- **Results of queue99 (13:30-16:41; rules as written at 1:45 pm).** Identity first: 55 of 55 .sm the same as a5l98s0.
+  - **Plan 4, f8 (the writer told the tempo): fails rules (a) and (b); not adopted.** Training: best 72.9% of half
+    bars guessed (f6 72.2%; rule (c) passes), best at round 4,500. (a) Density of 100-130 BPM songs over 160+ songs:
+    levels 13-19 0.948 / 1.239 = **0.77** (f6 0.73, rule 0.83, human DDR 0.94); levels 2-11 1.019 / 1.262 = **0.81**
+    (f6 0.77, rule 0.83). (b) Generator, three seeds, against a5l98: judge (all measures) **0.738** against 0.770 (better;
+    rhythm measures alone 0.687 against 0.735), critic 0.604 against 0.614 (better), steps per human step 0.997 / 1.039
+    / 1.046 against 1.109 / 1.122 / 1.069 (nearer 1), but **overlap 0.695 against 0.704 (-0.009; rule -0.006): fails**;
+    counts moving away (both groups never): intensity-following up to Medium, longest fast run and 8th notes at Hard up.
+    *Why the tempo barely moved the slope - two counts (observed):* (1) the human training charts carry the same slope:
+    hard charts (13-19) of 100-130 BPM songs over 160+ songs are 0.71 in the packs other than modern DDR (133 charts
+    against 934) and 0.94 in modern DDR (27 against 380) - the writer copies the data it has, and DDR's flat slope rests
+    on 27 charts; (2) **11.1% of the non-empty half bars of hard charts of 100-130 BPM songs are off the rhythm stock**
+    (32nds, 64ths, rare rhythms; stored as "other" and never written), against 1.3% at 160+ and about 1% at levels
+    2-11. Those are the densest passages, so the writer loses the hardest 11% of slow hard charts. Skye's diagnosis
+    (11-17: "they cap at 16th notes") is the larger of the two causes the tempo input cannot reach. *Next (Skye's
+    call - several hours of work):* the finer grid (C): 48 positions a half bar (32nds and 48ths), the stock, the
+    data, the hearing layers' last step, the writer, the site; then Skye's half-tempo copies of fast DDR charts (their
+    16ths become 32nds, which only the finer grid can hold) give DDR's flat slope more than 27 charts.
+  - **Plan 5, a6s: passes every rule; adopted.** Validation loss 1.0475 (limit 1.0573; a5l 1.0423); judge on arrow
+    measures 0.597 / 0.598 / 0.573, mean **0.589** (a5l 0.612; limit 0.632); critic 0.632 / 0.567 / 0.634, mean 0.611
+    (a5l 0.614; limit 0.629); counts moving away in one group only (Hard up: quick double steps 0.52 per 100 against
+    0.44, human 0.43; jumps squeezed into fast runs 16.4% against 14.3%, human 14.4%). `runs/meta.json` `"arrows":
+    "a6s"` (before: `runs/meta_r25.json`). Export: every check passes; arrows 3.9 MB at 16 bits (a5l 9.9). **Speed,
+    measured with ONNX Runtime on this Mac's processor (not a browser), the same 5-minute song (No Role Modelz, 19
+    charts, 16,163 steps): arrow-network time 2.61 s (a5l) -> 1.49 s (a6s), 43% less.** Not timed in a browser: Skye's
+    window was closed, and a page in a hidden pane runs throttled (one cached run there took 34.9 s, not comparable).
+    The local site loads 59 MB in all with a5l (85 before 16-bit weights); with a6s about 53.
 - **Not queued, and why.** (B) telling f6 the tempo and (C) a finer grid (48 or 96 positions a half bar) with a
   retrain: C needs a new rhythm stock, data preparation, writer, export and site code (several hours of work), and
   its gain is 32nds and 64ths. Plan 1 gives slow songs 32nds and 48ths with no retraining, and outside slow songs human

@@ -27,6 +27,9 @@ MODERN = {6335, 9611, 901, 9777, 9778, 1112, 1185, 9609, 9604, 5208}     # arcad
 # 2026-11-18 (queue98): the arrow network is a5l (python src/calibrate.py <placer> a5l): a4's size and recipe trained twice as
 # long (24,000 rounds); validation 1.058 -> 1.042 nats, in the generator the judge on arrow measures 0.633 -> 0.612 and the
 # whole-chart critic 0.627 -> 0.614 (three seeds, 62 validation songs). The dials below were kept. Before: runs/meta_r24.json.
+# 2026-11-18 later (queue99): a6s (python src/calibrate.py <placer> a6s): width 192, 4 layers (2.0M weights against 5.1M),
+# 48,000 rounds: validation 1.048, judge on arrow measures 0.589, critic 0.611 (a5l 1.042 / 0.612 / 0.614); its arrow
+# calls take 43% less time (1.49 s against 2.61 s on a 5-minute song, ONNX Runtime here); 3.9 MB at 16 bits. Before: meta_r25.json.
 EXTRA = {"echo_mirror": 0.05,                          # (was also "echo_copy": 0.0)  # copies of a returning bar's arrows: off (we made them twice as often as human charts)
          # Round of 2026-11-14 evening (README, Results 14). Each moves one habit of human charts to the human rate on validation and
          # test songs; a judge of the whole chart is neutral on them (better on 100 validation songs, slightly worse on 62 test songs).

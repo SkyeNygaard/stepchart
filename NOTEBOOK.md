@@ -4939,6 +4939,49 @@ freeze lengths from h1) is not on the site.
   outcome means.* a5s within loss but worse in the generator -> the loss does not see what makes arrows human; a5l
   no better -> a4 is not under-trained, and arrow gains must come from what it is shown, not from training longer.
   *Cost:* about 25 + 75 minutes of GPU for the trainings, 6 x 2.5 minutes for the generator runs.
+- **Results of queue98 (09:23-13:24; every rule as written before it ran).**
+  - **Plan 1, slow songs at double tempo: fails; no threshold passes.** Density = steps a second over the human median
+    for the level (1.0 typical); 744 charts a run (93 songs x 8 levels); "control" = songs of 130+ BPM that the arm
+    does not double.
+
+    | levels 13-19, by the human chart's tempo | under 100 | 100-130 | 130-160 | 160 up | 100-130 over control (rule 0.90-1.10) | levels 2-11, 100-130 over control (rule at most 1.15) |
+    |---|---|---|---|---|---|---|
+    | human arcade DDR (the same measure) | 1.05 (3) | 0.93 (28) | 0.97 | 1.02 | 0.93 | |
+    | now (doubling under 80) | 0.76 | 0.94 | 1.09 | 1.28 | 0.80 fails | 0.85 |
+    | doubling under 110 | 1.04 | 1.00 | 1.09 | 1.32 | 0.84 fails | 0.90 |
+    | doubling under 130 | 1.04 | 1.35 | 1.12 | 1.33 | 1.07 (1.11 against all 130+) | **1.22 fails** |
+    | doubling under 150 | 1.09 | 1.35 | 1.42 | 1.33 | 1.02 | **1.16 fails** (1.04 only if the doubled 130-150 songs count as control) |
+
+    32nds in hard charts of 100-130 BPM songs: 0.00% now, 2.3% at 110, 13.1% at 130 (human arcade DDR Hard under 110
+    BPM: 1.3%; the fan packs' Challenge charts: 5.3%). *Reading.* (1) The bigger fault is not the slow end alone: our
+    density climbs with tempo three times as steeply as human charts' (0.76 -> 1.28 against 1.05 -> 1.02), so fast songs
+    come out about a quarter denser than human charts of their level and slow ones a fifth sparser. f6 writes the same
+    rhythms per beat at any tempo. (2) Doubling is a step, not a slope: a doubled song inherits the over-density of the
+    fast songs it now looks like (1.33), easy levels most of all, and its 16ths become 32nds at ten times the human
+    rate. By the rule: the writer must be told the tempo (option B, next). The double-tempo Numb (levels 14, 16) stays in
+    Skye's play set to be felt.
+  - **Plan 2, 16-bit weights with f6: passes every rule; adopted.** Identity first: 55 of 55 .sm files the same as
+    lk96s0. 16-bit against full: overlap 0.703 / 0.706 / 0.702 (the same); steps per human step 1.109 / 1.120 / 1.067
+    (1.109 / 1.120 / 1.068); judge on arrow measures mean 0.630 (0.633; limit 0.653); critic 0.628 (0.627; limit 0.642);
+    no arrow count moved away. With 2b, every network goes out at 16 bits: `export_onnx.py --without-bars --half` (all
+    checks pass; largest difference 0.0033) in the local site and in `deploy_web.sh`. **Networks 56.0 -> 28.8 MB**
+    (arrows 9.9, f6 12.3, beat tracker 6.4, rest 0.3); what a first visit actually transfers about 66 -> 39 MB.
+  - **Plan 3, arrow networks.**
+
+    | | weights | validation loss (nats) / exact | judge, arrow measures, 3 seeds (mean) | critic (mean) | counts moving away in both groups | rule |
+    |---|---|---|---|---|---|---|
+    | a4 (in use until now) | 4.7M | 1.058 / 59.3% | 0.640 0.657 0.602 (0.633) | 0.627 | | |
+    | a5s: width 192, 4 layers | 2.0M | 1.115 / 56.9% | 0.614 0.647 0.662 (0.641) | 0.619 | quick double steps | **fails** (loss limit 1.073; a count) |
+    | **a5l: a4, 24,000 rounds** | 5.1M | **1.042 / 60.4%** | 0.609 0.586 0.641 (**0.612**) | **0.614** | none | **passes; adopted** |
+    | a5sl: a5s, 24,000 rounds | 2.0M | 1.065 / 59.1% | 0.583 0.605 0.586 (**0.591**) | 0.618 | quick same-panel repeats | fails one rule (a5s's rules; not written for it in advance) |
+
+    a5l moved one count away in one group only (allowed): quick same-panel repeats at Hard up 3.56 per 100 against 3.24
+    (human 3.10). *Reading.* a4 was under-trained: twice the rounds gives a better network at the same size and the
+    same browser cost. The small network trained long (a5sl) is close: the best judge score of all and half the
+    browser cost, failing on quick same-panel repeats (easy charts fewer than a4, hard charts more; human 1.07 / 3.10,
+    a5sl 0.81 / 3.54). `runs/meta.json` `"arrows": "a5l"` (before: `runs/meta_r24.json`; `calibrate.py` comment).
+    Next for the arrows, if wanted: a5sl's size trained longer still, or its quick-repeat habit looked at - Skye's
+    call between speed and that one count.
 - **Not queued, and why.** (B) telling f6 the tempo and (C) a finer grid (48 or 96 positions a half bar) with a
   retrain: C needs a new rhythm stock, data preparation, writer, export and site code (several hours of work), and
   its gain is 32nds and 64ths. Plan 1 gives slow songs 32nds and 48ths with no retraining, and outside slow songs human

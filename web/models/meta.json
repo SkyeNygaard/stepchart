@@ -1,7 +1,7 @@
 {
  "placer": "v3e",
  "rhythm": "models/rhythm.4d7944007424.npz",
- "arrows": "a4",
+ "arrows": "a5l",
  "pack": 9604,
  "levels": [
   1,
@@ -386,45 +386,45 @@
  "arrows_look": 96,
  "files": {
   "beats": {
-   "bytes": 10527767,
-   "sha256": "a94516e10ac4558ce3ffadf433bbb54ce787927b0a7d04793734f61a1eadb435",
+   "bytes": 6361395,
+   "sha256": "db51ddc99fac9cde1a6874935af55db282075918a6f42f971c41847f5a5c98bf",
    "parts": [
-    "beats.a94516e10ac4.onnx"
+    "beats.db51ddc99fac.onnx"
    ]
   },
   "arrows": {
-   "bytes": 19758123,
-   "sha256": "56c6c58b254c149bbdb9aca39a5a768971908b38f29b561ddcb05050505b8c03",
+   "bytes": 9941749,
+   "sha256": "eb1ae71a7e5056176a598a75d3796d49397fa1d755d02e901d630e917792435a",
    "parts": [
-    "arrows.56c6c58b254c.onnx"
+    "arrows.eb1ae71a7e50.onnx"
    ]
   },
   "dur": {
-   "bytes": 513394,
-   "sha256": "565074ac57af453f79d675bb021a4c80963faa16cdc3daea2a6e8b99a546aefe",
+   "bytes": 259115,
+   "sha256": "560b2dbdad4b952f11c67501b55ac9a7d50026b2dd11dcb157d1dca457fea65f",
    "parts": [
-    "dur.565074ac57af.onnx"
+    "dur.560b2dbdad4b.onnx"
    ]
   },
   "fill_hear": {
-   "bytes": 253115,
-   "sha256": "f69b7dd7f85e61678051c5619520bb43f43ccbcc8ecaf136f0b0bb2dc54712d8",
+   "bytes": 129511,
+   "sha256": "0475037ceca7743065c406723a4eaa0d9519bd47069f38537095481006fc6b09",
    "parts": [
-    "fill_hear.f69b7dd7f85e.onnx"
+    "fill_hear.0475037ceca7.onnx"
    ]
   },
   "fill_enc": {
-   "bytes": 8429011,
-   "sha256": "aa61ebfe3c4b365b499b4ac76f772501ae90e63ecda8b8c278f8b15c75108b44",
+   "bytes": 4243661,
+   "sha256": "f7c4ef5f8eb4ed9db0de442b973d1d595a42c1f02df82eb5afaf24ad4385dc4f",
    "parts": [
-    "fill_enc.aa61ebfe3c4b.onnx"
+    "fill_enc.f7c4ef5f8eb4.onnx"
    ]
   },
   "fill_step": {
-   "bytes": 15680457,
-   "sha256": "b91cda0be811fabd6994f06cae41be7b14c25d5607d96ee07fa69245fe177c33",
+   "bytes": 7880713,
+   "sha256": "130f23bb6093e9cdd6fb2735f36d18a02dc1ec65db793a091f8abfffe4ba1625",
    "parts": [
-    "fill_step.b91cda0be811.onnx"
+    "fill_step.130f23bb6093.onnx"
    ]
   },
   "fill_sure": {
@@ -452,10 +452,10 @@
    "sha256": "6074be2c4d490c5f6101fcc374a1ec72ae93456e23bb6019783b849f5dc7d47b"
   },
   "arrows": {
-   "file": "runs/a4/best.pt",
-   "bytes": 20245433,
-   "modified": "2026-11-13T14:32:44",
-   "sha256": "a4173aed32b4e1575ebbc37e83f8fcc6fb0184620f7642bce4fde07350a35982"
+   "file": "runs/a5l/best.pt",
+   "bytes": 20245497,
+   "modified": "2026-11-18T11:58:26",
+   "sha256": "bab5a857de3025b0d097984c1e5da8733ea1a7bce84377ac01239e909194a421"
   },
   "rhythm": {
    "file": "runs/rhythm.pkl",
@@ -470,7 +470,17 @@
    "sha256": "b946af25ebfe4a77448f453551e8be03c5c902ad00e94286e69b4ba2a35cdd6d"
   }
  },
- "halved": [],
+ "halved": [
+  "placer_front",
+  "placer_back",
+  "arrows",
+  "dur",
+  "bars",
+  "fill_hear",
+  "fill_enc",
+  "fill_step",
+  "beats"
+ ],
  "arrows_kv": [
   6,
   4,

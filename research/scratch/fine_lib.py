@@ -10,7 +10,9 @@ bars.inputs, bars.rhythm_steps and free_run.py are used as they are.
 import sys, pathlib, os
 sys.path[:0] = ["src", "research/scratch"]
 import numpy as np, torch, torch.nn as nn, torch.nn.functional as F, bars
-S, M, P, E, DATA = 96, 4, 24, 32, "data/bars24hf"
+P = int(os.environ.get("GRID", 24))                              # positions a half bar: 24 (12 a beat), or 48 (24 a beat: 32nds and 48ths too; 11-18)
+S, M, E, DATA = 96, 4, 32, "data/bars24hf" if P == 24 else "data/bars48hf"
+ST = S // P; KER, OFF, LEN = (4, M - 2, S) if ST == 4 else (3, M - 1, S + 1)    # the last layer: position k sits on slice M + ST k and reads OFF + ST k ..
 STORE = []                                                       # (first number, uint8 [half bars, S + 2M, 40]) per split; number 0 = no half bar
 
 
@@ -18,7 +20,7 @@ class Front(nn.Module):
     def __init__(self, extra, d):
         super().__init__()
         c = lambda i, o, dil=1: [nn.Conv1d(i, o, 5, padding=2 * dil, dilation=dil), nn.GELU()]
-        self.conv = nn.Sequential(*c(40, 64), *c(64, 64), *c(64, 64, 2), nn.Conv1d(64, E, 4, stride=4))    # 96 slices -> 24 positions
+        self.conv = nn.Sequential(*c(40, 64), *c(64, 64), *c(64, 64, 2), nn.Conv1d(64, E, KER, stride=ST))    # 96 slices -> P positions
         self.lin = nn.Linear(2 * P * E + extra, d)
         self.level, self.where, self.step = nn.Embedding(26, E), nn.Embedding(P, E), nn.Sequential(nn.Linear(E, 64), nn.GELU(), nn.Linear(64, 1))    # the second job's head
         self.heard = self.meter = self.table = None; self.t0 = 1
@@ -33,7 +35,7 @@ class Front(nn.Module):
         x = (torch.from_numpy(x).to(idx.device).float() * (12 / 255) - 6.0 - 2.1) / 2.0          # back to the stored units, then place.MEL_MEAN / MEL_STD
         h = self.conv[:-1](x.transpose(1, 2))                    # position k sits on slice M + 4k: the last layer reads slices M - 2 + 4k .. M + 1 + 4k
         d = int(os.environ.get("SHIFT", 0))                       # a test: the sound read d slices late (+) or early (-) against the grid, |d| <= 2
-        return self.conv[-1](h[:, :, M - 2 + d:M - 2 + d + S]).transpose(1, 2).reshape(len(num), P * E)
+        return self.conv[-1](h[:, :, OFF + d:OFF + d + LEN]).transpose(1, 2).reshape(len(num), P * E)
 
     def tabulate(self, dev):                                     # writing charts: every stored half bar is read once, not once per half bar written
         with torch.no_grad():
@@ -127,7 +129,7 @@ def hearing(model, rows, dev):
             mine.append(model.feat.steps(h, torch.full((len(idx),), int(r["meter"]), device=dev)).float().cpu().numpy())
             theirs.append(r["tn"][ok].astype(np.float32)); ys.append(bits_of(np.asarray(r["pat"])[ok]))
     mine, theirs, ys = map(np.concatenate, (mine, theirs, ys))
-    return rank_score(mine, ys), rank_score(theirs, ys), len(ys)
+    return rank_score(mine, ys), rank_score(theirs, ys) if theirs.shape == ys.shape else float("nan"), len(ys)   # (the timing network's opinion exists on 24 positions only)
 
 
 if __name__ == "__main__":                                       # self-check: rank_score; a choice's steps; the front's shapes and that position k reads slice M + 4k
@@ -135,8 +137,8 @@ if __name__ == "__main__":                                       # self-check: r
     assert bits_of([5]).tolist()[0][:4] == [1, 0, 1, 0]
     torch.manual_seed(0); f = Front(27, 256); STORE.clear(); mel = np.zeros((2, S + 2 * M, 40), np.uint8); STORE.append((1, mel))
     base = f.hear(torch.tensor([1])).reshape(P, E)
-    mel[0, M + 4 * 7] = 255; hit = (f.hear(torch.tensor([1])).reshape(P, E) - base).abs().sum(1)      # a click on position 7's slice
-    assert (hit[5:10] > 0).all() and hit[:5].sum() == 0 and hit[10:].sum() == 0, hit      # it reaches positions 5-9 and no others: centred on 7
+    mel[0, M + ST * 7] = 255; hit = (f.hear(torch.tensor([1])).reshape(P, E) - base).abs().sum(1)      # a click on position 7's slice
+    lit = np.flatnonzero(hit.detach().numpy() > 0); assert lit.min() + lit.max() == 14, hit      # the positions it reaches are centred on 7 (24: 5-9)
     feat = torch.zeros(3, 5, 2 * P + 27); feat[:, :, 0] = 1; feat[:, :, P] = 2
     assert f(feat).shape == (3, 5, 256) and f.heard.shape == (3, 5, P, E) and f.steps(f.heard, torch.zeros(3, 5, dtype=torch.long)).shape == (3, 5, P)
     STORE.clear(); mel2 = np.random.default_rng(0).integers(0, 255, (5, S + 2 * M, 40)).astype(np.uint8); STORE.append((1000, mel2)); f.eval()

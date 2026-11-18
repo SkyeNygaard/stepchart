@@ -13,9 +13,9 @@ import fill, bars
 
 tr = pickle.load(open(f"{fill.DATA}/train.pkl", "rb")); fam3 = np.zeros((4, 6, 26, bars.NSTYLE), np.int64); slot2 = np.zeros((6, 26, bars.NSTYLE), np.int64)
 for r in tr:
-    c = bars.style_code(r["pat"], r["slot"], fill.st, fill.P) - 1
+    c = bars.style_code(r.get("pat24", r["pat"]), r["slot"], fill.st, 24) - 1
     fam3[int(r["style"]), int(r["slot"]), int(r["meter"]), c] += 1; slot2[int(r["slot"]), int(r["meter"]), c] += 1
-np.savez(f"runs/{NAME}/writer.npz", vocab=np.asarray(fill.vocab, np.int64), share=np.asarray(fill.st["share"], np.float64), fam3=fam3, slot2=slot2)
+np.savez(f"runs/{NAME}/writer.npz", P=fill.P, vocab=np.asarray(fill.vocab, np.int64), share=np.asarray(fill.st["share"], np.float64), fam3=fam3, slot2=slot2)
 draw = fill.level_styles(); g1, g2 = np.random.default_rng(5), np.random.default_rng(5)       # check: the table draws what fill.level_styles draws
 for fam, slot, meter in [(0, 0, 1), (0, 2, 9), (0, 4, 18), (3, 3, 14), (2, 1, 6), (1, 4, 19), (0, 3, 25)]:
     cnt = next((t for t in (fam3[fam, slot, meter], slot2[slot, meter]) if t.sum() >= 20), None)

@@ -5034,6 +5034,32 @@ freeze lengths from h1) is not on the site.
     charts, 16,163 steps): arrow-network time 2.61 s (a5l) -> 1.49 s (a6s), 43% less.** Not timed in a browser: Skye's
     window was closed, and a page in a hidden pane runs throttled (one cached run there took 34.9 s, not comparable).
     The local site loads 59 MB in all with a5l (85 before 16-bit weights); with a6s about 53.
+- **Skye (11-18, evening), their words: "Build finer grid".**
+- **Plan 6: the writer on a finer grid (f9, f9t; queue100; written 11-18 before training).** *Built.*
+  `prep_fine48.py`: every half bar's rhythm again from the human chart's step beats on 48 positions a half bar (24 a
+  beat: 4ths, 8ths, 12ths, 16ths, 24ths, 32nds, 48ths, 96ths; 64ths still off it - they need 96 positions and numbers
+  wider than 64 bits) -> `data/bars48hf` (the same sound store and sound-alike pointers, linked). All 23,568 rows
+  reproduce their old 24-position rhythms wherever those were known (the old data marked a whole bar unknown when one
+  half had a step off its grid). New stock: 2,360 half-bar rhythms used 3+ times (f6's: 732). Half bars of hard charts
+  of 100-130 BPM songs that cannot be written: **11.1% -> 2.6%** (160+: 1.3 -> 0.5%). Code: `GRID=48` for
+  `fine_lib.py` / `fill.py` (the listening layers' last step reads 2 slices a position instead of 4, centred - its
+  self-check passes on both grids), `writer_data.py` (writes "P"), `src/writer.py` reads the grid from the network's
+  files; style codes are worked out from the 24-position rhythms, so their meaning is unchanged. Trials: 40 rounds
+  train, write two songs, export at 16 bits with every check passing (writer files 12.3 -> 16.4 MB: the larger
+  stock). *What runs.* An identity check (today's code with f6 writes the same .sm as `a6s99s0`); then f9 = f6's
+  recipe (`LTR=1 POINT=1 WIDE=1`, 12,000 rounds) on the finer grid, and f9t = the same with f8's tempo input; each
+  through `slow_songs.py` and the whole generator (62 validation songs, seeds 0-2) against `a6s99` (shipped: f6 +
+  a6s). *Why.* The 11% of slow hard passages the writer could never learn are the densest ones (queue99). *Rules,
+  fixed now.* (a) Density of 100-130 BPM songs over 160+ songs at least 0.83 at levels 13-19 and at levels 2-11 (f6
+  0.73 / 0.77; human DDR 0.94 / 0.90). (b) Against a6s99: judge (all measures) mean not above + 0.020, whole-chart
+  critic not above + 0.015, overlap at least - 0.006, steps per human step at Hard-Challenge within 0.95-1.10. (c)
+  32nds in hard charts (13-19) of 100-130 BPM songs between 0.5% and 6% of step rows (human: arcade DDR Hard under 110
+  BPM 1.3%, fan Challenge 5.3%), and at 160+ at most 1%. Adopt a network that passes all three (both -> the lower
+  judge). *What each outcome means.* (a) fails, (b) and (c) pass -> the writer now writes 32nds where human charts
+  do, but slow songs stay easier: the data's own slope (queue99) is the rest, and Skye's half-tempo copies of fast
+  DDR charts (their 16ths become 32nds, now writable) are next. (b) fails -> the larger stock costs elsewhere;
+  look at which measures before anything else. *Cost:* about 3 hours of GPU (two trainings of about 90 minutes), 40
+  minutes of measuring.
 - **Not queued, and why.** (B) telling f6 the tempo and (C) a finer grid (48 or 96 positions a half bar) with a
   retrain: C needs a new rhythm stock, data preparation, writer, export and site code (several hours of work), and
   its gain is 32nds and 64ths. Plan 1 gives slow songs 32nds and 48ths with no retraining, and outside slow songs human

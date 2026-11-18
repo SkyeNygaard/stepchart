@@ -23,8 +23,10 @@ sys.path[:0] = ["src", "research/scratch"]
 import numpy as np, torch, torch.nn.functional as F
 import bars, halfbar, fine_lib
 from place3 import PACK_INDEX
-dev = torch.device(os.environ.get("DEV", "mps")); P, CTX, DATA = 24, 256, "data/bars24hf"
+dev = torch.device(os.environ.get("DEV", "mps")); P, CTX, DATA = fine_lib.P, 256, fine_lib.DATA     # GRID=48 (11-18): 48 positions a half bar, data/bars48hf
 ck0 = torch.load("runs/s_base/best.pt", map_location="cpu", weights_only=False); vocab, st = ck0["vocab"], ck0["styles"]      # the stock and styles of today's networks
+if P != 24:
+    vocab = np.load(f"{DATA}/stock.npz")["vocab"]                 # the finer grid's own stock (prep_fine48.py); the styles stay s_base's, read off each chart's 24-position rhythms
 V = len(vocab); tok_of = {int(k): i for i, k in enumerate(vocab)}; MASK, NONE, EXTRA = V, V + 1, P + 3; vp = np.maximum(vocab, 0).astype(np.int64)
 BITS = torch.from_numpy(fine_lib.bits_of(vp))
 key = lambda r: (r["song"], r["slot"], int(r["meter"]), int(r["b0"]), len(r["pat"]))
@@ -58,7 +60,7 @@ def later_twin(twin, alike):
 def prepare(rows):
     twins = pickle.load(open(f"{DATA}/sound_twins.pkl", "rb")); bars.link(rows, P)
     for r in rows:
-        r["tok"] = np.array([tok_of.get(int(x), 0) if x >= 0 else 0 for x in r["pat"]], np.int64); r["code"] = bars.style_code(r["pat"], r["slot"], st, P)
+        r["tok"] = np.array([tok_of.get(int(x), 0) if x >= 0 else 0 for x in r["pat"]], np.int64); r["code"] = bars.style_code(r.get("pat24", r["pat"]), r["slot"], st, 24)
         r["twin"], r["alike"] = twins[key(r)]; r["idx"] = r["feats"][:, 0, 0].astype(np.float32); r["twin2"], r["alike2"] = later_twin(r["twin"], r["alike"])
         r["lt"] = np.float32(np.log2(max(bpm_of(r["song"]), 20.0) / 150.0))
 
@@ -68,7 +70,7 @@ def level_styles():
     and level (fewer than 20 of them: that difficulty and level in any family; then the overall share)."""
     tr = pickle.load(open(f"{DATA}/train.pkl", "rb")); T = {}
     for r in tr:
-        c = bars.style_code(r["pat"], r["slot"], st, P) - 1
+        c = bars.style_code(r.get("pat24", r["pat"]), r["slot"], st, 24) - 1
         for k in ((int(r["style"]), int(r["slot"]), int(r["meter"])), (int(r["slot"]), int(r["meter"]))): T.setdefault(k, np.zeros(bars.NSTYLE))[c] += 1
     def draw(fam, slot, meter, rng):
         cnt = next((T[k] for k in ((fam, slot, meter), (slot, meter)) if k in T and T[k].sum() >= 20), None)

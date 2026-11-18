@@ -19,8 +19,9 @@ tables): research/scratch/writer_data.py. Numpy only below build(), so it runs i
 import zlib
 import numpy as np
 
-P, CTX, S, M, E = 24, 256, 96, 4, 32          # positions per half bar; half bars per window; sound slices per half bar, and either side; heard numbers per position
-EXTRA = P + 3                                  # the easier chart's inputs per half bar (bars.below_feats)
+CTX, S, M, E = 256, 96, 4, 32                 # half bars per window; sound slices per half bar, and either side; heard numbers per position
+# Positions per half bar: 24 (12 a beat; f6) or 48 (24 a beat: 32nds and 48ths too; 11-18), read from the network's files
+# (writer.npz "P"); the easier chart's inputs per half bar are P + 3 (bars.below_feats).
 FILL_SEQ = ("e", "prev", "ref", "refsim", "bef")
 _DATA, _NETS = {}, {}
 
@@ -55,7 +56,7 @@ def write(c, table, seed, d):
     told["tempo"] = np.array([c["tempo"]], np.float32)             # f8: log2(BPM / 150); networks without the input never read it
     for a in range(0, n, CTX):
         w = min(n - a, CTX); idx = np.zeros(CTX + 1, np.int64); idx[:w] = np.arange(a + 1, a + w + 1); idx[CTX] = a + CTX + 1 if a + CTX < n else 0
-        below, pos, phase, pad = np.zeros((1, CTX, EXTRA), np.float32), np.zeros((1, CTX), np.int64), np.zeros((1, CTX), np.int64), np.ones((1, CTX), np.float32)
+        below, pos, phase, pad = np.zeros((1, CTX, c["below"].shape[1]), np.float32), np.zeros((1, CTX), np.int64), np.zeros((1, CTX), np.int64), np.ones((1, CTX), np.float32)
         below[0, :w] = c["below"][a:a + w]; pos[0, :w] = np.minimum(np.arange(a, a + w), 255); phase[0, :w] = (c["b0"] + np.arange(a, a + w)) % 8; pad[0, :w] = 0
         e = (yield "fill_enc", dict(told, heard=table[idx][None], below=below, pos=pos, phase=phase, pad=pad))[0]
         prev, ref, bef = (np.full((1, w), NONE, np.int64) for _ in range(3)); refsim = np.zeros((1, w, 2), np.float32)
@@ -78,7 +79,7 @@ def rhythms(meta, wanted, grid, mel, seed, title, pack, sure, style):
     Each level in turn, easiest first, on the chart of the level before; each chart's style drawn for its level."""
     import bars
     from generate import TICKS, FPS, GRID_STEP, STYLES
-    d = data(meta["fill"]); crc = zlib.crc32(title.encode())
+    d = data(meta["fill"]); crc = zlib.crc32(title.encode()); P = int(d.get("P", 24)); tk = 96 // P     # positions per half bar, ticks per position
     code = int(meta.get("style_code") or np.random.default_rng([seed, crc]).choice(len(d["share"]), p=d["share"]) + 1)
     T = len(mel); out = []                                        # the song as the training data stores it (prep_fine.py): 40 bands, bytes; cut(u0, nu): half bars u0.. of the grid, 96 slices each and 4 either side
     m40 = np.clip(np.round((np.asarray(mel, np.float32)[:T].reshape(T, 40, 2).mean(2) + 6.0) * (255 / 12.0)), 0, 255).astype(np.uint8)
@@ -89,13 +90,13 @@ def rhythms(meta, wanted, grid, mel, seed, title, pack, sure, style):
     elif ends == "hearing":                                       # where the writer's own listening layers are 50% sure of a step at the hardest level
         na = 2 * (int(np.floor(float(grid.beat_at((T - 1) / FPS)) / 4)) + 1); heard = yield from hear(cut(0, na))
         z = (yield "fill_sure", {"heard": heard[1:], "meter": np.array([max(lv for _, lv in wanted)], np.int64)})[0]
-        f = np.round(grid.time_at(4 * np.arange(na * P) / TICKS) * FPS).astype(int)   # each position's frame (a position is 4 ticks)
+        f = np.round(grid.time_at(tk * np.arange(na * P) / TICKS) * FPS).astype(int)   # each position's frame
         sure = np.unique(f[(z.ravel() >= 0) & (f >= 0) & (f < T)])
     if len(sure) < 8:
         return out, code
     first, last = int(sure[0]) - 4, int(sure[-1]) + 4               # no step before or after these moments
     b0 = max(int(np.floor(float(grid.beat_at(sure[0] / FPS)) / 4)), 0); nb = max(int(np.floor(float(grid.beat_at(sure[-1] / FPS)) / 4)), b0) + 1 - b0
-    u0, nu = 2 * b0, 2 * nb; tick = 192 * b0 + 4 * np.arange(nu * P)
+    u0, nu = 2 * b0, 2 * nb; tick = 192 * b0 + tk * np.arange(nu * P)
     fr = np.clip(np.round(grid.time_at(tick / TICKS) * FPS).astype(int), 0, T - 1)
     bits = lambda mk: (mk.reshape(nu, P).astype(np.int64) << np.arange(P)).sum(1)
     table = yield from hear(cut(u0, nu))
@@ -115,28 +116,30 @@ def rhythms(meta, wanted, grid, mel, seed, title, pack, sure, style):
 
 
 # ---------------------------------------------------------------- PyTorch: the network, and answers to its requests
-def build(V, n_packs, point=True, like=False, tempo=False):
+def build(V, n_packs, point=True, like=False, tempo=False, P=24):
     """The network as research/scratch/fill.py trains it (fine_lib.build + the hearing layers; point: the bar-before input;
     like: f7's likeness in ranges). Its training-only parts are built too, so the saved weights load as they are."""
     import torch.nn as nn
     import bars
 
-    class Front(nn.Module):                                      # research/scratch/fine_lib.py Front: each half bar's sound -> 24 positions x 32 numbers
+    ST = S // P; KER, OFF, LEN = (4, M - 2, S) if ST == 4 else (3, M - 1, S + 1)     # as fine_lib: position k sits on slice M + ST k
+
+    class Front(nn.Module):                                      # research/scratch/fine_lib.py Front: each half bar's sound -> P positions x 32 numbers
         def __init__(self, extra, d):
             super().__init__()
             c = lambda i, o, dil=1: [nn.Conv1d(i, o, 5, padding=2 * dil, dilation=dil), nn.GELU()]
-            self.conv = nn.Sequential(*c(40, 64), *c(64, 64), *c(64, 64, 2), nn.Conv1d(64, E, 4, stride=4))
+            self.conv = nn.Sequential(*c(40, 64), *c(64, 64), *c(64, 64, 2), nn.Conv1d(64, E, KER, stride=ST))
             self.lin = nn.Linear(2 * P * E + extra, d)
             self.level, self.where, self.step = nn.Embedding(26, E), nn.Embedding(P, E), nn.Sequential(nn.Linear(E, 64), nn.GELU(), nn.Linear(64, 1))   # (training's second job)
 
         def hear(self, x):                                       # [N, 104, 40] stored bytes -> [N, 768]
             h = self.conv[:-1](((x * (12 / 255) - 6.0 - 2.1) / 2.0).transpose(1, 2))
-            return self.conv[-1](h[:, :, M - 2:M - 2 + S]).transpose(1, 2).flatten(1)      # (flatten, not reshape(len(x), ..): the export keeps any number of rows)
+            return self.conv[-1](h[:, :, OFF:OFF + LEN]).transpose(1, 2).flatten(1)      # (flatten, not reshape(len(x), ..): the export keeps any number of rows)
 
         def steps(self, heard, meter):                           # the listening layers' own step head: [N, 768], level [1] -> step logit per position [N, 24]
             return self.step(heard.unflatten(-1, (P, E)) + self.level(meter)[:, None, :] + self.where.weight).squeeze(-1)   # (meter [1]: one level for every row)
 
-    m = bars.build(V, n_packs, P, EXTRA, 256, 4, 4, 0.1, C=1); m.feat = Front(EXTRA, 256)
+    m = bars.build(V, n_packs, P, P + 3, 256, 4, 4, 0.1, C=1); m.feat = Front(P + 3, 256)
     m.enc = nn.TransformerEncoder(nn.TransformerEncoderLayer(256, 4, 1024, 0.1, "gelu", batch_first=True, norm_first=True), 2)
     if point:
         m.more = nn.ModuleList([nn.Embedding(V + 2, 256) for _ in range(3)]); m.sim2 = nn.Linear(2, 256)
@@ -153,7 +156,7 @@ def load(name):
         import torch
         from place3 import PACK_INDEX
         ck = torch.load(f"runs/{name}/best.pt", map_location="cpu", weights_only=False)["model"]
-        m = build(ck["out.weight"].shape[0], len(PACK_INDEX), any(k.startswith("more.") for k in ck), any(k.startswith("likebin.") for k in ck), "tempo.weight" in ck)
+        m = build(ck["out.weight"].shape[0], len(PACK_INDEX), any(k.startswith("more.") for k in ck), any(k.startswith("likebin.") for k in ck), "tempo.weight" in ck, ck["feat.where.weight"].shape[0])
         m.load_state_dict(ck); _NETS[name] = m.eval()
     return _NETS[name]
 

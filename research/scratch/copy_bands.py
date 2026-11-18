@@ -24,11 +24,12 @@ fill.prepare(rows); R = [r for r in rows if r["song"] in keep]; G = pickle.load(
 assert all(len(g) == len(h) for g, h in zip(G[0], human)); meter = np.array([int(r["meter"]) for r in R])
 
 
-def alike(xs, sel):
+def alike(xs, sel, lo=-9.0):                                       # lo: only sound-alikes at least this alike (0.9: strongly)
     num = den = 0
     for x, r, h, s in zip(xs, R, human, sel):
         if not s: continue
-        t = np.asarray(r["twin"]); on = (t >= 0) & (h >= 0) & (h[np.maximum(t, 0)] >= 0); num += (x[on] == x[t[on]]).sum(); den += on.sum()
+        t = np.asarray(r["twin"]); a = np.asarray(r["alike"]).reshape(len(t), -1)[:, 0]
+        on = (t >= 0) & (h >= 0) & (h[np.maximum(t, 0)] >= 0) & (a >= lo); num += (x[on] == x[t[on]]).sum(); den += on.sum()
     return 100 * num / max(den, 1)
 
 
@@ -37,6 +38,7 @@ Dh, Dg = D(human), [D(g) for g in G]
 print(f"{NAME}: {len(R)} validation charts, two seeds written from nothing; human -> written (the two seeds)")
 for a, b in ((1, 5), (6, 9), (10, 13), (14, 19)):
     s = (meter >= a) & (meter <= b)
-    print(f"  levels {a:2d}-{b:2d} ({s.sum():3d} charts): sound-alike {alike(human, s):4.1f}% -> {' / '.join(f'{alike(g, s):4.1f}' for g in G)}% | "
+    print(f"  levels {a:2d}-{b:2d} ({s.sum():3d} charts): sound-alike {alike(human, s):4.1f}% -> {' / '.join(f'{alike(g, s):4.1f}' for g in G)}%, "
+          f"strongly alike {alike(human, s, 0.9):4.1f}% -> {' / '.join(f'{alike(g, s, 0.9):4.1f}' for g in G)}% | "
           f"repeats per 100 bars {Dh[s, 9].mean():4.1f} -> {' / '.join(f'{d[s, 9].mean():4.1f}' for d in Dg)} | "
           f"different rhythms per 100 bars {Dh[s, 1].mean():4.1f} -> {' / '.join(f'{d[s, 1].mean():4.1f}' for d in Dg)}", flush=True)

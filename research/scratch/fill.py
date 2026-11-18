@@ -33,6 +33,8 @@ OWN = os.environ.get("OWN", "")                 # evaluate only: "code" and/or "
 LTR = bool(os.environ.get("LTR"))               # f5: the whole song HEARD at once (2 layers: every half bar hears every other, and sees the whole easier chart), the chart WRITTEN
                                                 # left to right (4 layers that look backwards only) - every draw exact, no settling order (set by load() from the saved network)
 POINT = bool(os.environ.get("POINT"))     # f4: each half bar is also handed the bar before, the bar after and its later sound-alike (set by load() from the saved network)
+LIKE = bool(os.environ.get("LIKE"))       # f7: how alike the earlier sound-alike is, also as one of 11 ranges (below 0, then tenths) with its own learned input (set by load())
+like_in = lambda m, s: m.likebin(((s[..., 0] * 10).floor().clamp(-1, 9) + 2).long() * (s[..., 1] > 0).long()) if LIKE else 0     # s: pack_rows' refsim (likeness, has one)
 
 
 def later_twin(twin, alike):
@@ -68,13 +70,15 @@ def net():
         m.enc = torch.nn.TransformerEncoder(torch.nn.TransformerEncoderLayer(256, 4, 1024, 0.1, "gelu", batch_first=True, norm_first=True), 2)
     if POINT:
         m.more = torch.nn.ModuleList([torch.nn.Embedding(V + 2, 256) for _ in range(3)]); m.sim2 = torch.nn.Linear(2, 256)
+    if LIKE:
+        m.likebin = torch.nn.Embedding(12, 256)
     return m.to(dev)
 
 
 def load(name):
     """The trained network `name`, ready to write; with the extra pointers if it was trained with them."""
-    global POINT, LTR
-    ck = torch.load(f"runs/{name}/best.pt", map_location="cpu", weights_only=False)["model"]; POINT = any(k.startswith("more.") for k in ck); LTR = any(k.startswith("enc.") for k in ck)
+    global POINT, LTR, LIKE
+    ck = torch.load(f"runs/{name}/best.pt", map_location="cpu", weights_only=False)["model"]; POINT = any(k.startswith("more.") for k in ck); LTR = any(k.startswith("enc.") for k in ck); LIKE = any(k.startswith("likebin.") for k in ck)
     m = net(); m.load_state_dict(ck); m.eval(); return m
 
 
@@ -83,10 +87,10 @@ def run(m, x):
     m.feat.meter = x[7]
     if LTR:                                                         # heard both ways, written looking backwards only; x[1] is then the half bar BEFORE (pack_rows)
         meta = (m.slot(x[6]) + m.meter(x[7]) + m.pack(x[8]) + m.fam(x[9]) + m.code(x[10])).unsqueeze(1)
-        h = m.enc(m.feat(x[0]) + m.pos(x[4]) + m.phase(x[5]) + meta, src_key_padding_mask=x[11]) + m.prev(x[1]) + m.ref(x[2]) + m.refsim(x[3])
+        h = m.enc(m.feat(x[0]) + m.pos(x[4]) + m.phase(x[5]) + meta, src_key_padding_mask=x[11]) + m.prev(x[1]) + m.ref(x[2]) + m.refsim(x[3]) + like_in(m, x[3])
         if POINT: h = h + m.more[0](x[12])
         L = h.shape[1]; return m.out(m.norm(m.tf(h, mask=torch.triu(torch.full((L, L), float("-inf"), device=h.device), 1))))    # (padding lies after the chart: never looked at)
-    h = m.feat(x[0]) + m.prev(x[1]) + m.ref(x[2]) + m.refsim(x[3]) + m.pos(x[4]) + m.phase(x[5])
+    h = m.feat(x[0]) + m.prev(x[1]) + m.ref(x[2]) + m.refsim(x[3]) + like_in(m, x[3]) + m.pos(x[4]) + m.phase(x[5])
     if POINT:
         h = h + m.more[0](x[12]) + m.more[1](x[13]) + m.more[2](x[14]) + m.sim2(x[15])
     h = h + (m.slot(x[6]) + m.meter(x[7]) + m.pack(x[8]) + m.fam(x[9]) + m.code(x[10])).unsqueeze(1)

@@ -4497,6 +4497,53 @@ freeze lengths from h1) is not on the site.
   the shortfall is the generator's (its tempo grid, its sound-alike pointers, or the level chain); next, swap those
   in one at a time. They fall short on the harness too -> the network's; its pointer inputs reach it, so the next
   lever is training (e.g. rewarding a copy where the human copied), not the wiring. *Cost:* about 12 minutes of GPU.
+- **Copying by level band, result: the network itself under-copies, more so the higher the level (queue93; 11-17,
+  7:40 pm).** Written from nothing on the human grids, two seeds; human -> f5 / f6 (mean of the seeds).
+
+  | levels | 1-5 | 6-9 | 10-13 | 14-19 (15 charts) |
+  |---|---|---|---|---|
+  | half bars equal to their earlier sound-alike, all | 70.5 -> 71.8 / 71.9% | 52.4 -> 49.3 / 51.4% | 49.0 -> 45.6 / 45.7% | 66.1 -> 65.9 / 57.3% |
+  | ... where it sounds STRONGLY alike (likeness 0.9+; 260-460 places a band) | 90.0 -> 86.6 / 85.3% | 87.8 -> 72.8 / 75.9% | 80.4 -> 65.8 / 71.0% | 85.7 -> 47.1 / 52.4% |
+  | ... likeness 0.8-0.9 | 80.1 -> 84.0 / 84.2% | 78.7 -> 69.2 / 72.4% | 77.2 -> 69.9 / 66.1% | 85.8 -> 62.3 / 60.7% |
+  | bars repeating one 1/2/4/8 bars back, per 100 | 27.8 -> 28.1 / 28.0 | 48.7 -> 43.5 / 45.7 | 45.6 -> 37.3 / 37.8 | 54.6 -> 53.3 / 47.1 |
+  | different bar rhythms per 100 bars | 14.9 -> 18.6 / 18.3 | 33.0 -> 38.8 / 37.0 | 40.7 -> 50.2 / 50.0 | 33.5 -> 35.4 / 40.9 |
+
+  Where a passage clearly repeats in the music, a human writes the same rhythm 80-90% of the time at every level;
+  the networks do at the easy levels and fall to about 74% at 6-9, 68% at 10-13 and 50% at 14-19. The generator's
+  figures (strong twins, whole bars: 59 / 52 / 42%) are a little lower again, but most of the shortfall is already
+  here, with human grids and human pointers. By the plan: the network's, not the wiring's. *Which of two causes?*
+  (a) writing from its OWN earlier bars drifts (each small difference makes the next copy less likely) - then,
+  shown the HUMAN chart before each half bar, it copies at the human rate; (b) it has not learned the rare strong
+  repeat well (strong twins are about 1 half bar in 50) - then it under-copies even with the human chart in view.
+- **Plan: strong-twin copying with the human chart in view (11-17, 7:45 pm, before it runs).** `fill_copy.py f5`
+  and `f6` (LTR: each half bar drawn once, at the network's own chances, with the human chart before it in view and
+  the human's own style), adding the split by level band and by likeness 0.9+. *Outcomes.* Copies at the human
+  rate (within 5 points) at levels 10+ -> cause (a), drift when writing freely: the lever is in the writing (e.g.
+  scheduled practice on its own drafts in training, or drawing a strong twin's copy more surely), not more data.
+  Short by about as much as when writing freely -> cause (b): the lever is training (weight the strong-repeat places
+  more, or an input that says how alike). *Cost:* about 2 minutes of GPU.
+- **Strong-twin copying with the human chart in view, result: cause (b), mostly (11-17, 7:52 pm).** 792 validation
+  charts, each half bar drawn once with the human chart before it in view, the human's own style. Earlier sound-alike
+  at likeness 0.9+, human -> f5 / f6: levels 1-5 90.7 -> 88.2 / 87.9% (578 places), 6-9 87.8 -> 75.6 / 80.1% (557),
+  10-13 85.4 -> 73.5 / 77.1% (419), 14-19 70.8 -> 56.9 / 60.0% (65). Short by 8-14 points even with the human chart
+  in view; writing freely adds a few more (free: 6-9 73 / 76%, 10-13 66 / 71%). Pooled over all sound-alikes the same
+  networks are on the human rate (60.4 -> 59.9 / 60.7%): the strong ones are 2% of the places. So the network copies
+  at about the average rate whatever the likeness - it does not treat "sounds the same" as different from "sounds
+  similar". f6 copies 4-5 points more than f5 here: more data helps a little. *How likeness reaches it:* one number,
+  through a straight-line mapping (`refsim`, Linear(2 -> 256)), added to the half bar's input. Likeness runs -0.8
+  to 1; half the twins are below 0.47, 2% are 0.9 or more.
+- **Plan: f7 = f6 + likeness in ranges (queue94; written 11-17, 7:58 pm, before it trains).** *What.* f6's recipe
+  (`LTR=1 POINT=1 WIDE=1`, 12,000 steps) plus `LIKE=1`: the sound-alike's likeness also as one of 11 ranges (below 0,
+  then tenths up to 1) with its own learned input (`fill.like_in`; off, f5 and f6 give identical numbers - checked
+  on `fill_copy.py f5`). The standard and the commonest way to let a network treat 0.95 differently from 0.8.
+  *Rules, fixed now.* With the human chart in view (`fill_copy.py`), strong-twin copying at levels 6-9 and 10-13
+  within 5 points of the human (f6: 7.7 and 8.3 short); hidden half bars guessed at least 72.6% (f6 72.9%); written
+  from nothing on the standard panel (`copy_bands.py`, which also gives fill.evaluate's line), the detector not worse
+  than f6's 0.638 by more than its seeds differ (0.020), and strong-twin copying at 10-13 closer to the human than
+  f6's. *What each outcome means.* Passes -> the input's resolution was the limit; next, f7 in the whole generator
+  and a play set. Copying rises but the detector gets worse -> it now over-copies elsewhere (check weaker twins).
+  No change -> not the input; next, weight the strong-repeat places more in training. *Cost:* about 95 minutes of
+  GPU.
 - **Skye's ratings of the f5 play set (5:25-5:44 pm, local app, `songs/ratings.jsonl`), their words.** King Kunta
   13: 5 stars, "Much better!". Numb (Linkin Park Cover) 14: 3, "Good patterns, solid design, but way too easy for
   the difficulty level set" (f5's Numb levels 11-15: 591, 565, 608, 595, 688 steps, 2.4 a second at 100 BPM - level

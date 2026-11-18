@@ -27,6 +27,7 @@ for s in (SHARES[:1] if fill.LTR else SHARES):
         lp = fill2.scores(m, rows[b:b + 64], toks[b:b + 64], [0] * len(rows[b:b + 64]))
         draws += [(lp[j, :len(r["tok"])] + g.gumbel(size=(len(r["tok"]), V))).argmax(1) for j, r in enumerate(rows[b:b + 64])]
     C = {k: np.zeros(3) for k in ("bar before", "bar after", "earlier twin", "later twin")}; n16 = np.zeros(2); nst = np.zeros(2)
+    BANDS = ((1, 5), (6, 9), (10, 13), (14, 19)); STRONG = {b: np.zeros(3) for b in BANDS}
     for r, h, d in zip(rows, hide, draws):
         t = r["tok"]; n = len(t); i = np.arange(n); tw = np.asarray(r["twin"]); real = (h | fill.LTR) & (t > 0)        # hidden places that hold a human half bar of the stock
         src = lambda j, extra=True: real & (j >= 0) & (j < n) & extra & ~h[np.clip(j, 0, n - 1)] & (t[np.clip(j, 0, n - 1)] > 0) & (t[np.clip(j, 0, n - 1)] != EMPTY)
@@ -34,7 +35,10 @@ for s in (SHARES[:1] if fill.LTR else SHARES):
         for k, j, on in (("bar before", i - 2, src(i - 2)), ("bar after", i + 2, src(i + 2, h[np.clip(i - 2, 0, n - 1)] | (i < 2))),
                          ("earlier twin", tw, src(tw)), ("later twin", later, src(later, (tw < 0) | h[np.clip(tw, 0, n - 1)]))):
             jj = np.clip(j, 0, n - 1)[on]; C[k] += [(t[on] == t[jj]).sum(), (d[on] == t[jj]).sum(), on.sum()]
+        a = np.asarray(r["alike"]).reshape(n, -1)[:, 0] if np.ndim(r["alike"]) else np.full(n, r["alike"]); band = next(b for b in BANDS if b[0] <= int(r["meter"]) <= b[1])
+        on = src(tw) & (a >= 0.9); jj = np.clip(tw, 0, n - 1)[on]; STRONG[band] += [(t[on] == t[jj]).sum(), (d[on] == t[jj]).sum(), on.sum()]     # 11-17: earlier twins that sound strongly alike, by level band
         if r["slot"] == 3:
             n16 += [pop(fill.vp[t[real]] & S16).sum(), pop(fill.vp[d[real]] & S16).sum()]; nst += [pop(fill.vp[t[real]]).sum(), pop(fill.vp[d[real]]).sum()]
     print(("  written left to right, the human's chart before it in view: " if fill.LTR else f"  {s:4.0%} hidden: ") + " | ".join(f"{k} {100 * a / max(c, 1):4.1f}% -> {100 * b / max(c, 1):4.1f}% ({int(c)})" for k, (a, b, c) in C.items() if not (fill.LTR and k in ("bar after", "later twin")))
           + f" | Hard charts: steps per human step {nst[1] / nst[0]:.2f}, on 16th lines {100 * n16[0] / nst[0]:.1f}% -> {100 * n16[1] / nst[1]:.1f}%", flush=True)
+    print("  earlier twin sounding strongly alike (0.9+), by level band: " + " | ".join(f"{a}-{b} {100 * x / max(c, 1):4.1f}% -> {100 * y / max(c, 1):4.1f}% ({int(c)})" for (a, b), (x, y, c) in STRONG.items()), flush=True)

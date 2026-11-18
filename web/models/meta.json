@@ -383,6 +383,7 @@
  "fill": "f6",
  "relabel": false,
  "fill_ends": "hearing",
+ "arrows_look": 96,
  "files": {
   "beats": {
    "bytes": 10527767,

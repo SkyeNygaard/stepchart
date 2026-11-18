@@ -4853,6 +4853,20 @@ freeze lengths from h1) is not on the site.
   music's 32nds; (B) tell f6 the tempo and retrain; (C) a finer grid (48 positions a half bar: 32nds and 48ths; 96:
   64ths too, everything ITG writes but 192nds) - a new rhythm stock, the hearing layers' last step, the writer, a
   retrain. C without A or B would rarely be used: the network would not know when a song is slow.
+- **Result: the shorter arrow look-back passes; adopted at 96 (queue97, 21:40-22:11; rules as written at 10:35 pm).**
+
+  | three seeds | now (looks back 96-191) | 128 (64-127) | 96 (48-95) | rule |
+  |---|---|---|---|---|
+  | overlap per seed (steps unchanged) | 0.703 / 0.706 / 0.702 | the same | the same | identical: passes |
+  | judge on arrow measures alone, mean | 0.622 | 0.632 | 0.633 | at most 0.642: both pass |
+  | whole-chart critic, mean | 0.620 | 0.619 | 0.627 | at most 0.635: both pass |
+  | arrow counts moving away in both difficulty groups | | none | none | none: both pass |
+
+  One count moved away in one group only (allowed): at Hard and up, bars that open with a jump 12.3% at 96 against
+  13.3% now (human 15.3%). `runs/meta.json` `"arrows_look": 96` (before: `runs/meta_r23.json`; `calibrate.py` the
+  same). Export: all 14 checks pass. **Browser, idle, the same two files: 2-minute song 7.9 s for every level with
+  its arrows (9.9 before; arrow network 2.4 s against 3.8), 5-minute song 17.1 s (22.1; arrow network 5.5 s
+  against 9.5).** Since the old bar network: 23 s -> 7.9 s and 50 s -> 17.1 s.
 
 
 ## Measuring mistakes made, so they are not repeated

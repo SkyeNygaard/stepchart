@@ -50,6 +50,10 @@ EXTRA = {"echo_mirror": 0.05,                          # (was also "echo_copy": 
          # test (NOTEBOOK "Result: the timing network keeps its one job") was level on 62 validation songs and failed one
          # pre-set rule on Wesley's Theory, one seed; Skye chose to drop it. The settings before: runs/meta_r22.json.
          "fill_ends": "hearing",
+         # 2026-11-17 11:15 pm: the arrow writer looks back 48-95 steps instead of 96-191 (queue97: the judge on arrow measures,
+         # the whole-chart critic and the arrow counts all within the pre-set rules, three seeds). In a browser an arrow call
+         # costs in proportion to the steps it looks back at (the kept work is copied in and out). Before: runs/meta_r23.json.
+         "arrows_look": 96,
          # Round of 2026-11-15 evening (README, Results 16).
          # Freeze lengths (Results 16-18) come from their own small network, trained on human freezes only. The arrow model's
          # own length guess ended a freeze on the next step 25% of the time (human 51%); two patches on it ("hold_temp" 0.5,

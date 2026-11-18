@@ -4982,6 +4982,31 @@ freeze lengths from h1) is not on the site.
     a5sl 0.81 / 3.54). `runs/meta.json` `"arrows": "a5l"` (before: `runs/meta_r24.json`; `calibrate.py` comment).
     Next for the arrows, if wanted: a5sl's size trained longer still, or its quick-repeat habit looked at - Skye's
     call between speed and that one count.
+- **Plan 4: tell the writer the tempo (f8; queue99; written 11-18, 1:45 pm, before it trains).** *What.* f6's recipe
+  exactly (`LTR=1 POINT=1 WIDE=1`, 12,000 rounds, the same 6,611 songs) plus one input: the song's tempo, log2(BPM /
+  150), through its own learned layer, added where the level and style are added (`TEMPO=1`; `fill.bpm_of`: a human
+  chart's beats over seconds between its first and last step; in the generator the same from our tempo grid). Then:
+  an identity check (today's code with f6 writes the same .sm as `a5l98s0`); `slow_songs.py` with f8 (f6's figures are
+  queue98's "now": the steps do not depend on the arrows); the whole generator with f8, 62 validation songs, seeds
+  0-2, against `a5l98s0-2` (shipped: f6 + a5l). *Why.* queue98: our density climbs with tempo three times as
+  steeply as human charts' because f6 writes the same rhythms per beat at any tempo; it hears every half bar
+  stretched to the same 96 slices, so the tempo is the one thing it cannot hear. *Rules, fixed now.* (a) Levels 13-19
+  and levels 2-11 each: density of 100-130 BPM songs over that of 160+ songs at least 0.83 (human 0.94 / 0.90; f6
+  0.73 / 0.77: at least half the gap closed). (b) In the generator against a5l98: judge (all measures) mean not above
+  + 0.020; whole-chart critic not above + 0.015; overlap at least - 0.006; steps per human step at Hard-Challenge
+  within 0.95-1.10 (now 1.069). (c) Training: half bars guessed at least 71.7% (f6 72.2%). All pass -> f8 replaces f6
+  (site re-exported; Skye's slow songs as a play set). (a) fails with (c) passing -> the network does not use the
+  tempo, which it could also infer from the sound: next, Skye's idea of training copies of fast songs presented at
+  half their tempo. (a) passes and (b) fails -> the tempo helps where it should and costs elsewhere; Skye's call.
+  *Cost:* about 75 minutes of GPU to train, 25 to measure.
+- **Plan 5: the small arrow network trained four times as long (a6s; queue99, after plan 4; written before it
+  trains).** *What.* a5sl's size (width 192, 4 layers, 2.0M weights) for 48,000 rounds. *Why.* a5sl (24,000) was
+  still improving and showed no over-fitting (training 1.052 / validation 1.065), had the best judge score of every
+  arrow network (0.591) and fails only on quick same-panel repeats; half a5l's browser cost (the arrows are the
+  largest share of a browser run) and 4 MB at 16 bits. *Rules, fixed now, against the shipped a5l:* validation loss at
+  most a5l's + 0.015 (1.0573); in the generator (62 validation songs, seeds 0-2, against `a5l98`): judge on arrow
+  measures not above a5l's mean + 0.020 (0.632), critic not above + 0.015 (0.629), no arrow count moving away from the
+  human in both difficulty groups. Pass -> the site ships a6s (browser timing then). *Cost:* about 85 minutes of GPU.
 - **Not queued, and why.** (B) telling f6 the tempo and (C) a finer grid (48 or 96 positions a half bar) with a
   retrain: C needs a new rhythm stock, data preparation, writer, export and site code (several hours of work), and
   its gain is 32nds and 64ths. Plan 1 gives slow songs 32nds and 48ths with no retraining, and outside slow songs human

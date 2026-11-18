@@ -52,6 +52,7 @@ def write(c, table, seed, d):
     meter, pack, fam, code, b0 (the first half bar's number in the song)."""
     V = len(d["vocab"]); MASK, NONE = V, V + 1; n = len(c["twin"]); toks = np.full(n, MASK, np.int64); g = np.random.default_rng(seed)
     told = {k: np.array([c[k]], np.int64) for k in ("slot", "meter", "pack", "fam", "code")}
+    told["tempo"] = np.array([c["tempo"]], np.float32)             # f8: log2(BPM / 150); networks without the input never read it
     for a in range(0, n, CTX):
         w = min(n - a, CTX); idx = np.zeros(CTX + 1, np.int64); idx[:w] = np.arange(a + 1, a + w + 1); idx[CTX] = a + CTX + 1 if a + CTX < n else 0
         below, pos, phase, pad = np.zeros((1, CTX, EXTRA), np.float32), np.zeros((1, CTX), np.int64), np.zeros((1, CTX), np.int64), np.ones((1, CTX), np.float32)
@@ -98,12 +99,13 @@ def rhythms(meta, wanted, grid, mel, seed, title, pack, sure, style):
     fr = np.clip(np.round(grid.time_at(tick / TICKS) * FPS).astype(int), 0, T - 1)
     bits = lambda mk: (mk.reshape(nu, P).astype(np.int64) << np.arange(P)).sum(1)
     table = yield from hear(cut(u0, nu))
+    lt = np.log2(max(60 * (grid.b[-1] - grid.b[0]) / max(grid.t[-1] - grid.t[0], 1e-3), 20.0) / 150.0)   # the grid's tempo, as fill.bpm_of reads a human chart's
     twin, alike = bars.sound_twins(mel, grid.time_at(2.0 * (u0 + np.arange(nu + 1))), u0); prev = None
     for slot, level in sorted(wanted, key=lambda x: x[1]):
         if not meta.get("style_code"):
             code = style_for(d, STYLES[style], slot, level, np.random.default_rng([seed, crc, level, 1]))
         ok = (fr >= first) & (fr <= last) & ((tick % int(GRID_STEP[slot] * TICKS) == 0) | (slot >= 2))     # inside the chart; Beginner quarters, Easy eighths
-        c = dict(twin=twin, alike=alike, allowed=bits(ok), slot=slot, meter=level, pack=pack, fam=STYLES[style], code=code, b0=u0,
+        c = dict(twin=twin, alike=alike, allowed=bits(ok), slot=slot, meter=level, pack=pack, fam=STYLES[style], code=code, b0=u0, tempo=lt,
                  below=np.zeros((nu, P + 3), np.float32) if prev is None else bars.below_feats(prev[0], u0, prev[1], nu, u0, P))
         pat = yield from write(c, table, [seed, crc, level], d); prev = (pat, level)
         ticks = tick[((pat[:, None] >> np.arange(P)) & 1).astype(bool).ravel()]
@@ -113,7 +115,7 @@ def rhythms(meta, wanted, grid, mel, seed, title, pack, sure, style):
 
 
 # ---------------------------------------------------------------- PyTorch: the network, and answers to its requests
-def build(V, n_packs, point=True, like=False):
+def build(V, n_packs, point=True, like=False, tempo=False):
     """The network as research/scratch/fill.py trains it (fine_lib.build + the hearing layers; point: the bar-before input;
     like: f7's likeness in ranges). Its training-only parts are built too, so the saved weights load as they are."""
     import torch.nn as nn
@@ -140,6 +142,8 @@ def build(V, n_packs, point=True, like=False):
         m.more = nn.ModuleList([nn.Embedding(V + 2, 256) for _ in range(3)]); m.sim2 = nn.Linear(2, 256)
     if like:
         m.likebin = nn.Embedding(12, 256)
+    if tempo:
+        m.tempo = nn.Linear(1, 256)                              # f8: the song's tempo
     return m
 
 
@@ -149,16 +153,16 @@ def load(name):
         import torch
         from place3 import PACK_INDEX
         ck = torch.load(f"runs/{name}/best.pt", map_location="cpu", weights_only=False)["model"]
-        m = build(ck["out.weight"].shape[0], len(PACK_INDEX), any(k.startswith("more.") for k in ck), any(k.startswith("likebin.") for k in ck))
+        m = build(ck["out.weight"].shape[0], len(PACK_INDEX), any(k.startswith("more.") for k in ck), any(k.startswith("likebin.") for k in ck), "tempo.weight" in ck)
         m.load_state_dict(ck); _NETS[name] = m.eval()
     return _NETS[name]
 
 
-def enc(m, heard, below, pos, phase, slot, meter, pack, fam, code, pad):
+def enc(m, heard, below, pos, phase, slot, meter, pack, fam, code, pad, tempo=None):
     """fill_enc in PyTorch (also what src/export_onnx.py exports)."""
     import torch
     L = heard.shape[1] - 1
-    told = (m.slot(slot) + m.meter(meter) + m.pack(pack) + m.fam(fam) + m.code(code)).unsqueeze(1)
+    told = (m.slot(slot) + m.meter(meter) + m.pack(pack) + m.fam(fam) + m.code(code) + (m.tempo(tempo[:, None]) if hasattr(m, "tempo") else 0)).unsqueeze(1)
     return m.enc(m.feat.lin(torch.cat([heard[:, :L], heard[:, 1:], below], -1)) + m.pos(pos) + m.phase(phase) + told, src_key_padding_mask=pad > 0.5)
 
 
@@ -191,4 +195,4 @@ def torch_answers(m):
                 return [f(*(ten(x[k]) for k in names)).numpy()]
         return run
     return {"fill_hear": plain(m.feat.hear, ["mel"]), "fill_step": step, "fill_sure": plain(m.feat.steps, ["heard", "meter"]),
-            "fill_enc": plain(lambda *a: enc(m, *a), ["heard", "below", "pos", "phase", "slot", "meter", "pack", "fam", "code", "pad"])}
+            "fill_enc": plain(lambda *a: enc(m, *a), ["heard", "below", "pos", "phase", "slot", "meter", "pack", "fam", "code", "pad"] + (["tempo"] if hasattr(m, "tempo") else []))}

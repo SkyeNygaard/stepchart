@@ -341,7 +341,7 @@ def write_arrows_many(model, charts, dev, **kw):
     return drive(arrow_steps(charts, **kw), torch_runner(dev, arrow=model))
 
 
-def arrow_steps(charts, temperature=1.0, max_feet=2, jump_bias=0.0, hold_bias=0.0, mirror=0.0, down_jump=0.0, shape=(0.0, 0.0), hold_model=None):
+def arrow_steps(charts, temperature=1.0, max_feet=2, jump_bias=0.0, hold_bias=0.0, mirror=0.0, down_jump=0.0, shape=(0.0, 0.0), hold_model=None, look=CTX):
     """Generator (nets.drive): write arrows for several charts of one song at once (one network pass per step position
     instead of per chart).
     charts: list of dicts with t, beat (arrays over the chart's steps), slot, style, nps, and optionally audio
@@ -385,7 +385,7 @@ def arrow_steps(charts, temperature=1.0, max_feet=2, jump_bias=0.0, hold_bias=0.
         return np.where(has, tk, NTOK).astype(np.int64), np.stack([sm * has, has], 1).astype(np.float32)
     for i in range(max(n, default=0)):
         act = [j for j in range(C) if n[j] > i]
-        a = max(0, (i // (CTX // 2) - 1) * (CTX // 2))          # the window's start moves only every CTX/2 steps (see the top of this file)
+        a = max(0, (i // (look // 2) - 1) * (look // 2))        # the window's start moves only every look/2 steps (see the top of this file; look: "arrows_look", 11-17)
         f, sub, bar, prev = [], [], [], []
         for j in act:
             held[j][i] = ends[j] > charts[j]["beat"][i] + 1e-6

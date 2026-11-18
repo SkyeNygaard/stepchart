@@ -429,6 +429,8 @@ def arrow_charts(song, which):
     echo = dict(mirror=meta.get("echo_mirror", 0.0), down_jump=meta.get("down_jump", 0.0), shape=tuple(meta.get("echo_shape", (0.0, 0.0))))   # bars that mirror a recent bar or take its shape (arrows.echo_plan); jumps on bar starts
     if meta.get("hold_model"):                                    # freeze lengths from their own small network (src/holdlen.py)
         echo["hold_model"] = dict(np.load(f"runs/{meta['hold_model']}.npz"))
+    if meta.get("arrows_look"):                                   # a shorter look-back (11-17 test): a step looks back look/2 to look steps instead of 96 to 192
+        echo["look"] = int(meta["arrows_look"])
     echo["temperature"] = meta.get("arrow_temp", 1.0)             # below 1: the arrow model keeps to its likeliest choices; above: bolder
     out = yield from arrow_steps([todo[i] for i in idx], **echo)
     for attempt in (1, 2, 3):

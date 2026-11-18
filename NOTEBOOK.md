@@ -4766,6 +4766,51 @@ freeze lengths from h1) is not on the site.
   Window moves are the large share -> the fix needs an arrow network retrained to number steps so that nothing
   shifts (a model change with a benchmark). Neither -> the per-call cost itself is the lever (calls are small; a
   browser-side batch-size test next). *Cost:* a few minutes of processor on an idle machine.
+- **Result: the fresh starts are not the cost; the ordinary calls are (10:10 pm; `arrow_calls.py`, ONNX Runtime on
+  this processor, the shipped settings then - with the timing network).**
+
+  | | 2-minute song (7,062 chart-steps) | 5-minute song (14,479) |
+  |---|---|---|
+  | carrying on: calls / chart-steps read / share of the time | 648 / 6,825 / **77%** | 1,518 / 14,167 / **86%** |
+  | afresh because a chart finished | 18 / 21,468 / 15% | 18 / 25,274 / 9% |
+  | afresh because the window moved | 6 / 4,559 / 3% | 15 / 11,834 / 4% |
+  | network time in all | 1.43 s | 2.78 s |
+
+  The fresh starts read three times as many chart-steps as all the ordinary calls together and still take an eighth
+  of the time; an ordinary call (about 9 charts, one new step each) costs 1.6 ms here, 5.6 ms in the browser. So the
+  cost is per call, not per step read: keeping work across a finished chart would save at most 9-15% (not worth it).
+  *Suspect:* every call hands the network everything it kept for every chart (6 layers x keys and values: 12 kB per
+  chart and kept step, up to 191 steps x 19 charts = 44 MB) and gets it back grown - copied into and out of the
+  browser's WebAssembly memory each time. The f6 writer keeps 4 layers for one chart (up to 2 MB) and costs 0.5 ms.
+- **Plan: is copying the kept work what an arrow call costs in the browser? (written 10:20 pm, before running).**
+  *What.* A micro-benchmark in the built-in browser (a worker of its own, the site's own arrow file, 8 threads, the
+  same runtime): one new step per call with the kept work growing from 0 to 191 steps, for 19 charts and for 1
+  chart; median milliseconds per call at about 10, 100 and 180 kept steps. *Outcomes.* Time grows with kept steps
+  x charts -> the copying (or the attention over them) is the cost; levers then: keep less (a shorter look-back:
+  changes the arrows, needs a benchmark), hand back only the new step's work (half the copying, exact), or the
+  graphics chip, which can keep the work where it is (Skye declined its 25 MB on 11-16). Flat -> a fixed cost per
+  call (fewer, bigger calls are the lever). *Cost:* 10 minutes; a test file under `web/_speedtest/`, deleted after.
+- **Result: an arrow call costs what it carries (10:25 pm; `bench_kv.js`, built-in browser, 8 threads, idle).**
+  Median milliseconds per call, one new step per chart: 19 charts 2.1 / 7.0 / 10.3 with about 10 / 100 / 180 steps
+  kept; 9 charts 1.4 / 3.7 / 5.5; 1 chart 0.4 / 0.8 / 0.9. About 2.5 microseconds per chart and kept step - the 12 kB
+  of keys and values each carries, copied into the browser's WebAssembly memory and back out grown (24 kB) at about
+  10 GB/s; the arithmetic on one new step is small beside it. So the arrow stage's 9.5 s on a 5-minute song is mostly
+  copying the kept work, proportional to how far back a step looks (96-191 steps, 144 on average).
+- **Plan: a shorter look-back for the arrows (queue97; written 10:35 pm, before it runs).** *What.* `arrows_look`
+  (new setting; unset = 192 as now, the same .sm checked: abd3091b8ec7): the arrow writer's window grows to `look`
+  steps and starts again from its newer half, so a step looks back look/2 to look steps. Arms: now (192: 96-191 back),
+  128 (64-127), 96 (48-95). Whole generator, shipped settings, 62 validation songs, seeds 0-2 each (the rhythm is the
+  same for a seed in every arm - only arrows differ). *Why.* In the browser the arrows cost in proportion to steps
+  looked back at: 128 should cut the arrow network's time by about a quarter (about 2.4 s on a 5-minute song), 96 by
+  about two fifths (about 3.8 s). The cost is history: on validation charts the network was a little less sure with
+  64-128 steps of history than with 128-192 (11-16: 1.15 against 1.11), so arrows may get slightly worse.
+  *Rules, fixed now.* (1) Wiring: overlap identical between arms for each seed. (2) The judge on arrow measures alone:
+  an arm's three-seed mean not above now's mean + 0.020. (3) The whole-chart critic (`pipe_critic.py keyed c_pipe2`):
+  mean not above now's + 0.015. (4) Arrow counts (the table of queue54): any count moving away from the human by
+  more than now's seed range in BOTH difficulty groups fails the arm. Adopt the shortest look-back that passes; none
+  passes -> 192 stays and the remaining levers are the graphics chip (Skye's call: its download) or handing back
+  only the new step's work. *Cost:* 9 runs of about 2.5 minutes on the graphics chip, then the measures: about 30
+  minutes.
 
 
 ## Measuring mistakes made, so they are not repeated

@@ -4919,6 +4919,10 @@ freeze lengths from h1) is not on the site.
   (final0) moved a beat on 1 song of 12; the small one was never tried. *Rule, fixed now:* the grid identical on at
   least 99 of 100 songs -> halve it as well (another 4.2 MB); fewer -> it stays whole. *Cost:* about 10 minutes of
   processor. (Trial, 3 songs: all identical.)
+- **Result 2b: the beat tracker can go out at 16 bits (11-18, 9:55 am; rule as written).** 100 validation songs: the
+  tempo grid identical on 99; the 100th (1147_0056) the same tempo, beat 0 1.9 ms later. Beat times identical on 91;
+  on the other 9 one beat in a few hundred moved or appeared, without changing the grid. Passes (at least 99 of 100).
+  `export_onnx.py` HALVED now includes "beats" (10.53 -> 6.36 MB); used once plan 2 passes.
 - **Plan 3: the arrow network, smaller and longer-trained (written before running).** *Why it is worth it.* The arrow
   network is now the largest cost in a browser (5-minute song: 5.5 s of 17.1, plus 1.6 s of its Python) and the
   largest download (19.8 MB); and the critics find our fingerprint mostly in the arrows (11-16: 0.85-0.88 with arrows

@@ -18,10 +18,11 @@ Earlier exports' network and tree files in <out> are deleted.
         step-by-step rhythm chooser. In a browser the bar network made the analysis about 5 times slower (2-minute song,
         8 threads: 14 s -> 70 s before the levels show), so the public site uses this (src/deploy_web.sh); its charts
         then differ from the native generator's.
---half: after the checks below pass, store the weights of every network but the beat tracker as 16-bit numbers (HALVED):
+--half: after the checks below pass, store the weights of every network as 16-bit numbers (HALVED):
         half the download, arithmetic still 32-bit. Not exact - the weights lose their last digits - so the halved files are
-        compared with PyTorch again, request by request, loosely (step probability within 0.01, scores within 0.05). The beat tracker stays
-        whole: it is 10 MB, everything stands on its beats, and halving the larger tracker moved a beat on 1 song of 12.
+        compared with PyTorch again, request by request, loosely (step probability within 0.01, scores within 0.05). The beat tracker
+        (small0) is halved too since 11-18 (research/scratch/beats_half.py: the tempo grid identical on 99 of 100 validation songs, the
+        100th 2 ms apart; the larger final0 had moved a beat on 1 song of 12, 11-16).
 Runs on the CPU only.
 """
 import argparse, datetime, hashlib, json, pathlib, pickle, sys, warnings
@@ -35,7 +36,7 @@ from place import beat_features, peaks, STYLES, FPS, NBEAT, MEL_MEAN, MEL_STD
 PART = 24 << 20                                  # bytes per published file at most (Cloudflare Pages: 25 MiB)
 SONG = "songs/Dance Music/Dance Music.ogg"
 SONG_SM = "songs/Dance Music/Dance Music.sm"      # charts the generator wrote for SONG: real step times to write arrows on
-HALVED = ("placer_front", "placer_back", "arrows", "dur", "bars", "fill_hear", "fill_enc", "fill_step")   # --half: these networks' weights go out as 16-bit numbers
+HALVED = ("placer_front", "placer_back", "arrows", "dur", "bars", "fill_hear", "fill_enc", "fill_step", "beats")   # --half: these networks' weights go out as 16-bit numbers
 
 
 class Wrap(torch.nn.Module):

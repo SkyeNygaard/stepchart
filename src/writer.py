@@ -1,0 +1,184 @@
+"""The rhythm writer (meta "fill": f6 since 11-17; NOTEBOOK 11-17, "f5", "f6", "the fast writer", "f6 into the
+generator"). One network HEARS the song - its sound read straight from the spectrogram, two layers over a window of up
+to 256 half bars in which every half bar hears every other - and WRITES each chart's rhythm half bar by half bar, left
+to right (four layers that look back only), each level on the chart one level easier. It takes the place of the timing
+network's per-level opinion, the sound-start filter, the loudness push, the step-count dial with its drafts and the
+stamina budget; the timing network is asked once, for where the charts start and end (generate.timing_steps).
+
+Its network requests (src/nets.py), answered by PyTorch here (torch_answers) or by ONNX Runtime in the browser:
+  fill_hear  mel [N, 104, 40]: the sound of N half bars (96 slices each, 4 either side; 40 bands, bytes 0-255 as
+             float32) -> heard [N, 768], once per song (row 0 = no half bar: all zeros)
+  fill_enc   heard [1, 257, 768] (the window's half bars and the one after), below [1, 256, 27] (the easier chart), pos,
+             phase [1, 256] int64, slot, meter, pack, fam, code [1] int64, pad [1, 256] (1 = past the chart's end)
+             -> e [1, 256, 256], once per window and level
+  fill_step  the window so far, one row per half bar: e [1, k, 256], prev, ref, bef [1, k] int64, refsim [1, k, 2];
+             level [1] (only so that a new chart is not taken for the old one) -> scores [1, V] of the newest half bar.
+             Kept work as for the bar network: nets.unread, nets.step_through; exported as "one new item".
+Training: research/scratch/fill.py (LTR=1 POINT=1, WIDE=1 for f6). runs/<name>/writer.npz (the rhythm stock, the style
+tables): research/scratch/writer_data.py. Numpy only below build(), so it runs in the browser."""
+import zlib
+import numpy as np
+
+P, CTX, S, M, E = 24, 256, 96, 4, 32          # positions per half bar; half bars per window; sound slices per half bar, and either side; heard numbers per position
+EXTRA = P + 3                                  # the easier chart's inputs per half bar (bars.below_feats)
+FILL_SEQ = ("e", "prev", "ref", "refsim", "bef")
+_DATA, _NETS = {}, {}
+
+
+def data(name):
+    if name not in _DATA:
+        d = dict(np.load(f"runs/{name}/writer.npz")); d["vp"] = np.maximum(d["vocab"], 0).astype(np.int64); _DATA[name] = d
+    return _DATA[name]
+
+
+def style_for(d, fam, slot, meter, rng):
+    """A chart's style (1-8), drawn from the training charts of its family, difficulty and level (fewer than 20: of its
+    difficulty and level; then the overall share) - as research/scratch/fill.py level_styles draws it."""
+    cnt = next((t for t in (d["fam3"][fam, slot, meter], d["slot2"][slot, meter]) if t.sum() >= 20), None)
+    return int(rng.choice(len(d["share"]), p=d["share"] if cnt is None else cnt / cnt.sum())) + 1
+
+
+def hear(slices):
+    """Generator: [N, 104, 40] uint8 -> the network's hearing of each half bar [N + 1, 768], row 0 = no half bar."""
+    x = np.concatenate([np.zeros((1,) + slices.shape[1:], np.uint8), slices]).astype(np.float32); out = []
+    for a in range(0, len(x), 128):
+        out.append((yield "fill_hear", {"mel": x[a:a + 128]})[0])
+    return np.concatenate(out)
+
+
+def write(c, table, seed, d):
+    """Generator: one chart's half-bar rhythms (bit k = a step at position k), written left to right. c: twin, alike (the
+    earlier half bar that sounds most alike, how alike), allowed (per half bar, the positions it may use), below, slot,
+    meter, pack, fam, code, b0 (the first half bar's number in the song)."""
+    V = len(d["vocab"]); MASK, NONE = V, V + 1; n = len(c["twin"]); toks = np.full(n, MASK, np.int64); g = np.random.default_rng(seed)
+    told = {k: np.array([c[k]], np.int64) for k in ("slot", "meter", "pack", "fam", "code")}
+    for a in range(0, n, CTX):
+        w = min(n - a, CTX); idx = np.zeros(CTX + 1, np.int64); idx[:w] = np.arange(a + 1, a + w + 1); idx[CTX] = a + CTX + 1 if a + CTX < n else 0
+        below, pos, phase, pad = np.zeros((1, CTX, EXTRA), np.float32), np.zeros((1, CTX), np.int64), np.zeros((1, CTX), np.int64), np.ones((1, CTX), np.float32)
+        below[0, :w] = c["below"][a:a + w]; pos[0, :w] = np.minimum(np.arange(a, a + w), 255); phase[0, :w] = (c["b0"] + np.arange(a, a + w)) % 8; pad[0, :w] = 0
+        e = (yield "fill_enc", dict(told, heard=table[idx][None], below=below, pos=pos, phase=phase, pad=pad))[0]
+        prev, ref, bef = (np.full((1, w), NONE, np.int64) for _ in range(3)); refsim = np.zeros((1, w, 2), np.float32)
+        for k in range(w):                                         # a half bar's inputs: only half bars written before it
+            j = a + k; tw = int(c["twin"][j]); has = tw >= a
+            prev[0, k] = toks[j - 1] if j else MASK; ref[0, k] = toks[tw] if has else NONE; bef[0, k] = toks[j - 2] if j - 2 >= a else NONE
+            refsim[0, k] = (np.float32(c["alike"][j]) * has, has)
+            s = (yield "fill_step", {"e": e[:, :k + 1], "prev": prev[:, :k + 1], "ref": ref[:, :k + 1], "refsim": refsim[:, :k + 1], "bef": bef[:, :k + 1],
+                                     "level": told["meter"]})[0][0].astype(np.float64)
+            s[0] = -1e9                                            # the stock's "other" rhythm (bars.OTHER) is never written
+            lp = s - s.max(); lp -= np.log(np.exp(lp).sum())
+            lp[(d["vp"] & ~c["allowed"][j]) != 0] = -np.inf         # positions this difficulty may not use
+            toks[j] = int((lp + g.gumbel(size=V)).argmax())
+    return d["vp"][toks]
+
+
+def rhythms(meta, wanted, grid, mel, seed, title, pack, sure, style):
+    """Generator (generate.timing_steps): every level's steps -> ([(slot, level, ticks, None)], the style code of the last
+    level). sure: frames where the timing network is sure of a step at the hardest level - the charts start and end there.
+    Each level in turn, easiest first, on the chart of the level before; each chart's style drawn for its level."""
+    import bars
+    from generate import TICKS, FPS, GRID_STEP, STYLES
+    d = data(meta["fill"]); crc = zlib.crc32(title.encode())
+    code = int(meta.get("style_code") or np.random.default_rng([seed, crc]).choice(len(d["share"]), p=d["share"]) + 1)
+    T = len(mel); out = []
+    if len(sure) < 8:
+        return out, code
+    first, last = int(sure[0]) - 4, int(sure[-1]) + 4               # no step before or after these moments
+    b0 = max(int(np.floor(float(grid.beat_at(sure[0] / FPS)) / 4)), 0); nb = max(int(np.floor(float(grid.beat_at(sure[-1] / FPS)) / 4)), b0) + 1 - b0
+    u0, nu = 2 * b0, 2 * nb; tick = 192 * b0 + 4 * np.arange(nu * P)
+    fr = np.clip(np.round(grid.time_at(tick / TICKS) * FPS).astype(int), 0, T - 1)
+    bits = lambda mk: (mk.reshape(nu, P).astype(np.int64) << np.arange(P)).sum(1)
+    gb = 2.0 * u0 + np.arange(-M, nu * S + M) * (2.0 / S)           # the song on this grid as the training data stores it (prep_fine.py)
+    f96 = np.clip(np.round(np.asarray(grid.time_at(gb), float) * FPS).astype(int), 0, T - 1)
+    m40 = np.clip(np.round((np.asarray(mel, np.float32)[:T].reshape(T, 40, 2).mean(2) + 6.0) * (255 / 12.0)), 0, 255).astype(np.uint8)
+    table = yield from hear(m40[f96[np.arange(nu)[:, None] * S + np.arange(S + 2 * M)[None]]])
+    twin, alike = bars.sound_twins(mel, grid.time_at(2.0 * (u0 + np.arange(nu + 1))), u0); prev = None
+    for slot, level in sorted(wanted, key=lambda x: x[1]):
+        if not meta.get("style_code"):
+            code = style_for(d, STYLES[style], slot, level, np.random.default_rng([seed, crc, level, 1]))
+        ok = (fr >= first) & (fr <= last) & ((tick % int(GRID_STEP[slot] * TICKS) == 0) | (slot >= 2))     # inside the chart; Beginner quarters, Easy eighths
+        c = dict(twin=twin, alike=alike, allowed=bits(ok), slot=slot, meter=level, pack=pack, fam=STYLES[style], code=code, b0=u0,
+                 below=np.zeros((nu, P + 3), np.float32) if prev is None else bars.below_feats(prev[0], u0, prev[1], nu, u0, P))
+        pat = yield from write(c, table, [seed, crc, level], d); prev = (pat, level)
+        ticks = tick[((pat[:, None] >> np.arange(P)) & 1).astype(bool).ravel()]
+        if len(ticks) >= 8:
+            out.append((slot, level, ticks, None))
+    return out, code
+
+
+# ---------------------------------------------------------------- PyTorch: the network, and answers to its requests
+def build(V, n_packs, point=True, like=False):
+    """The network as research/scratch/fill.py trains it (fine_lib.build + the hearing layers; point: the bar-before input;
+    like: f7's likeness in ranges). Its training-only parts are built too, so the saved weights load as they are."""
+    import torch.nn as nn
+    import bars
+
+    class Front(nn.Module):                                      # research/scratch/fine_lib.py Front: each half bar's sound -> 24 positions x 32 numbers
+        def __init__(self, extra, d):
+            super().__init__()
+            c = lambda i, o, dil=1: [nn.Conv1d(i, o, 5, padding=2 * dil, dilation=dil), nn.GELU()]
+            self.conv = nn.Sequential(*c(40, 64), *c(64, 64), *c(64, 64, 2), nn.Conv1d(64, E, 4, stride=4))
+            self.lin = nn.Linear(2 * P * E + extra, d)
+            self.level, self.where, self.step = nn.Embedding(26, E), nn.Embedding(P, E), nn.Sequential(nn.Linear(E, 64), nn.GELU(), nn.Linear(64, 1))   # (training's second job)
+
+        def hear(self, x):                                       # [N, 104, 40] stored bytes -> [N, 768]
+            h = self.conv[:-1](((x * (12 / 255) - 6.0 - 2.1) / 2.0).transpose(1, 2))
+            return self.conv[-1](h[:, :, M - 2:M - 2 + S]).transpose(1, 2).flatten(1)      # (flatten, not reshape(len(x), ..): the export keeps any number of rows)
+
+    m = bars.build(V, n_packs, P, EXTRA, 256, 4, 4, 0.1, C=1); m.feat = Front(EXTRA, 256)
+    m.enc = nn.TransformerEncoder(nn.TransformerEncoderLayer(256, 4, 1024, 0.1, "gelu", batch_first=True, norm_first=True), 2)
+    if point:
+        m.more = nn.ModuleList([nn.Embedding(V + 2, 256) for _ in range(3)]); m.sim2 = nn.Linear(2, 256)
+    if like:
+        m.likebin = nn.Embedding(12, 256)
+    return m
+
+
+def load(name):
+    """runs/<name>/best.pt on the CPU, ready to write (kept per name)."""
+    if name not in _NETS:
+        import torch
+        from place3 import PACK_INDEX
+        ck = torch.load(f"runs/{name}/best.pt", map_location="cpu", weights_only=False)["model"]
+        m = build(ck["out.weight"].shape[0], len(PACK_INDEX), any(k.startswith("more.") for k in ck), any(k.startswith("likebin.") for k in ck))
+        m.load_state_dict(ck); _NETS[name] = m.eval()
+    return _NETS[name]
+
+
+def enc(m, heard, below, pos, phase, slot, meter, pack, fam, code, pad):
+    """fill_enc in PyTorch (also what src/export_onnx.py exports)."""
+    import torch
+    L = heard.shape[1] - 1
+    told = (m.slot(slot) + m.meter(meter) + m.pack(pack) + m.fam(fam) + m.code(code)).unsqueeze(1)
+    return m.enc(m.feat.lin(torch.cat([heard[:, :L], heard[:, 1:], below], -1)) + m.pos(pos) + m.phase(phase) + told, src_key_padding_mask=pad > 0.5)
+
+
+def step_in(m, e, prev, ref, refsim, bef):
+    """What the writing layers are given for each half bar (the order of the sums as in training)."""
+    h = e + m.prev(prev) + m.ref(ref) + m.refsim(refsim)
+    if hasattr(m, "likebin"):
+        h = h + m.likebin(((refsim[..., 0] * 10).floor().clamp(-1, 9) + 2).long() * (refsim[..., 1] > 0).long())
+    return h + m.more[0](bef) if hasattr(m, "more") else h
+
+
+def torch_answers(m):
+    """{request name: run(x) -> outputs} for generate.fast_runner; fill_step keeps its earlier work (nets.unread)."""
+    import torch
+    from nets import unread, step_through
+    st, kv = {}, [None] * len(m.tf.layers)
+    ten = lambda v: torch.from_numpy(np.ascontiguousarray(v))
+
+    def step(x):
+        lo, n = unread(st, x, FILL_SEQ)
+        if not n:
+            kv[:] = [None] * len(kv)
+        with torch.no_grad():
+            h = step_through(m.tf.layers, step_in(m, *(ten(x[k][:, lo:]) for k in FILL_SEQ)), kv, n)
+            return [m.out(m.norm(h[:, -1])).numpy()]
+
+    def plain(f, names):
+        def run(x):
+            with torch.no_grad():
+                return [f(*(ten(x[k]) for k in names)).numpy()]
+        return run
+    return {"fill_hear": plain(m.feat.hear, ["mel"]), "fill_step": step,
+            "fill_enc": plain(lambda *a: enc(m, *a), ["heard", "below", "pos", "phase", "slot", "meter", "pack", "fam", "code", "pad"])}

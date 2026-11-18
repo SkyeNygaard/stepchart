@@ -395,7 +395,7 @@ def rhythm_steps(charts, vocab, temp=1.0, bonus=None, seed=0, resample=None):
     bar with `yield "bars", inputs` and getting back the scores of every rhythm in the stock for the newest bar [charts, V].
     Numpy only. charts: dicts with feats [bars, P, 3], b0, slot, meter, pack, style, code, and optionally own [V] (which
     rhythms of the stock the chart may use at all), guide (how strongly the style code counts; 1 = as trained), allowed [bars]
-    (masks: the positions the chart may use), keep [bars] with keep_weight (positions it is rewarded for using, per step) and
+    (masks: the positions the chart may use) and
     budget = (g, longest run of fast steps allowed, steps allowed per `n` bars, n): a stamina limit read off human charts of
     the level - steps at most g positions apart count as fast (generate.bar_rhythms).
     (Tried and removed: never drawing the least likely rhythms, "top-p" - with the model alone the plain draw was the most
@@ -407,8 +407,7 @@ def rhythm_steps(charts, vocab, temp=1.0, bonus=None, seed=0, resample=None):
     (critic.referee). Charts that swap must be equally long.
     Returns one array of rhythms (numbers, bit k = position k) per chart."""
     V = len(vocab); vp = np.maximum(vocab, 0).astype(np.int64); steps = pop(vp).astype(np.float32)
-    P = charts[0]["feats"].shape[1] if charts else 16; six = sum(1 << (k * (P // 16)) for k in range(16))     # the sixteenth-note positions
-    on16, off16 = pop(vp & six).astype(np.float64), pop(vp & ~six).astype(np.float64)
+    P = charts[0]["feats"].shape[1] if charts else 16
     n = [len(c["feats"]) for c in charts]; toks = [np.zeros(k, np.int64) for k in n]; toks_steps = [np.zeros(k, np.int64) for k in n]
     gens = [np.random.default_rng(c["seed"] if "seed" in c else np.r_[np.atleast_1d(seed), i]) for i, c in enumerate(charts)]
     bonus = np.zeros(len(charts), np.float32) if bonus is None else np.asarray(bonus, np.float32)
@@ -454,12 +453,6 @@ def rhythm_steps(charts, vocab, temp=1.0, bonus=None, seed=0, resample=None):
                 lg[~charts[j]["own"]] = -1e9
             if charts[j].get("allowed") is not None:
                 lg[(vp & ~int(charts[j]["allowed"][i])) != 0] = -1e9
-            if charts[j].get("keep") is not None:               # steps it is rewarded for containing (those of the level below)
-                kept = pop(vp & int(charts[j]["keep"][i])).astype(np.float64)
-                if charts[j].get("keep_fair"):                  # ... counted beyond what a bar with that many steps keeps by chance: a bar full of
-                    k = int(charts[j]["keep"][i])               # sixteenths "keeps" everything, and the plain count made hard charts run on
-                    kept -= on16 * bin(k & six).count("1") / 16 + off16 * bin(k & ~six).count("1") / 32
-                lg += charts[j].get("keep_weight", 0.5) * kept
             if charts[j].get("budget") is not None:             # no fast run longer, and no stretch busier, than human charts of the level have
                 g, run_cap, per_cap, nbar = charts[j]["budget"]
                 if g not in parts:

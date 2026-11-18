@@ -147,12 +147,15 @@ async def analyse(id, wav, rate, title, artist, music, run, progress):
     per_level, seen = -(-(len(s) + (s[-1] + WIN < T)) // 16), {}                    # place3.predict_steps' requests per level
     # With the bar network each level's timing is asked just before its rhythm (generate.timing_steps), so the two are one
     # stage, "steps", counted by levels whose timing has begun; reported as two they made the page's bar jump back and forth.
-    stage = "steps" if meta.get("bars") else "placer"
+    stage = "steps" if meta.get("bars") or meta.get("fill") else "placer"
+    levels_begun = set()
 
     def on_request(name, x):
         seen[name] = seen.get(name, 0) + 1
         if name == "beats":
             progress("beats", seen[name] - 1, nbeat, "finding the beat")
+        elif name == "fill_enc" and int(x["meter"][0]) not in levels_begun:      # the rhythm writer: one level after another
+            levels_begun.add(int(x["meter"][0])); progress("steps", len(levels_begun) - 1, nlev, f"level {len(levels_begun)} of {nlev}")
         elif name == "placer" and (seen[name] % per_level == 1 or per_level == 1):
             done = (seen[name] - 1) // per_level
             progress(stage, done, nlev, f"level {done + 1} of {nlev}")

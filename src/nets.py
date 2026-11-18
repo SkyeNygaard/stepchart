@@ -24,7 +24,8 @@ ARROWS_IN = ("f", "sub", "bar", "prev", "slot", "style", "lognps", "aud", "pack"
 
 BARS_SEQ = ("feat", "prev", "ref", "refsim", "pos", "phase")      # the inputs with one row per item in view; the rest are one per chart
 ARROWS_SEQ = ("f", "sub", "bar", "prev", "aud", "ref", "refsim")
-STEPWISE = {"bars": (BARS_SEQ, True), "arrows": (ARROWS_SEQ, False)}   # networks that can keep their earlier work: (per-item inputs, half - see unread)
+FILL_SEQ = ("e", "prev", "ref", "refsim", "bef")                  # the rhythm writer's fill_step (src/writer.py, which lists fill_hear / fill_enc / fill_step)
+STEPWISE = {"bars": (BARS_SEQ, True), "arrows": (ARROWS_SEQ, False), "fill_step": (FILL_SEQ, False)}   # networks that can keep their earlier work: (per-item inputs, half - see unread)
 
 
 def unread(st, x, seq, half=False):
@@ -93,8 +94,10 @@ def torch_runner(dev, placer=None, arrow=None, bars=None, beats="final0"):
             elif name == "arrows":
                 h = arrow(*map(ten, ARROWS_IN))[:, -1]
                 out = [arrow.tok(h), h]
-            else:
+            elif name == "dur":
                 out = [arrow.dur_logits(ten("h"), ten("tok"))]
+            else:                                              # (the rhythm writer's requests are answered by writer.torch_answers: generate.fast_runner)
+                raise KeyError(f"torch_runner: no network '{name}'")
         return [o.float().cpu().numpy() for o in out]
     return run
 

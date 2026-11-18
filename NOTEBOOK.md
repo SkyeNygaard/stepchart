@@ -3000,6 +3000,1626 @@ freeze lengths from h1) is not on the site.
   *Not covered:* the tempo-grid rules (they need `gridcheck.py`, a different test), the note values per difficulty
   and the freeze caps (constants, no switch), the relabelling (off in this harness; it needs full songs).
   *Cost:* 15 runs of about 3 min and 5 surveys; GPU, after queue66 and queue67.
+- **What the sound-start filter does on the test songs: nothing for agreement, and it costs variety (queue66 part 1;
+  11-17, 5:36 am).** Pipeline A (v3e + b11s, mixed rule, push 1.0), 54 cuts x 3 seeds, levels as asked, the filter
+  off / on (20 ms) / on with reach half a 16th:
+
+  | | filter off | filter on | on, wide reach | human |
+  |---|---|---|---|---|
+  | overlap with the human chart | 0.716 | 0.719 | 0.718 | |
+  | judge (0.5 = cannot tell), three seeds | 0.687 / 0.696 / 0.656 | 0.690 / 0.672 / 0.671 | 0.706 / 0.704 / 0.701 | |
+  | judge on rhythm measures only | 0.633 | 0.649 | 0.669 | |
+  | whole-chart critic | 0.628 | 0.618 | - | |
+  | stray steps per 100 | 1.25 | 1.36 | 1.33 | 0.87 |
+  | steps in near-silence | 0.01% | 0.01% | 0.01% | 0.01% |
+  | charts of 231 with over 6 s without a step | 11 / 11 / 7 | 16 / 12 / 13 | 13 / 11 / 9 | |
+  | Hard up: steps on 16th notes | 11.0% | 9.2% | 9.4% | 13.0% |
+  | Hard up: steps on triplet or swung positions | 1.65% | 0.92% | 1.55% | 2.49% |
+  | Hard up: bars filled by the 4 favourite rhythms | 52.3% | 57.2% | 54.9% | 47.0% |
+  | Hard up: different bar rhythms per 100 bars | 43.1 | 38.4 | 40.6 | 40.6 |
+
+  The arcade cuts have no silence (0.01% of steps either way), so the one thing the filter is for cannot show
+  here. What does show: with it, hard charts lose a sixth of their 16th notes and nearly half their triplets, lean
+  harder on their favourite rhythms, and four more charts have a 6 s gap; overlap does not move. The wide reach
+  gives part of that back and the rhythm judge likes it less (0.669 against 0.649) - it fails the 0.02 rule and is
+  not adopted. On Skye's 17 full songs, per 5 s, expected -> written: on our lines 14.1 -> 13.9, shifted 11.8 ->
+  7.3, no pulse 11.5 -> 6.5 at reach 0.5 (0.35: 6.4 and 5.0); Wesley's Theory 3:00-3:30 at level 12: 10 -> 32
+  steps, and its first 20 s 30 -> 49 (that opening is a sampled record on another tempo, not silence - my check
+  there was badly chosen).
+  **Standing:** the filter's whole case now rests on one unmeasured thing - steps over real silence in full songs
+  with it off. That is the next measurement (`fill_survey.py`, a near-silence count). If it is small, the rule goes.
+- **Skye, 11-17 about 5:45 am: commit, then clean up.** "git commit everything so we save current state for later.
+  Then start cleaning up. Remove dead things. Remove the contradictions and make sure live and training match. I
+  played on localhost with the normal app. Not using the other thing where things are labeled in advance." and
+  "Testing and auditing and cleanup makes sense. A lot of these rules were added on as patches but they deserve
+  evaluation." Read as: Skye's ten songs were played on the browser site (localhost:8824, songs uploaded and
+  generated in the page), not the previews page with ready-made charts - so what Skye heard is the site's older
+  copy of the generator, rhythm network b5, push 2.0, filter on, no separated instruments. *To confirm with Skye.*
+  *Done:* commit 47e809a on a new branch `snapshot-2026-11-17` (everything; not pushed; models, data and
+  `runs/meta.json` are not in git). Cleanup happens on branch `cleanup` in `.worktrees/cleanup`, so the three
+  queued jobs keep importing the untouched tree; it is merged when they end.
+  *Cleanup 1 (commit e861a5f): switched-off rules removed* - bars_keep / bars_keep_fair, bars_critic, the "aim" and
+  mix-level inputs at generation, jack_bias, echo_copy, hold_temp / hold_fit / hold_fit_easy. 87 lines out.
+  *Cleanup 2: the switch that did two jobs is split* - `honest` is the filter, `relabel` the renumbering (unset: as
+  honest). `src/endtoend.py` now runs the filter as the site does, levels as asked; `honest=false` is the path of
+  every earlier number.
+  *Proof asked of both:* `ident_cpu.py` on the processor - three test cuts x (test path, test with the filter, the
+  app's path, the site's path) x (today's settings, the settings to be adopted), .sm files compared with those of
+  the untouched tree.
+- **Cleanup, proofs and one change that is not neutral (11-17, 6:00 am).** `ident_cpu.py` against the untouched tree
+  (commit 47e809a): cleanup 1 (switched-off rules) and cleanup 2 (the switch split, the wide reach removed) each
+  give 24 of 24 chart files identical - 3 test songs x test / test with the filter / the app's path / the site's
+  path x today's settings / the settings to adopt. Commits e861a5f and ea16d53 on branch `cleanup`.
+  *Cleanup 3, the arrow network's density input as in its training* (steps a second from first step to last,
+  instead of per second of music with confident moments) is **not** neutral, as expected - and it moves the jump
+  count: over the same 24 files, jumps 1,447 -> 1,566 on the test path (+8%), 1,967 -> 2,161 on the site's path
+  (+10%); freezes about level. Reading (not yet tested): the network was being told a density lower than the one it
+  was trained with, wrote fewer jumps for it, and the "nudge towards jumps" (`jump_bias` 0.1, "without it 9.3% /
+  8.2% jumps, human 9.8% / 9.0%") was set to make up the difference - a dial tuned on a mismatch. *To measure on
+  the test cuts once the GPU is free:* jump share against human with the fixed input and the nudge at 0.1 and at 0;
+  the arrow-measures judge for both. If the fixed input alone lands on the human rate, the nudge goes.
+- **Skye, 6:00 am: "Yes"** - the ten songs were played on the upload page in the browser. So the play report of
+  11-16 describes the site's build: an older `generate.py` (before the felt-level code and `end_holds`), rhythm
+  network b5, loudness push 2.0, the sound-start filter on, the relabelling on, and no separated instruments -
+  hence no vocal-led stretches, no instrument pushes on arrows, no freezes on sung notes. Two consequences: the
+  site is rebuilt from `src/` once the cleanup is merged and the settings adopted (it is what Skye judges by); and
+  the three rules that need separated instruments have never run where Skye plays - the audit says what they are
+  worth, and unless that is clear they are removed, which also makes the app and the site one pipeline.
+- **Verdict on teaching the rhythm network with planted off-grid stretches (b13p; queue66 part 2; 11-17, 6:49 am):
+  it does what it was taught, and it costs on arcade songs. Not adopted; one adjustment is owed.** `prep_shift.py`,
+  half the training songs with one or two planted stretches (6,954 charts of 14,016), b11s's recipe otherwise.
+  *(a) Alone on the clean validation charts:* 2.83 choices and 71.2% exact at the last round, the same as b11s.
+  **Pass** - planting cost nothing on clean music by this measure.
+  *(b) The 17 full songs, level 12, filter off, steps per 5 s expected -> written:*
+
+  | windows | b11s | b13p | rule |
+  |---|---|---|---|
+  | pulse on our lines | 14.1 -> 14.3 | 14.1 -> 15.6 | within 5% of 14.3: **fail** (+9%) |
+  | pulse, shifted | 11.8 -> 6.9 | 11.8 -> 10.1 | 8.9 or more: **pass** |
+  | no pulse | 11.5 -> 8.4 | 11.6 -> 11.1 | 8.6 or more: **pass** |
+
+  Wesley's Theory 3:00-3:30, level 12, filter off: 11 steps -> 106 (the timing network expects 70; 81-89 are
+  written in the 30 s before). So a network can be TAUGHT to keep stepping on the lines when the sounds sit off
+  them, with no detector and no rule - human charters write 91-94% of their usual there, b13p writes 86-96% of what
+  is expected. With the filter on (wide reach) it is back to 7.5 and 7.1: once the network is taught, the filter is
+  the only thing emptying those stretches.
+  *(c) The 54 test cuts x 3 seeds, filter on with the wide reach (P1) against b11s with the filter on (A0):*
+
+  | | A0: b11s | P1: b13p | rule |
+  |---|---|---|---|
+  | overlap | 0.719 | 0.706 | not more than 0.006 lower: **fail** |
+  | steps per human step, Beginner-Easy | 0.96 | 0.92 | within 5%: **fail** |
+  | judge, all / rhythm measures only | 0.678 / 0.649 | 0.653 / 0.599 | pass (better) |
+  | whole-chart critic | 0.618 | 0.616 | pass |
+  | stray steps per 100 | 1.36 | 1.63 | not more than 0.15 above: **fail** |
+  | charts of 231 with over 6 s without a step | 16 / 12 / 13 | 20 / 15 / 24 | not above A0: **fail** |
+  | repeats at 10-13 / 14+ | 49 / 46% | 53 / 43% | pass |
+
+  *(d) The 63 held-out songs of the new kinds x 2 seeds:* overlap 0.633 / 0.628 against A0's 0.635 / 0.629 (pass);
+  charts with a 6 s gap **10 / 13 against 20 / 22** (pass; the fans' own charts: 6); stray steps 4.6 / 5.3 against
+  2.7 / 4.3 (no rule; worse).
+  *Reading.* On varied full-length music it halves the long gaps at no cost in agreement; on arcade cuts it is
+  harder to tell from human by the rhythm measures and yet agrees less with the human chart, leaves more gaps and
+  writes fewer steps at the easy levels. I do not know why the easy levels thin out; b13p was never run on the cuts
+  with the filter off or narrow, so the wide filter's part in it is not separated.
+  *Owed by the plan:* the planted share halved once (a quarter of the songs), and this time the cuts run with the
+  filter off as well as on.
+  *Also in this queue - the filter on the new kinds of music (A0 against the same pipeline with it off):* charts with
+  a 6 s gap 20 / 22 with the filter, 14 / 13 without; overlap 0.635 / 0.629 against 0.638 / 0.633. A second test set
+  on which the filter costs gaps and buys nothing.
+- **The sound test (queue67; 11-17, 7:25 am): the sound adds nothing to the rhythm network, and the sound alone does
+  almost as well as the timing network's opinion.** `train_sound.py`, b11s's recipe, 14,016 training charts, 816
+  validation charts, one run per arm with the same seed; each arm's best round. The network alone on the human
+  chart's own bar lines, shown the human's earlier half bars.
+
+  | arm | choices it is in effect picking between (lower is better) | first choice exactly the human's | the same on half bars where the rhythm changes (64% of them) | with the easier chart hidden: choices / exact |
+  |---|---|---|---|---|
+  | b11s itself (best round) | 2.73 | 71.3% | | |
+  | **base**: today's three inputs | 2.743 | 71.38% | 64.59% | 2.950 / 69.75% |
+  | **plus**: those and the sound | 2.735 | 71.16% | 64.15% | 2.915 / 69.73% |
+  | **only**: the sound alone, no timing network | 2.814 | 71.06% | 63.93% | 3.028 / 69.37% |
+
+  *Control:* base lands on b11s (0.013 choices, 0.08 points apart) - which is also the size of what two runs of the
+  same thing differ by. *plus against base:* -0.008 choices, -0.2 points: **nothing.** By the rule, the sound at the
+  positions adds nothing the timing network's one number did not carry; whatever is lost in this pipeline is not
+  lost at this hand-off - the same answer the arrow network gave when it was let hear the sound (57.7% -> 57.6%).
+  *only against base:* +0.07 choices (2.6% worse), -0.3 points exact - inside the half point the rule calls "no
+  difference". So a rhythm network given 24 numbers of raw sound per position does about as well, on this test, as
+  one given the timing network's opinion.
+  *What this test can and cannot carry.* It is teacher-forced: the network always sees the human's earlier half
+  bars, and those (with the easier chart and the sounds-alike pointer) may be doing nearly all the work - in which
+  case all three arms would look alike whatever they heard. Two checks decide that, both written before reading
+  further: **blind** (`train_sound.py ... blind`: the same network with nothing about the sound at all) gives the
+  floor - if blind is at 70% too, this test cannot tell good hearing from none, and "only is as good as base"
+  means nothing; and **`free_run.py`**: each network writes whole charts by itself (its own earlier half bars, its
+  own easier chart, generator's style strength, none of the generator's rules) on 120 validation songs, two seeds,
+  scored against the human chart - agreement of steps, exact half bars, steps per human step, and a detector on
+  the bar-rhythm measures. *Rule for the merge question:* only within 0.01 agreement and 0.02 judge of base when
+  free-running, and blind clearly worse than both (0.03 agreement or more) -> the timing network is not needed for
+  rhythm and a pipeline without it is the next build (it would also take out rules 15-19 and 24 of
+  `HAND_WRITTEN_RULES.md`, and the per-level timing passes that are most of the browser's wait). Only worse than
+  base by 0.03 or more -> the timing network earns its place when the network writes on its own; merging then
+  means passing on more of what it knows, not less. First look, 6 songs on the processor: agree 0.736 against
+  0.712, exact half bars 37% against 32% - too few songs to mean anything, and in the direction of "it matters
+  more when free-running".
+- **The three networks writing whole charts by themselves (`free_run.py` on the processor; 11-17, 7:35 am): the
+  timing network does earn something.** 382 validation charts of 120 songs, each level built on the network's own
+  easier chart and its own earlier half bars, two seeds each (`runs/free_run_cpu.log`).
+
+  | arm | agreement with the human's steps | two seeds differ by | exact half bars | steps per human step | detector on rhythm measures (0.5 = cannot tell) |
+  |---|---|---|---|---|---|
+  | base: today's three inputs | 0.704 | 0.014 | 32.9% | 0.99 | 0.643 (seeds 0.034 apart) |
+  | plus: those and the sound | 0.696 | 0.003 | 32.3% | 0.97 | 0.705 (0.090 apart) |
+  | only: the sound alone | 0.680 | 0.013 | 29.9% | 0.98 | 0.667 (0.008 apart) |
+
+  Shown the human's chart so far, the three were 0.3 points apart; writing on their own, the sound-alone network
+  agrees with the human chart 0.024 less (about twice what two seeds differ by) and gets 3 points fewer half bars
+  exactly right. That is between the two lines of the rule (0.01 = "not needed", 0.03 = "earns its place"), on the
+  side of earning it: **the cheap merge is not free.** Adding the sound to today's inputs still buys nothing
+  (-0.008, inside the spread; its detector number swings 0.09 between two seeds and says nothing).
+  *So:* the teacher-forced score could not see this - the human's earlier half bars were carrying it, as suspected.
+  From here rhythm networks are compared free-running. The "hears nothing" arm (queue69) still sets the floor: how
+  much of 0.704 is hearing at all.
+  *What it leaves open:* this "only" sees 12 bands at 24 positions a half bar. Whether a network that listens as
+  finely as the timing network does (every 10 ms) and writes rhythms directly would match base is a different,
+  larger build - one network trained on both jobs - and is not answered here.
+- **The rule audit, read (queue68; 11-17, 8:36 am): four arrow rules and the stamina budget show; two rhythm rules
+  show with a cost; six rules show nothing.** The pipeline that would ship (v3e + b11s, mixed rule, push 1.0, the
+  sound-start filter on, levels as asked), 62 test songs / 231 charts, seed 0, one rule off per run
+  (`research/scratch/queue68.sh`; numbers in `runs/queue68.log`). *The yardstick for "by chance":* the base run on
+  three seeds, largest gap between any two of them - judge 0.019 (0.690 / 0.672 / 0.671), judge on rhythm measures
+  0.011, on arrow measures 0.012, whole-chart critic 0.015, overlap 0.012, charts with a rest over 10 s 1 (2 / 2 /
+  3), over 6 s 4 (16 / 12 / 13), stray steps 0.74 per 100 (1.63 / 1.55 / 0.89 - so that measure can show nothing at
+  one seed). A rule "shows" where switching it off moves a measure by more than twice that. Judge and critic: 0.5 =
+  cannot tell ours from human, lower is better.
+
+  | # | rule switched off | what moved by more than twice the yardstick | reading |
+  |---|---|---|---|
+  | 45 | each chart its own share of jumps and freezes | judge 0.690 -> 0.743, arrow judge 0.625 -> 0.675, critic 0.612 -> 0.644 (all worse) | **earns its place** - the clearest of the fifteen |
+  | 50 | repeat a bar's jump-and-freeze shape | arrow judge 0.625 -> 0.661 (worse) | **earns its place** |
+  | 48 | mirror a repeated bar | arrow judge 0.625 -> 0.657 (worse) | **earns its place** |
+  | 58 | freeze lengths from their own network | critic 0.612 -> 0.649 (worse); the judge has no measure of freeze length and does not move | **earns its place** |
+  | 32 | stamina budget | Medium charts of four songs at 185-205 beats a minute: longest unbroken stream of fast steps 39-67 -> 114-168 (human 32-45). Nothing in the other 157 easier charts, nothing on the full songs | **earns its place, narrowly** - and with it on we are still longer than the human (58-67 against 32-45 on three of the four) |
+  | 37 | density dial (eight drafts, keep the closest count) | full songs: 12.0 steps per 5 s instead of 13.8 where the timing network expects 14.2; charts with a rest over 10 s 2 -> 5. *Against it:* arrow judge 0.625 -> 0.591 (better without) | **does its job, at a cost** - it is also most of the rhythm stage's time. A training route to the same count is the replacement to try |
+  | 24 | loudness push | charts with a rest over 10 s 2 -> 5; full songs 13.1 steps per 5 s instead of 13.8. *Against it:* arrow judge 0.625 -> 0.574 (better without, four times the yardstick; I cannot say why an arrow measure moves). Following the song's intensity 0.70 -> 0.67 and 0.79 -> 0.76 (human 0.76 / 0.78): one yardstick, not two | **mixed** - what it buys is steps where the song is loud; that belongs in the network as an input |
+  | 29 | rhythms allowed per difficulty | rhythm judge 0.656 -> 0.629 (better without); nothing else moves | **better without, on one measure** |
+  | 28 | style strength 1.5 | nothing. Hard charts' variety moves towards human without it, by about one yardstick (favourite four rhythms 56.5% -> 52.8%, human 47.0%) | **shows nothing** |
+  | 25 | vocal-led stretches | nothing (judge +0.005, overlap +0.003) | **shows nothing** |
+  | 53 | instrument pushes on arrows | nothing (arrow judge -0.008) | **shows nothing** |
+  | 46 | nudge towards jumps | nothing (arrow judge -0.012; jump share within a point at every difficulty: 5 / 6 / 9 / 8 / 10% against 5 / 7 / 10 / 7 / 12%, human 6 / 7 / 8 / 8 / 10%) | **shows nothing** |
+  | 52 | jump on a bar's first beat | nothing (arrow judge +0.008) | **shows nothing** |
+
+  *All five arrow dials off at once* (46, 48, 50, 52, 53): arrow judge 0.625 -> 0.677 - about what 48 and 50 lose
+  between them, which fits "the other three carry nothing". *All five rhythm rules and the filter off at once:*
+  rhythm judge 0.671 against 0.633 for the filter off alone, although no rule moved it that way singly - so either
+  the rules lean on each other or the rhythm judge wobbles more than three seeds showed (with the filter off the
+  three seeds were 0.040 apart on the full judge, twice the yardstick used here). *I trust the counted measures
+  above more than the judge's third decimal;* the judge-only verdicts (48, 50, 29) are "probably".
+  *One thing the stamina row hides:* with every rhythm rule off, those four charts' streams are 41-94, not 114-168.
+  The budget is partly cleaning up after another rule (not yet separated which).
+  *Not deleted yet,* as the plan said: the six that show nothing or look better without (25, 28, 29, 46, 52, 53)
+  are rerun on three seeds first - next entry.
+- **Plan: confirm six removals on three seeds, and settle the filter (queue70; written 11-17, 8:42 am, before it
+  runs).** *What:* from this checkout (the cleaned code, with the arrow network's density input as in training),
+  the same 62 test songs, seeds 0 / 1 / 2: **C** - the settings of the audit's base; **D** - the same with six
+  rules off together: vocal-led stretches, instrument pushes, the jump nudge, the first-beat jump, style strength
+  (1.0), rhythms allowed per difficulty. Then the 17 full songs at level 12 with the filter on and off, counting
+  steps in near-silence (the mix 15 dB or more under the song's usual level) and steps with no sound start within
+  60 ms (`fill_survey.py`).
+  *Why together:* three runs instead of eighteen. If the pipeline without the six is no worse, all six go; a
+  helpful and a harmful one cancelling would still leave "fewer rules, same charts". With 25 and 53 gone nothing
+  separates a song into instruments any more, so the app and the site run one pipeline.
+  *Rules, fixed now.* (a) D's three-seed mean is no worse than C's by more than the gap between C's own seeds, on
+  each of: judge, rhythm judge, arrow judge, whole-chart critic, overlap, steps per human step (three difficulty
+  groups, counted as distance from 1.00), charts with a rest over 6 s and over 10 s -> the six are deleted. (b) D's
+  jump share is no further from the human share than C's by more than 1 point, up to Medium and Hard up - else the
+  nudge alone goes back and is rerun. (c) Any miss in (a): arrow measures -> split the three arrow dials; rhythm
+  measures -> split the three rhythm rules; one more round. (d) C against the audit's base (same settings, old
+  density input) is a measurement of what the density fix did, not a test; if C's arrow judge is worse than the
+  old base's mean by more than 0.024, stop and look before merging further. (e) The filter: it goes if, with it
+  off, steps in near-silence are under 0.2% of the level-12 steps (about one a song). Over that -> read where they
+  fall before deciding; a filter that also empties off-grid stretches (60% of steps there, where human charters
+  write 91-94% of their usual) is not the only way to keep steps out of silence. The 60 ms count is reported
+  without a rule: these songs have no human chart to compare it with.
+  *Boring outcome:* D = C everywhere and near-silence near zero - six rules and the filter deleted, 7 of the 73.
+  *Cost:* 6 runs of 3 min, the measures, 2 surveys; about 30 min of GPU, after queue69.
+- **The floor: a rhythm network that hears nothing (queue69; 11-17, 8:52 am). Shown the human's chart so far it
+  scores 70% - so that test could never tell hearing from none. Writing by itself it falls to 0.620.** `s_blind`:
+  b11s's recipe with nothing about the sound (no timing network's opinion, no sound start, no bands), 6,000 steps,
+  best round 3,000; then all four networks writing whole charts on the same 382 validation charts of 120 songs,
+  two seeds (`runs/free_run.log`, on the GPU; the three earlier arms come out as on the processor).
+
+  | arm | shown the human's chart so far: choices / exact half bar | writing by itself: agreement with the human's steps | exact half bars | detector on rhythm measures (0.5 = cannot tell) |
+  |---|---|---|---|---|
+  | base: the timing network's opinion and a sound-start mark | 2.743 / 71.4% | 0.704 | 32.9% | 0.643 |
+  | plus: those and 24 numbers of sound per position | 2.735 / 71.2% | 0.696 | 32.3% | 0.705 |
+  | only: the 24 numbers of sound, no timing network | 2.814 / 71.1% | 0.680 | 29.9% | 0.665 |
+  | **blind: nothing about the sound** | 3.010 / 70.0% | **0.620** | 24.0% | 0.649 |
+
+  Two seeds differ by 0.003-0.014 in agreement.
+  *Reading.* (1) The teacher-forced score has a floor of 70.0% and a ceiling, so far, of 71.4%: 1.4 points separate
+  a deaf network from our best. Every rhythm-network comparison made on that score since b5 was made inside those
+  1.4 points. **Mistake 39 below.** (2) Writing by itself, hearing is worth 0.084 of agreement (0.620 -> 0.704). The
+  coarse sound alone recovers 0.060 of it, 71%; the timing network's opinion is the other 0.024. By the rule written
+  beforehand "only" is between the lines (0.01 = timing network not needed, 0.03 = earns its place): it earns
+  something, and most of what a rhythm network needs it can get from the sound directly. (3) The detector cannot
+  tell the deaf network's rhythms from human ones any better than ours (0.649 against 0.643): it measures whether
+  rhythms look like a charter's, not whether they fit the song. Agreement is the measure that hears.
+  *What it means for merging stages.* The cheap merge (drop the timing network, feed coarse sound) costs 0.024 and
+  is not taken. The real one - a single network that listens every 10 ms and writes half-bar rhythms - is not
+  ruled out by anything here: 71% of the benefit arrived through 24 coarse numbers. It is a new training setup,
+  not a switch, and it would retire rules 15-19 and 24 and the per-level timing passes that are most of the
+  browser's wait. Skye's call whether to build it.
+- **Skye, 11-17 about 9:00 am: "1 alone"** - pilot the merged network; not the retraining of the two existing ones.
+- **Plan: the merged rhythm network, a pilot (written 11-17, 9:06 am, before anything is trained).**
+  *What.* b11s's network and b11s's charts (14,016 training, 816 validation, no drums-down copies), with one change:
+  the three numbers it gets per position (the timing network's opinion, the loudness rise, "a sound starts here")
+  are replaced by the song itself. Per half bar, the spectrogram read on the chart's own grid: 96 slices (four per
+  position; one every 8 ms at 150 beats a minute, the timing network hears one every 10 ms) and four more either
+  side, 40 pitch bands (the stored 80 averaged in pairs) - `prep_fine.py` -> `data/bars24hf`. Four small
+  convolution layers turn that into 32 learned numbers per position; everything after is b11s (the choice before,
+  the sounds-alike pointer, the easier chart, level, release, style). No timing network anywhere.
+  Two arms, same seed, 6,000 steps, best validation round:
+  **f1s** - trained on two jobs at once: choose the human's half bar (as b11s), and, from the listening layers and
+  the level alone, say for each of the 24 positions whether the human chart steps there (what the timing network
+  is trained to do, on the grid; 0.5 x the summed loss of the 24 positions, in training only - validation and the
+  choice of the best round stay the half-bar job). **f1** - the first job only; run only if f1s passes, to learn
+  whether the second job was needed.
+  *Why the second job.* Shown the human's chart so far, a network gets 70.0% without hearing anything (entry
+  above), so the half-bar job alone gives the listening layers little reason to learn; the timing network has no
+  history to lean on and must listen. That is my guess at why "sound added" bought nothing. Speculated, not shown.
+  *Scored* by each network writing whole charts by itself (`free_run.py`, the same 382 charts of 120 songs, two
+  seeds), base rerun in the same call. Known: base 0.704, coarse sound alone 0.680, nothing 0.620; two seeds of
+  one network 0.003-0.014 apart.
+  *Rules, fixed now.* (a) Control: base comes out at 0.704 again (same code, same seeds), else nothing is read.
+  (b) f1s at 0.694 or more (within 0.01 of base): the timing network is not needed for rhythm on this evidence;
+  what would replace its other jobs (where a chart starts and ends, how many steps to expect) becomes the next
+  question, and whether to build that pipeline is Skye's call. (c) 0.686 to 0.693: closer than coarse sound, not
+  there. One more round only if the hearing check below says the listener is the weak part. (d) 0.685 or less:
+  hearing finely does not close the gap; the two stages stay and the retraining to make live match training is
+  next. (e) f1 against f1s, if run: over 0.01 apart -> the second job matters.
+  *The hearing check, so that a miss can be read.* f1s's second output ranks the 24 positions of every validation
+  half bar; so does the timing network's opinion, stored for the same positions. Both are scored against the
+  human's steps (how often a position with a step is ranked above one without, 0.5 = chance). If f1s's listener
+  ranks clearly worse (0.02 or more below), a miss means "this small listener hears worse than the timing
+  network" - an implementation that failed, not the idea. If it ranks as well and f1s still misses, the idea is
+  what failed.
+  *First, small:* 30 steps on the processor (does it run, does the loss fall, do both jobs get a gradient); then
+  300 steps on the GPU for the time per step - over 0.5 s a step and the queue stops (6,000 would pass an hour).
+  *Cost.* Preparation on the processor, about 2.5 GB of disk. GPU: f1s about 30 min, writing charts about 10; f1
+  another 30 if it runs. More than the 30-45 min I told Skye for the whole thing if both arms run.
+  *Built and tried small (9:19 am; nothing trained yet).* `prep_fine.py`: 14,016 + 816 charts, 833,672 + 47,392
+  half bars stored (3.5 + 0.2 GB - charts of a song share their half bars unless the tempo changes between a
+  chart's rows, which is where two charts of one song can put the same grid line up to 3 s apart: a fault of the
+  prepared data b11s also learned from, kept as it is for a like-for-like test); the stored loudness-rise input
+  comes out again at 99.93% of positions, read at the slices the network will hear. `fine_lib.py` (self-check: a
+  click on position 7's slice reaches positions 5-9 and no others), `train_fine.py`, `free_run.py ... :fine`.
+  Thirty steps on the processor: both losses fall (second job 0.711 -> 0.612 a position), the validation pass, the
+  saved network and the chart-writing all run. **One change to the plan from the trial, before any result:** the
+  hearing check showed the timing network's opinion ranking a step above a non-step 0.984 of the time - much of
+  that is knowing which grid line a position is (a quarter line beats a triplet line without hearing anything), and
+  my second job's head was not told the position. It is now (the level and the position, added to the 32 numbers),
+  so the two are compared with the same knowledge. Queue: `queue71.sh`.
+- **The six-rule rerun and the filter, read (queue70; 11-17, 9:20 am): the three rhythm rules can go; the three
+  arrow dials miss one rule by a hair; the filter does its one job badly.** Cleaned code, 62 test songs / 231
+  charts, seeds 0-2: **C** the audit's base settings, **D** the same without vocal-led stretches, instrument
+  pushes, the jump nudge, the first-beat jump, style strength and rhythms-per-difficulty (`runs/queue70.log`).
+
+  | three-seed mean | C | D | C's own seeds differ by | rule (a) |
+  |---|---|---|---|---|
+  | judge / rhythm part / arrow part | 0.677 / 0.645 / 0.616 | 0.680 / 0.653 / 0.627 | 0.027 / 0.018 / 0.039 | pass |
+  | whole-chart critic | 0.604 | 0.602 | 0.015 | pass |
+  | overlap with the human chart | 0.714 | 0.719 | 0.012 | pass (better) |
+  | steps per human step, distance from 1.00 (B-E / Medium / H-C) | 0.037 / 0.010 / 0.010 | 0.050 / 0.017 / 0.013 | 0.02 | pass |
+  | charts with a rest over 6 s / over 10 s | 13.7 / 2.7 | 15.7 / 3.3 | 3 / 1 | pass |
+  | stray steps per 100 | 1.36 | 1.09 | 0.74 | (no rule) |
+  | jumps per 100 steps, up to Medium (human 7.09) | 8.01 | 7.00 | | rule (b): closer to human - pass |
+  | jumps per 100 steps, Hard up (human 8.60) | 8.56 | 7.47 | | rule (b): 1.09 further from human, limit 1 - **miss** |
+  | freezes per 100 steps, up to Medium / Hard up (human 5.34 / 4.92) | 6.28 / 5.65 | 6.40 / 5.35 | | (no rule) |
+
+  *Reading.* The three rhythm rules (25, 28, 29) cannot move the jump share and pass everything else: **to be
+  deleted.** The arrow dials: without all three the hard levels are a point short of jumps. The rule's remedy is
+  "the nudge alone goes back"; the audit's single runs (old code, seed 0) say the hard-level jumps come from all
+  three - nudge off -0.34, first-beat jump off -0.55, instrument pushes off -0.70 - while up to Medium the nudge
+  (-0.51) and the pushes (-0.75) are what overshoot. So two candidates are rerun on three seeds before anything is
+  cut: D + the nudge (the rule), D + the first-beat jump (hard levels only; my guess at the better one).
+  *What the density fix did (rule d).* Arrow part of the judge 0.616 against the old code's 0.618: no stop. But it
+  is not free: freezes rise at every seed, 5.67 -> 6.28 per 100 steps up to Medium and 5.12 -> 5.65 at Hard up
+  (human 5.34 / 4.92), and jumps up to Medium 7.59 -> 8.01 (human 7.09). The network is now told the density it was
+  trained with and writes more of both than a human does - which says something else downstream was tuned to the
+  wrong input (mistake 28 again). Not yet found; the per-chart shares (rule 45) are where I would look first.
+  *The filter (rule e).* The 17 full songs, level 12: steps in near-silence 96 of 9,995 with the filter (0.96%),
+  133 of 11,119 without (1.20%); steps with no sound start within 60 ms 5.98% and 8.73%. Over the 0.2% line, so it
+  is not deleted on this evidence - but it removes 1,124 steps to get rid of 37 in near-silence, and leaves 96
+  there. It is a poor tool for the one job it has. Where those 96 fall is to be read before deciding what replaces
+  it.
+- **Skye, 11-17 about 9:25 am:** "I still want to carry info about previous sections, since past behavior
+  influences future ... Or should we potentially try to do more of the song at once?" and then: "We still want to
+  be efficient about cleanup. But I want to step back now that we have a bunch of tests and criteria and know what
+  we are looking for. Can we explore different models. I was curious about diffusion ... Or a bi-directional
+  transformer. I want to use latest model research and advancements to train the model. I do want the whole thing
+  to be shaped together, not one phrase at a time. Can we also consult the research logs, what experiments have
+  been tried and everything."
+  *A correction owed to Skye:* I said we repeat the sound-alike half bar "49% of the time against a human 54%".
+  Those were two different counts. Like for like (entry of 11-16, `play_measures.py`): a bar's rhythm is exactly
+  that of the earlier bar that sounds most alike in 62 / 54 / 50 / 41% of our bars (b11s; levels 1-5 / 6-9 / 10-13 /
+  14+) and 70 / 73 / 63 / 57% of human bars. A wider gap than I gave, at every level.
+- **FRONTIER (mode: frontier; 11-17, 9:45 am): a chart shaped together.**
+  *What the record says* (a helper read all of this notebook and the README; the catalogue is in the session log,
+  the points that bear on this choice are here). (1) One all-at-once model was ever trained: `mask_bars.py` /
+  `runs/b4m`, 11-15, whole bars (6,049 choices), 7 minutes, hidden bars settled in random order. Judged by the old
+  rhythm judge it lost badly (0.87-0.90 against 0.718) and repeated too little (a bar the same as the one before
+  0.22, human 0.33); by agreement with the human chart, at a cooler draw, it was ahead (0.751 against 0.726 - not
+  like for like: a cooler draw raises agreement for any model). Left "open: train longer"; the README files it
+  under "dropped". It was never trained longer, never on half bars, never with the sound pointer, never scored by
+  the chained writing test. And the yardstick it lost on is the one that cannot tell a deaf network from ours
+  (entry above). (2) Diffusion on a note-grid picture was never built, only set aside from reading. (3) Where
+  left-to-right is known to hurt: small mistakes compound (11-13); a chart's repeat gap "is all there in the first
+  quarter"; fed its own easier chart instead of the human's a level loses 0.021 agreement; and the largest gap any
+  yardstick has shown is repeating where the music repeats (figures above). (4) Plans handed to the network as a
+  number do not steer it: a step count (b9), a busiest-8-seconds target (b11p); and the song explains only 16-20%
+  of where a charter gets busy - the rest is the charter's choice, which a chart has to make ONCE for the whole
+  song. That is an argument for shaping together, and it is also exactly where settling many half bars in one
+  pass goes wrong (each is drawn as if the others were not being drawn). (5) The earlier reading
+  (`research/models_and_methods.md`, `adversarial_and_speed.md`): fill-in-the-blanks "is the only family that both
+  fits the browser and adds editing"; in translation such models needed a left-to-right teacher's output to train
+  on and peaked at 8-12 passes.
+  *What is new outside since then* (searched today; read = the page was opened, listed = seen in results only).
+  ITGPT (2607.14148, July 2026, DDR / In the Groove; read): places steps for the WHOLE SONG in one pass - audio per
+  beat, a hierarchy of bar / 4-bar / 8-bar / 64-beat attention, then attention over everything; 48 positions a
+  beat; each position decided on its own (no shaping between them); arrows left to right. F1 0.78 against Dance
+  Dance Convolution's 0.50; the hierarchy is worth 0.03; one author's 253 songs. Transfer from music
+  transcription (2610.14955, Oct 2026; abstract read): a frozen note-transcription network as the ears beats ears
+  trained from scratch. ChartGenEval (2607.12857, July 2026; abstract read): agreement with the one human chart
+  "measures reconstruction, not the full design problem"; every yardstick is first shown to catch planted damage.
+  A student project on discrete diffusion for 4-key charts (README read): bar repetition 0.18 -> 0.26 against a
+  human 0.27 after extra sampler passes; no comparison with a left-to-right model. General method: remasking
+  samplers that let a fill-in model take back an early choice (ReMDM, NeurIPS 2025; listed); hybrids that sketch
+  with fill-in and finish left to right (Eso-LM, 2025; listed); a fill-in model whose last layer drafts jointly,
+  halving the passes (self-speculative masked diffusion, ICLR 2026; abstract read); whole songs in one diffusion
+  with section labels as input (PhraseLDM, Dec 2025; listed). On plain text fill-in models still predict worse
+  than left-to-right ones (listed, unverified numbers); with strong conditioning (speech, music audio) they are
+  the standard fast choice. **Still no published side-by-side of the two families on charts.**
+  *Options, genuinely different.* **A. Fill-in network over the whole chart** (a bidirectional transformer; in its
+  discrete form this IS diffusion: hide, guess, reveal - Skye's two ideas are one family). Every half bar sees all
+  the sound and every half bar already settled, before and after. **B. Diffusion on the note grid as a picture**,
+  rhythm, arrows and freezes in one model. The largest build, the slowest in a browser, no evidence yet that it
+  beats tokens; worth it only if A shows that shaping together pays. **C. Hear the whole song, decide each
+  position on its own** (ITGPT's placement). No shaping at all - it is the first pass of A, so A measures it for
+  free. **D. Hear the whole song, still write left to right.** The safe upgrade; not what Skye asked for, kept as
+  the fallback. **E. Draft left to right, then revise with everything in view** (A's network as editor). Free to
+  test once A exists. **F. A plan first** (sections, how busy), then fill. Our own record is against handing the
+  network a plan as a number (b9, b11p); in A the plan is implicit - the sure half bars settle first.
+  *Choice: A first,* because it is the cheapest (the merged pilot's data, ears and scorer are reused; one script,
+  `fill.py`), it is what was asked, and one trained network answers four questions by changing only how a chart
+  is settled: all in one pass (= C: is there any shaping to gain?), 16 passes at random / surest first / left to
+  right (does the order matter?), 64 passes and one half bar per pass (does drawing several at once hurt - the
+  known weak point?). Half the effort here, the rest on E and D if A falls short.
+- **Plan: the fill-in rhythm network f2 (queue72; written 11-17, 9:45 am, before it is trained).**
+  *What.* The merged pilot's network (hears the song itself, no timing network, the second job on its ears) with
+  nothing hidden from view between half bars, trained to guess hidden half bars: per chart a share between 5% and
+  100% hidden at random, loss on the hidden ones. Windows of 256 half bars (97% of charts whole), 32 charts a
+  batch, 6,000 steps, the other settings b11s's. Then the 382 validation charts of 120 songs, chained as
+  `free_run.py` chains them (each level on the network's own easier chart), draw 1.0, style strength 1.5, two
+  seeds: `once`, `rand16`, `conf16`, `ltr16`, `conf64`; and one seed of `conf0` / `ltr0` (one half bar per pass).
+  A longer chart is written window by window (3% of charts).
+  *Measures:* agreement with the human's steps, exact half bars, steps per human step, steps per bar, favourites,
+  a bar the same as the one before (human 33.4%), and new here: a half bar exactly as the earlier one that sounds
+  most alike (the gap of 11-16). The rhythm detector is printed and not used (it cannot hear).
+  *Control on the harness:* `ar:f1s` - the left-to-right pilot through this script's chain and scorer must give
+  what `free_run.py` gives for it (within 0.002), else nothing is read.
+  *Capacity check, read first:* in training, hidden half bars guessed exactly when 15% are hidden must beat the
+  left-to-right 71.4% (it sees both neighbours; if not, the build is wrong); with everything hidden it shows what
+  the sound alone decides.
+  *Rules, fixed now.* Reference: base 0.704, the pilot f1s (pending), two seeds 0.003-0.014 apart. (a) Best 16-pass
+  way at 0.694 or more: the family is alive at equal size and training - next is the same test through the whole
+  generator on the test cuts, and option E. At 0.714 or more: it is ahead. (b) Under 0.680 (no better than coarse
+  sound left to right): not competitive as built; before dropping it, the one-per-pass ways say whether the
+  network or the settling is at fault - `conf0` at 0.694 or more with `conf16` under it means the drawing-several-
+  at-once problem, which has known remedies (remasking, a teacher, the joint last layer); both low means the
+  network. (c) Order: `conf16` against `rand16` and `ltr16`, over 0.01 apart counts. (d) Shaping: `once` against
+  the best 16-pass way in agreement and in the two repeat measures. (e) Steps per human step inside 0.95-1.05,
+  else the count is the first thing to fix (drawing at once can over- or under-fill). (f) No draw is cooled to win:
+  everything at 1.0.
+  *Boring outcome:* about 0.69-0.70 with repeats lower than left to right - "as good on agreement, worse on
+  pattern", which would point at E (left-to-right draft, fill-in revision) rather than at replacing the writer.
+  *Cost:* 300 steps as a speed test (over 0.6 s a step stops the queue), about 35 min of training, about 10 min for
+  the 16-pass ways and 15 for the one-per-pass ways. GPU, after the pilot's queue.
+  *Built and tried small:* `fill.py` - 12 steps on the processor, then charts for 6 songs three ways and through
+  `ar:f1s`; all run.
+- **The merged rhythm network, result (queue71; 11-17, 9:57 am): 0.688 against 0.704 - closer than coarse sound,
+  not there, and its ears are not the reason.** f1s: b11s's network hearing the song itself (96 slices a half bar,
+  40 bands, four convolution layers), trained on two jobs, no timing network; 6,000 steps, best round 2,500. The
+  382 validation charts of 120 songs written by each network alone, two seeds (`runs/free_run_f1s.log`).
+
+  | | agreement with the human's steps | two seeds differ by | exact half bars | steps per human step | a bar the same as the one before (human 33.4%) |
+  |---|---|---|---|---|---|
+  | base: the timing network's opinion (rerun, the control) | 0.704 | 0.014 | 32.9% | 0.99 | 31.0% |
+  | **f1s: its own ears** | **0.688** | 0.009 | 31.5% | 0.95 | 32.4% |
+  | coarse sound alone (earlier) | 0.680 | 0.013 | 29.9% | 0.98 | 30.5% |
+  | nothing (earlier) | 0.620 | 0.009 | 24.0% | 0.99 | 32.3% |
+
+  *Rules.* (a) Control: base 0.704 again - pass. (b) 0.694 or more - **not reached.** (c) 0.686-0.693 - this is
+  the band it lands in. (d)/(e): the one-job arm was not run (the queue's own rule).
+  *The hearing check:* on 106,970 validation half bars a position with a step is ranked above one without 0.9875
+  of the time by f1s's listening layers, 0.9841 by the timing network's opinion. Its ears place steps within a
+  half bar at least as well. So by the plan no second round on the listener.
+  *Shown the human's chart so far* it is the best network yet (2.715 choices, 71.85% exact; base 2.743, 71.38%) -
+  and writing alone it is 0.016 behind. The second time today that score has pointed the wrong way (mistake 39).
+  *What I can and cannot say.* Observed: with its own ears the rhythm network recovers 0.068 of the 0.084 that
+  hearing is worth, the timing network's opinion the remaining 0.016; fine listening and the second job together
+  bought 0.008 over coarse sound, which is inside what two seeds differ by. Observed: it writes 5% fewer steps than
+  the human where base writes 1% fewer. Not known: whether the 0.016 is the missing steps (how busy to be, which
+  the timing network settles per level and the generator's density dial would also correct) or steps in the wrong
+  places - the hearing check only ranks positions inside one half bar and says nothing about how many steps a half
+  bar should have. That split is one processor run (`pr_split.py`, next). Not concluded: "one network cannot do
+  both jobs" - this is one small listener, one weight on the second job, the best round picked on a score that
+  barely hears.
+  *For the choice Skye was offered:* the timing network is not dispensable for rhythm on this evidence. The
+  fill-in network (queue72) uses these same ears, so its result is read against 0.688 as well as 0.704.
+- **Cleanup 4, and the plan for the last two arrow dials (11-17, 10:03 am; queue73, written before it runs).**
+  *Cleanup 4 (`cleanup4.py`): four rules out of the code* - vocal-led stretches with their sung-note freezes (25),
+  instrument pushes on arrows (53), style strength (28), rhythms allowed per difficulty (29); about 150 lines of
+  `src/generate.py` and 15 of `src/arrows.py`. Nothing separates a song into instruments any more except the
+  `--follow` option, so the app and the site write a song the same way. Style strength gone also halves the
+  rhythm network's work per half bar (it was asked twice, with and without the style). `bars.py` keeps its "guide"
+  and "own" handling until the tests that use them are done. Instrument pushes go although the arrow dials missed
+  rule (b): both candidates below leave them out, they never ran where Skye plays, and the audit showed nothing
+  for them but jumps a simpler dial can supply. *Proof asked:* `ident_cpu.py`, the new code against the old with
+  the four switched off - 24 chart files, .sm compared; and on the GPU the cleaned code with both remaining dials
+  off must write queue70's "six off" charts, seed 0.
+  *What queue73 runs.* (1) `free_run.py` again for base and f1s with two more columns: of a network's steps, how
+  many sit on a human step; of the human's steps, how many it writes; and steps per human step by level band. That
+  splits f1s's 0.016: fewer steps, or steps in other places. (2) The identity above. (3) Two candidates on the
+  62 test songs, seeds 0-2: **nud** - the jump nudge on, the first-beat jump off; **dwn** - the first-beat jump
+  on, the nudge off.
+  *Rules, fixed now.* A candidate passes if (a) it is no worse than C (queue70) by more than C's own seed gap on
+  judge, its two parts, critic, overlap, steps per human step and long rests, and (b) its jumps per 100 steps are
+  no further from the human's than C's by more than 1 point, up to Medium (human 7.09) and Hard up (8.60). Both
+  pass -> the one nearer the human over the two groups stays and the other dial is deleted. One passes -> it
+  stays. Neither -> both dials stay and the question is closed as "they share the work".
+  *Cost:* 7 runs of 3 min and the measures, about 30 min of GPU, after the fill-in network.
+  *Proof, processor (10:10 am):* the new code against the old with the four rules switched off - 3 test songs x
+  test / test with the filter / the app's path / the site's path x today's settings / the settings to adopt:
+  **0 of 24 chart files differ.** The generator's self-check passes. Commit follows; queue73 launched behind queue72.
+- **The fill-in network f2, trained (queue72; 11-17, 10:34 am). Two failed starts first, both mine.**
+  *Failed start 1:* the 300-step speed test ran out of GPU memory ("allocated 7.16 GiB, other allocations 5.15 GiB,
+  max 12.43"). Batches were as long as their longest chart, a different length each time; padded to the full
+  window (256 half bars, always) the same network ran 6,000 steps at 0.34 s a step. *Failed start 2:* after
+  training, the chart-writing stopped at once - a 64-bit number on a GPU that has none. Both passed their small
+  trials, which had to run on the processor because the GPU was busy. **Mistake 40 below.** The cleanup queue was
+  stopped in its first minute (nothing written) so that the scoring could go first; it runs after.
+  *Training* (6,000 steps, best round the last; validation, the share of hidden half bars guessed exactly):
+
+  | hidden | step 1,000 | 3,000 | 6,000 |
+  |---|---|---|---|
+  | 15% of the chart (both neighbours usually in view) | 64.8% | 72.2% | **74.0%** |
+  | half | 61.1% | 68.0% | 70.0% |
+  | all of it (the sound, the level and the easier chart only) | 46.8% | 49.6% | 50.6% |
+
+  *Capacity check - pass:* with 15% hidden it guesses 74.0%, above the 71.4-71.9% of every left-to-right network
+  shown the human's chart so far; seeing both sides is worth about 2 points on this (weak) score. With nothing of
+  the chart in view the sound alone settles half of all half bars exactly - a number we did not have: the
+  left-to-right networks' 70% floor was the history, this is the hearing.
+  *Hearing check:* its listening layers rank a step above a non-step 0.9877 of the time (timing network 0.9841; f1s
+  0.9875). *Harness check - pass:* the left-to-right pilot through `fill.py`'s chain and scorer gives 0.688 / 31.5%
+  / 0.95, the figures `free_run.py` gave.
+- **Plan: more ways of settling, and revision of a left-to-right draft (`fill2.py`, queue75; written 11-17,
+  10:39 am - after the first two lines of f2's scoring, before any of these has run).** Seen so far: left to right
+  with the same ears 0.688 agreement, a bar the same as the one before 32.4% (human 33.4%), a half bar as its
+  sound-alike 57.9% (human 60.9%); f2 with everything settled in ONE pass 0.681 agreement - but 11.5% and 28.7% on
+  the two repeat measures. Hearing alone gets the agreement; without shaping there is no pattern.
+  *What.* No retraining. `prop16`, `prop64`: which draws a pass keeps is drawn in proportion to how likely the
+  network found them (between "at random" and "surest first"); `mg16`: surest first with fading noise, the
+  published recipe; `rev30`, `rev60`: option E - the left-to-right chart is the draft, the fill-in network scores
+  each half bar with all the others in view, the 30% / 60% it finds least likely are hidden and settled anew, twice;
+  `rnd30`, `rnd60`: the control, the same share hidden at random. Two seeds, the same 382 charts.
+  *Rules, fixed now.* A way **passes** if agreement is 0.694 or more, a bar the same as the one before lies within
+  5 points of the human 33.4%, a half bar as its sound-alike within 5 points of the human 60.9%, and steps per
+  human step within 0.95-1.05. For revision: `rev` must beat its draft (0.688) by more than 0.01 AND beat `rnd` of
+  the same share by more than 0.01 - otherwise the scoring adds nothing and it is only a second draw.
+  *Boring outcome:* everything between 0.68 and 0.70 - the fill-in network is level with left to right on
+  agreement, and the choice between them rests on the repeat measures, speed, and what Skye hears.
+  *Cost:* about 5 minutes of GPU; a 6-song pass of every new way runs first, on the GPU.
+- **The fill-in network writing charts (queue74/75; 11-17, 10:53 am): one way of settling passes every rule - and is
+  ahead of today's rhythm stage.** f2, the 382 validation charts of 120 songs, chained, draw 1.0, style 1.5, two
+  seeds (`runs/fill_f2.log`, `runs/fill2_f2.log`). Human charts: a bar the same as the one before 33.4%, a half
+  bar as the earlier one that sounds most alike 60.9%, the four favourite rhythms fill 69.9% of bars.
+
+  | how the chart is written | agreement | exact half bars | steps per human step | bar as the one before | half bar as its sound-alike | favourites | pre-set rule |
+  |---|---|---|---|---|---|---|---|
+  | today's two stages, left to right (base) | 0.704 | 32.9% | 0.99 | 31.0% | - | 68.0% | reference |
+  | left to right, own ears (f1s; the harness check) | 0.688 | 31.5% | 0.95 | 32.4% | 57.9% | 68.2% | reference |
+  | fill-in, one pass (`once`) | 0.681 | 29.9% | 1.00 | 11.5% | 28.7% | 48.0% | fails: no repeats |
+  | 16 passes, at random (`rand16`) | 0.683 | 30.4% | 0.99 | 19.3% | 48.9% | 57.8% | fails: repeats low |
+  | 16 passes, left to right in blocks (`ltr16`) | 0.685 | 30.2% | 1.00 | 16.2% | 49.7% | 56.6% | fails: repeats low |
+  | 16 passes, surest first (`conf16`) | 0.728 | 40.0% | 0.95 | 78.1% | 89.0% | 88.3% | fails: runaway repeats |
+  | 64 passes, surest first (`conf64`) | 0.714 | 38.7% | 0.92 | 86.1% | 93.1% | 83.5% | fails: runaway, too few steps |
+  | 16 passes, kept in proportion to likelihood (`prop16`) | 0.737 | 39.1% | 0.99 | 50.1% | 75.8% | 81.8% | fails: repeats high |
+  | the same, 64 passes (`prop64`) | 0.736 | 38.8% | 0.98 | 56.6% | 80.4% | 84.0% | fails: repeats high |
+  | **16 passes, surest first with fading noise (`mg16`)** | **0.717** | **35.2%** | **0.99** | **33.3%** | **64.9%** | **71.3%** | **passes all four** |
+  | left-to-right draft, least likely 30% rewritten (`rev30`) | 0.719 | 36.8% | 0.95 | 50.0% | 70.7% | 77.9% | beats draft and control; fails repeats |
+  | the same, 60% (`rev60`) | 0.715 | 36.4% | 0.94 | 41.3% | 67.2% | 76.2% | beats draft and control; fails repeats |
+  | control: a random 30% / 60% rewritten (`rnd30` / `rnd60`) | 0.692 / 0.693 | 32.0 / 31.8% | 0.96 / 0.97 | 26.2 / 23.7% | 55.3 / 52.6% | | - |
+
+  Seeds differ by 0.001-0.004 for the fill-in ways, 0.011 for revision, 0.014 for base.
+  *Against the rules of the f2 plan.* Control: the left-to-right pilot through this harness gives 0.688 / 31.5% /
+  0.95, as `free_run.py` did - pass. (a) "0.714 or more: it is ahead" - `mg16` 0.717 with every repeat measure
+  inside the human band; `conf16` and `prop16` are higher still and are not counted, because they get there by
+  repeating far more than a human does (agreement rewards the typical: mistake 18). (c) Order matters enormously:
+  the same network gives 0.683 at random and 0.728 surest-first. (d) Shaping: one pass against 16 random passes
+  changes agreement by nothing and repeats from 11.5% to 19.3% - the passes are where pattern comes from, and
+  random order does not make enough of it. (e) Step count 0.92-1.00; only `conf64` leaves the band.
+  *Against the rules of the follow-up plan.* `mg16` **passes** (0.717 >= 0.694; 33.3% within 5 of 33.4; 64.9%
+  within 5 of 60.9; 0.99). Revision does what it should - `rev30` beats its draft by 0.031 and the random control
+  by 0.027 - and fails the repeat band (50.0%): rewriting the unlikely parts makes a chart more typical than a
+  human's.
+  *Reading (observed, then inferred).* Observed: agreement and repetition rise together along one axis - how
+  strongly the settling prefers what the network already finds likely. At random: too little pattern. Surest
+  first: once a common rhythm is settled its neighbours copy it and the chart runs away. The published recipe
+  (surest first, with noise that fades to nothing by the last pass; noise 4.5, its default, fixed before the run)
+  lands on the human rate of both repeat measures and 0.013 above today's rhythm stage, 0.029 above a
+  left-to-right network with the same ears. Inferred: this network writes a chart that agrees with the human one
+  more than anything before it while repeating as a human does - without the timing network, in 16 passes
+  instead of one per half bar. **Not yet shown:** (1) that it is not simply a cooler draw - surest-first keeping
+  favours likely rhythms, and a left-to-right network also gains agreement when its draw is cooled; the control is
+  the two left-to-right networks at draw 0.9, with their repeat measures (queued). (2) Anything in the whole
+  generator, on test songs, with arrows - this is rhythm alone on validation songs. (3) That the noise level is
+  not doing all the work: it is a dial, and it sets the repeat rate. (4) Speed in a browser: 16 whole-chart passes
+  against one small step per half bar; not measured.
+  *The one earlier attempt (b4m, 11-15) explained:* it settled at random, and at random this network too repeats
+  19% against 33%.
+- **Skye, 11-17 about 10:50 am:** "Am I training on all the data I have locally? I think this is a data problem
+  where I want to be providing a bunch of varying inputs."
+  *Counted.* The index holds 11,699 songs; 10,320 are in the training split (361 hours). The two new networks (f1s,
+  f2) were trained on 4,152 of them, 14,016 charts - the set b11s used, from before the fan packs. Eligible by the
+  standing rules and already prepared for the old networks (`data/bars24hy`): 6,611 songs, 22,290 charts. **So
+  2,459 songs with 8,274 charts - the rap, K-pop and rock packs fetched on 11-16 - are ready and unused by the new
+  networks.** Left out on purpose: 1,156 songs whose every chart has stops (the bar format cannot write a stop),
+  1,299 songs in 28 fan "mix" packs, 499 in 27 packs given quality weight 0, 755 not usable. The wider set was
+  tried once, on the old pair (v3f + b12s): no gain on arcade cuts or on 63 held-out songs of the new kinds - but
+  that rhythm network did not listen for itself, and its teacher-forced score has a floor (mistake 39).
+  *For the hypothesis:* f1s, learning to listen from 4,152 songs, was at its best after 2,500 of 6,000 steps and
+  got worse after (2.715 -> 2.89 choices) - the plain sign of too little data. f2 was still improving at the end:
+  hiding a different part of the chart every time is itself a way of varying the input.
+- **Plan: the fill-in network on all eligible songs (f3; queue76; written 11-17, 10:58 am, before it runs).**
+  *What.* `fill.py train` exactly as f2, 6,000 steps, on 22,290 charts of 6,611 songs instead of 14,016 of 4,152
+  (the extra songs' sound prepared by `prep_fine.py extra`, about 2 GB). Equal steps, so equal compute: the only
+  change is what it sees. Scored with `once`, `rand16`, `mg16` on two panels, f2 beside it on both: **standard** -
+  the 382 charts of 120 validation songs used all day; **wider** - validation songs that exist only in the wider
+  set (the new kinds of music), up to 120 songs.
+  *First, the control f2's lead still owes:* base and f1s left to right at draw 0.9 (`free_run.py draw=0.9`).
+  *Rules, fixed now.* (a) Wider panel, `mg16`: f3 above f2 by more than 0.01 agreement with the repeat measures in
+  band -> varied data helps on varied music; the wider set becomes the default for these networks. (b) Standard
+  panel: f3 within 0.01 of f2 or better; worse by more than 0.01 -> the new songs cost something on arcade music
+  and the weighting needs a look before adopting. (c) Training: hidden half bars guessed exactly on the old
+  validation charts (f2: 74.0 / 70.0 / 50.6% at 15% / half / all hidden) - reported. (d) Neither panel moves by
+  0.01 -> data is not what limits this network at this size and length; next lever is training length or the
+  listener, and varying the input by augmentation is tested on its own.
+  *The cooler-draw control, rule:* if base at draw 0.9 reaches 0.717 with its repeat measures still inside the
+  band, f2's `mg16` is level with today's stage, not ahead, and the claim above is withdrawn to "level".
+  *Boring outcome:* nothing on the standard panel, +0.01-0.02 on the wider one.
+  *Cost:* preparation on the processor (about 3 min, 2 GB); GPU about 45 min after the cleanup queue, which is
+  already waiting.
+  *Prepared (10:58 am):* `prep_fine.py extra` - 8,274 charts of 2,459 songs, 426,170 half bars, 1.77 GB; the wider
+  validation panel 462 charts of 137 songs; the stored loudness-rise input comes out again at 99.95% of positions.
+- **Skye, 11-17 about 11:00 am:** "At one point I had 0.789 or something overlap with humans. What was that model and
+  what was the problem with it? I do like biasing towards more sure sections I think. Adapting over time?"
+  *The 0.789, from the ledger.* It is the TIMING network by itself (v3, then v3e; rows of 11-15): on the 54 test
+  songs it scores 0.790 when it is allowed as many steps as the human chart has - it is told the count - and 0.789
+  in the control run of that test; 0.775-0.781 on its own cut-off. The whole pipeline built straight on it (the
+  step-by-step chooser, 11-13) reached 0.769, the highest any pipeline here has scored. The problem was not the
+  number but what it meant: two human charts of one song overlap about 0.70 (97 pairs), so 0.77-0.79 is closer to
+  the average charter than any charter is; the judge told those charts from human ones 90.5% of the time; and Skye
+  after playing (11-14): charts "blend together and feel samey". The bar model gave up overlap for that on
+  purpose (0.769 -> 0.711; judge 0.905 -> 0.844; change from bar to bar 0.83 -> 1.08, human 1.18). Mistake 18
+  records what was never done: checking by ear that the lower-overlap charts are the better ones.
+  *What it says about today:* `conf16` (0.728, 78% of bars the same as the one before) and `prop16` (0.737, 50%)
+  are the same thing in a new costume - agreement bought with the typical. That is why `mg16` is the one counted.
+- **Plan: how the bias towards sure half bars should run over the passes (queue77; written 11-17, 11:06 am, before
+  it runs).** What `mg16` does, in words: every pass the network re-reads the whole chart with what is settled so
+  far, so how sure it is of the rest changes from pass to pass; early on the draws that are kept are chosen almost
+  at random (noise 4.5 on "how sure"), by the last passes strictly the surest. Skye likes the bias towards the
+  sure. Not yet tried: the other direction (the surest sections first, the rest more freely), a steady middling
+  bias, and how sensitive the repeat rate is to the size of the noise.
+  *What:* f2, no retraining, 16 passes, two seeds, the 382 charts: `fade_4.5_16` (must reproduce `mg16` exactly -
+  the identity check), `grow_4.5_16`, `flat_2.25_16`, `fade_3_16`, `fade_6_16`, `grow_2_16`.
+  *Rules:* the four of the follow-up plan (agreement 0.694+, both repeat measures within 5 points of human, steps
+  per human step 0.95-1.05). `fade_4.5_16` stays the reference unless another way passes all four AND is closer to
+  the human on both repeat measures or more than 0.005 higher in agreement. If the repeat rate moves more than 10
+  points between noise 3 and 6, the noise is a dial that has to be set on data, and the write-up says so.
+  *Boring outcome:* the three shapes land within a few points of each other - the direction matters less than the
+  total amount of noise.
+  *Cost:* about 5 minutes of GPU, before the cleanup queue.
+  *Not before it after all, and a mistake on the way (11:06 am).* To put this test ahead of the cleanup queue I
+  stopped the script that was to start that queue - but it had already started it, a minute earlier. The cleanup
+  queue ran on as an orphan and my new queue took the GPU beside it: about 15 seconds of two jobs at once (a
+  6-song trial against `free_run.py`) before I saw the process list and stopped mine. Nothing was being timed and
+  nothing crashed; the cleanup queue carried on. **Mistake 41 below.** The schedules now run after it
+  (`queue78.sh`, which waits for every job of this project rather than for a queue it names).
+- **One half bar per pass (queue75; 11:05 am; one seed, about 4 minutes a way).** f2 on the same 382 charts:
+
+  | order, one half bar per pass | agreement | exact half bars | steps per human step | bar as the one before (human 33.4%) | half bar as its sound-alike (60.9%) |
+  |---|---|---|---|---|---|
+  | at random (`rand0`) | 0.693 | 31.3% | 1.02 | 23.6% | 53.6% |
+  | surest first (`conf0`) | 0.706 | 38.5% | 0.89 | 89.6% | 94.1% |
+  | left to right (`ltr0`) | 0.690 | 30.8% | 1.00 | 25.9% | 59.3% |
+
+  *Reading.* Settling 16 half bars at once instead of one costs little: at random 0.683 -> 0.693 agreement and
+  19.3% -> 23.6% of bars repeating. So the known weak point of this family (several half bars drawn in one pass as
+  if the others were not being drawn) is worth about 0.01 here and is not what separates the ways. Used strictly
+  left to right the fill-in network is a left-to-right network (0.690 against f1s's 0.688), a little short on
+  repeats. Surest first runs away whether one is settled per pass or sixteen (89.6%; 78.1%): the runaway is in the
+  ORDER, not in drawing at once.
+- **Four results from the long queue (11-17; read 12:25 pm).**
+  **(1) How the bias towards the sure should run (queue78; f2, 16 passes, 382 charts, two seeds).** Human: a bar
+  as the one before 33.4%, a half bar as its sound-alike 60.9%, favourites 69.9%.
+
+  | noise on "how sure" over the passes | agreement | exact half bars | bar as the one before | half bar as its sound-alike | favourites | the four rules |
+  |---|---|---|---|---|---|---|
+  | large at first, none at the end, size 4.5 (`fade_4.5_16`) | 0.717 | 35.2% | 33.3% | 64.9% | 71.3% | pass (and identical to `mg16`: the identity check) |
+  | the same, size 6 | 0.714 | 34.6% | 30.4% | 62.6% | 69.7% | pass |
+  | the same, size 3 | 0.724 | 36.9% | 38.3% | 68.9% | 75.4% | fails (sound-alike 8 above) |
+  | the same throughout, size 2.25 (`flat`) | 0.725 | 36.6% | 36.6% | 66.6% | 73.8% | fails by 0.7 (sound-alike) |
+  | none at first, large at the end, size 4.5 (`grow`: the surest sections first) | 0.736 | 40.1% | 56.6% | 78.5% | 83.2% | fails: runaway |
+  | the same, size 2 | 0.736 | 40.5% | 65.7% | 83.7% | 85.8% | fails: runaway |
+
+  *Reading.* The direction matters, against my "boring outcome": settling the surest half bars FIRST runs away
+  (57-66% of bars repeat) even with plenty of noise later - once the sure, common rhythms stand, everything
+  settled after them copies them. Loose first and strict last is what holds the human rate. So the bias Skye likes
+  is right, and it belongs at the end of the settling, not the start. The size is a dial, moderately sensitive
+  (noise 3 -> 6: 38.3% -> 30.4% of bars repeating; under the 10 points that would have made it "must be set on
+  data", but the human band sits only between about 4.5 and 6). `fade_4.5_16` stays the reference: nothing else
+  passes and is closer on both repeat measures or 0.005 higher.
+  **(2) The control the lead owed: left to right at a cooler draw** (`free_run.py draw=`; the same 382 charts).
+
+  | | draw 1.0 | draw 0.95 | draw 0.9 |
+  |---|---|---|---|
+  | today's two stages: agreement / bar as the one before / favourites | 0.704 / 31.0% / 68.0% | 0.708 / 33.9% / 70.7% | 0.714 / 36.9% / 73.9% |
+  | left to right, own ears (f1s) | 0.688 / 32.4% / 68.2% | 0.694 / 34.3% / 70.1% | 0.697 / 37.3% / 72.4% |
+  | fill-in, matched on repeats | | `fade_4.5`: 0.717 / 33.3% / 71.3% | `flat_2.25`: 0.725 / 36.6% / 73.8% |
+
+  *By the rule:* base at 0.9 did not reach 0.717, so the claim is not withdrawn - but it is trimmed. A cooler draw
+  is worth 0.004-0.010 to a left-to-right network, as suspected. **At the same repeat rate the fill-in network is
+  0.009-0.011 above today's two stages** (whose own two seeds differ by 0.012: level to slightly ahead), **and
+  0.023-0.028 above a left-to-right network with the same ears** (seeds 0.002-0.007 apart: clear). The second is
+  the clean comparison - same ears, same data, same size, only the way of writing differs - and it says that
+  shaping the chart together is worth more than the timing network's opinion was to the left-to-right one (0.016).
+  **(3) The pilot's 0.016, split** (`free_run.py`, draw 1.0): of its steps on a human step - base 0.716, f1s
+  0.716; of the human's steps written - base 0.710, f1s 0.682. Steps per human step at levels 1-5 / 6-9 / 10-13 /
+  14+: base 1.03 / 0.99 / 0.96 / 0.89, f1s 1.00 / 0.95 / 0.90 / 0.83. **The whole gap is steps not written, more so
+  the harder the level; where it does step it is as right as today's.** Both thin out towards the top; the
+  fill-in way does not (0.99 overall). (The control lines 0.704 and 0.688 came out again: the edits to
+  `fine_lib.py` and `free_run.py` changed nothing.)
+  **(4) More songs: nothing (f3, queue76).** f2's recipe and steps on 22,290 charts of 6,611 songs instead of
+  14,016 of 4,152.
+
+  | | f2 (4,152 songs) | f3 (6,611 songs) |
+  |---|---|---|
+  | training: hidden half bars guessed exactly, 15% / half / all hidden | 74.0 / 70.0 / 50.6% | 74.0 / 70.0 / 50.8% |
+  | standard panel (382 charts, 120 songs), `mg16`: agreement / bar as before / as sound-alike | 0.717 / 33.3% / 64.9% | 0.716 / 34.2% / 65.3% |
+  | wider panel (420 charts of 118 songs of the new kinds; human 38.2% / 63.5%), `mg16` | 0.706 / 30.6% / 63.8% | 0.705 / 32.7% / 65.2% |
+
+  *By the rules:* (a) not above f2 on the wider panel (-0.001); (b) not worse on the standard one; (d) applies -
+  **more songs is not what limits this network at this size and length.** Both curves flatten at the same values
+  in the last thousand steps, with or without the extra 2,459 songs; and f2, which never saw a rap, K-pop or rock
+  pack, writes those songs as well as f3 that did (0.706 / 0.705), only 0.011 under its score on arcade music.
+  *What this does not say.* It is agreement with one charter on human-made grids. Two charters agree with each
+  other only so far (0.70 on the pipeline's scale), so a score near there has little room left whatever is fed
+  in. Whether varied input makes charts hold up where Skye's complaints live - estimated grids, full-length songs,
+  stretches off the grid, long gaps - none of these panels can show; that needs the whole generator on full songs.
+- **The last two arrow dials (queue73; 11-17, 11:36 am): the first-beat jump stays, the jump nudge goes.** Cleaned
+  code, 62 test songs, seeds 0-2. *Identity first:* the cleaned code with both dials off wrote queue70's "six
+  off" charts exactly - 54 chart files, 0 differ, on the GPU.
+
+  | three-seed mean | C: all dials (queue70) | nudge only | first-beat jump only | human |
+  |---|---|---|---|---|
+  | judge / arrow part / critic | 0.677 / 0.616 / 0.604 | 0.686 / 0.616 / 0.601 | 0.691 / 0.630 / 0.606 | |
+  | overlap | 0.714 | 0.719 | 0.719 | |
+  | charts with a rest over 6 s / 10 s | 13.7 / 2.7 | 16.0 / 3.3 | 15.7 / 3.3 | |
+  | jumps per 100 steps, up to Medium | 8.01 | 7.40 | **7.03** | 7.09 |
+  | jumps per 100 steps, Hard up | 8.56 | 7.68 | **7.85** | 8.60 |
+  | freezes per 100 steps, up to Medium / Hard up | 6.28 / 5.65 | 6.18 / 5.28 | 6.40 / 5.20 | 5.34 / 4.92 |
+
+  *Rules:* (a) both within C's own seed gaps on every measure - pass, pass. (b) jumps no further from the human
+  than C's by more than a point - nudge: closer up to Medium, 0.88 further at Hard up, pass; first-beat jump:
+  closer up to Medium, 0.71 further at Hard up, pass. Both pass, so the one nearer the human over the two groups
+  stays: first-beat jump 0.06 + 0.75 = 0.81 against the nudge's 0.31 + 0.92 = 1.23. **Rule 46 (the nudge) is
+  deleted; rule 52 stays.** Freezes are still above the human rate in every column: the leftover of the density
+  fix, not yet traced.
+  *Cleanup 5 (12:30 pm):* the nudge is out of `src/generate.py` and the four files that read it (the argument stays
+  in `arrows.arrow_steps`: the run-away guard uses it to make jumps LESS likely on a second attempt). Proof, whole
+  pipeline on the GPU: the 62 test songs at seed 0 against the run with the nudge switched off - 54 chart files, 0
+  differ.
+- **Without style strength the fill-in network is no worse (12:35 pm).** `GUIDE=1 fill2.py f2`, the 382 validation
+  charts, two seeds: `fade_4.5_16` agreement 0.723 (0.717 with the style counted 1.5 times), a bar as the one
+  before 33.5%, a half bar as its sound-alike 65.5%, steps per human step 0.99 - and one network pass per round
+  instead of two. The generator dropped style strength this morning; the fill-in network runs without it too.
+- **Plan: the fill-in network in the whole generator (g1; `e2e_fill.py`, queue79; written 11-17, 12:45 pm, before the
+  full run).** The step the f2 plan named for a pass: the same network through the real pipeline, on test songs.
+  *What.* `src/endtoend.py` on the 62 test songs, seeds 0-2, with `generate.bar_rhythms` replaced: the song's
+  spectrogram read on OUR tempo grid (the beat tracker's, not a human's), the fill-in network f2 settling each
+  level's whole chart in 16 passes (`fade_4.5_16`, style once), easiest level first, each level shown the one
+  before. Kept from the generator: where a chart starts and ends (the timing network's sure moments), the note
+  values a difficulty may use, the sounds-alike pointer; arrows and freezes untouched. **Not there:** the timing
+  network's opinion per position, the sound-start filter (rule 20), the loudness push (24), the density dial and
+  its drafts (37), the stamina budget (32). Only the hardest level's timing pass is run.
+  *Against:* the cleaned pipeline with everything it still has, the same songs and seeds (`dwn0-2`, queue73).
+  *Measures:* overlap; steps per human step by difficulty group; judge and its parts; whole-chart critic; charts
+  with a rest over 6 s and 10 s; the counts of `counts.py` (16ths, triplets, favourites, longest fast run,
+  following the song's intensity); and the four yardsticks made from Skye's play report (`play_measures.py`):
+  bars written as the bar that sounds most alike, bars where a new line enters, strong sounds left without a
+  step, freezes.
+  *Rules, fixed now* (the yardstick for "by chance" is what dwn's three seeds differ by). (a) Overlap not lower by
+  more than that gap. (b) Steps per human step inside 0.95-1.05 for each difficulty group - with no dial this is
+  the test of whether the network sets its own density. (c) Judge and critic not worse by more than the gap. (d)
+  Charts with a long rest not more than dwn's by more than the gap. (e) Bars written as their sound-alike higher
+  than dwn's at levels 10-13 and 14+ (towards the human). (f) Longest unbroken fast stream at the easier levels
+  not above dwn's by more than the gap (what the stamina budget was for). All six -> the rhythm stage can be
+  replaced, and rules 20, 24, 32 and 37 go with it; next are full-length songs and the browser. (b) alone fails ->
+  the network needs to be told how busy to be (an input, in training), nothing else changes. (d) or (f) fails ->
+  those rules were earning their place and need a training signal before they can go.
+  *What I have seen already, to be honest about it:* a 4-song trial for "does it run" (13 charts, 9 seconds in
+  all): overlap 0.704, and steps per human step 0.70 / 0.88 / 0.91 / 0.90 / 0.57 by difficulty - under-filled,
+  where the same network on human grids writes 0.99. So I expect (b) to fail; four songs do not settle it.
+  *Boring outcome:* level on everything except too few steps.
+  *Cost:* 3 runs of about 2 minutes and the measures: about 15 minutes of GPU.
+- **The fill-in network in the whole generator, result (g1; queue79; 11-17, 12:46 pm): three rules of six - level or
+  better on overlap, long rests, critic and fast streams with four rules gone; too plain at the hard levels.** 62
+  test songs, 231 charts, seeds 0-2, `fade_4.5_16`, against the cleaned pipeline (`dwn0-2`). A run of 62 songs took
+  2 minutes (the cleaned pipeline 3).
+
+  | three-seed mean | cleaned pipeline | fill-in generator | dwn's seeds differ by | rule |
+  |---|---|---|---|---|
+  | overlap (of our steps on a human step / of the human's written) | 0.719 (0.739 / 0.715) | 0.731 (0.766 / 0.717) | 0.008 | (a) pass, higher |
+  | steps per human step, Beginner-Easy / Medium / Hard-Challenge | 0.96 / 0.99 / 0.99 | 0.96 / 0.98 / **0.93** | 0.03 | (b) **fails** at the hard levels |
+  | judge / its rhythm part / its arrow part | 0.691 / 0.660 / 0.630 | **0.742 / 0.716** / 0.653 | 0.014 | (c) **fails** on the judge |
+  | whole-chart critic | 0.606 | 0.579 | 0.036 | (c) better |
+  | charts of 231 with a rest over 6 s / 8 s / 10 s | 15.7 / 9.0 / 3.3 | **8.3 / 3.3 / 2.3** | 3 / 2 / 1 | (d) pass, halved |
+  | bars written as the bar that sounds most alike, levels 10-13 / 14+ (human 63 / 57%) | 53 / 44% | 52 / 47% | | (e) **fails**: not higher at 10-13 |
+  | longest unbroken fast stream, up to Medium (human 2.57) | 2.69 | 2.90 | 0.35 | (f) pass - with no stamina budget |
+
+  By difficulty: Hard x0.94 with 6.4% of steps on 16th notes (human 12.5%, cleaned pipeline 8.4%); Challenge x0.89
+  with 9.4% (human 15.1%, cleaned pipeline 15.0%). The densest third of hard charts x0.88. Elsewhere it holds
+  or gains without its rule: steps following the song's intensity 0.757 up to Medium (cleaned 0.723, human 0.76)
+  with no loudness push; a step on beat 1 where a new layer enters 91 / 92 / 91 / 91% by level band (cleaned 83 /
+  90 / 89 / 87, human 89 / 95 / 93 / 92); bar-to-bar likeness at the hard levels 0.31 (cleaned 0.40, human 0.31).
+  Strong sounds left without a step: no change.
+  *Verdict by the plan:* not a replacement as it stands. The plan's reading for (b) was "it needs to be told how
+  busy to be". That turned out wrong - next entry.
+- **Why it was plain at the top: not the grid, not the release - the settling rule (11-17, 1:05 pm; diagnostics on
+  the GPU and the processor, each a minute or two).** (1) Each song asked in its own release's style (`pack=own`,
+  seed 0): Hard 16ths 5.9% as before. Not it. (2) The sound shifted against the grid on the validation charts
+  (`SHIFT=`, in slices of 1/48 beat, about 8 ms): two slices cost the hard levels a quarter of their 16ths (22.7%
+  -> 16.3% at 10-13) and steps (0.98 -> 0.85). The network IS sensitive to a grid that is off - and I told Skye
+  that fitted. (3) Then measured what I should have measured first: on the 41 steady-tempo test songs our steps
+  sit a median +0.5 ms from the human chart's nearest 16th line, every song within one slice. **The grid was never
+  off on these songs; (2) was a true fact about the wrong question.** (4) By level band on the validation
+  charts, human grids (`fill_bands.py`): `fade_4.5_16` writes 4.2% 16ths at levels 6-9 where the human has 7.7%
+  and random order writes 7.3%; at 14+ it writes 0.93 of the human's steps. **Where 16ths are occasional, the
+  rule throws half of them away.** It keeps the draws the network found LIKELIEST, so a rare rhythm, drawn at its
+  true rate, is put back and drawn again until something commoner comes up: a cooler draw in disguise - which is
+  also where part of its agreement came from (the control of 12:25 said as much from the other side).
+  *The repair is in the order, not in a dial:* rank by how sure the network is of the PLACE (how narrow its
+  chances are there), whatever was drawn, and keep the draw as it fell (`efade_0_N`: no noise at all).
+
+  | validation charts, one seed, style once | agreement | bar as the one before (33.4%) | half bar as its sound-alike (60.9%) | steps per human step, levels 6-9 / 10-13 / 14+ | 16ths: human 7.7 / 25.2 / 39.0% |
+  |---|---|---|---|---|---|
+  | by the draw, fading noise, 16 passes (`fade_4.5_16`) | 0.721 | 33.8% | 65.6% | 1.00 / 0.98 / 0.93 | 4.2 / 22.7 / 35.8 |
+  | at random, 16 passes | 0.681 | 19.5% | 49.4% | 1.02 / 0.94 / 0.81 | 7.3 / 21.9 / 30.0 |
+  | by the place, 16 passes (`efade_0_16`) | 0.707 | 28.2% | 57.7% | 1.03 / 1.03 / 0.99 | 6.5 / 24.9 / 39.7 |
+  | by the place, 32 passes | 0.704 | 32.7% | 61.4% | 1.01 / 0.97 / 0.98 | 5.0 / 22.5 / 40.0 |
+  | by the place, 64 passes | 0.707 | 34.3% | 65.3% | 1.00 / 1.02 / 1.03 | 5.6 / 26.0 / 42.3 |
+  | by the place, one half bar per pass | 0.706 | 39.5% | 68.3% | 1.00 / 0.96 / 1.03 | 4.9 / 20.8 / 41.9 |
+  | by the place with noise 1 / 2 / 4.5, 16 passes | 0.698 / 0.698 / 0.695 | 21.5 / 20.9 / 19.6% | 52 / 51 / 50% | top band 0.86 / 0.85 / 0.84 | |
+
+  *Reading.* Ranked by the place, the chart has the human's steps and 16ths at every level, top included, with no
+  noise and no dial but the number of passes - and that number sets how much it repeats (28% at 16 passes, 33% at
+  32, 34% at 64, 40% at one per pass): more passes, each choice sees more of the chart, more gets copied. 32
+  passes sits on the human rate of both repeat measures. Its agreement is 0.704-0.707: level with today's rhythm
+  stage (0.704), and 0.015 under the by-the-draw recipe - the price of not cooling the draw. **So the 0.717 I
+  called "ahead" this morning was partly a cooler draw; the honest standing is: level on agreement, with the
+  repeats and the step counts of a human chart, no timing network and four rules fewer.** One seed each; the
+  16ths at levels 6-9 wobble between 4.9 and 6.5 across pass counts and want a second seed before I lean on them.
+- **Plan: the generator again with the place-ranked settling (g2; queue80; written 11-17, 1:10 pm, before it
+  runs).** Exactly g1 with `WAY=efade_0_32`; the same 62 test songs, seeds 0-2, the same six rules against
+  `dwn0-2`, the same measures. *Why:* the one thing g1 failed for good reason - hard levels too plain - has a
+  cause and a repair found on validation charts; this is the held-out check of the repair. *What I expect:* (b)
+  and the 16ths recover; overlap falls back towards the cleaned pipeline's (the cooler draw was worth about 0.01);
+  (c) the judge still worse (it keys on rhythm counts); (e) unknown. *Honest note:* it is the second look at
+  these test songs for this stage; a third would need fresh songs. *Cost:* about 4 minutes a run (32 passes), 20
+  with the measures.
+- **The generator with the place-ranked settling, result (g2; queue80; 11-17, 1:13 pm): two rules of six - the
+  repair did not carry over.** The same 62 test songs, 231 charts, seeds 0-2, `efade_0_32`.
+
+  | three-seed mean | cleaned pipeline | g1 (by the draw, 16 passes) | g2 (by the place, 32 passes) | rule for g2 |
+  |---|---|---|---|---|
+  | overlap (of our steps on a human step / of the human's written) | 0.719 (0.739 / 0.715) | 0.731 (0.766 / 0.717) | 0.713 (0.754 / 0.696) | (a) pass, by 0.002 |
+  | steps per human step, Beginner-Easy / Medium / Hard-Challenge | 0.96 / 0.99 / 0.99 | 0.96 / 0.98 / 0.93 | **0.91** / 0.98 / **0.94** | (b) **fails** at both ends |
+  | judge / its rhythm part | 0.691 / 0.660 | 0.742 / 0.716 | **0.803 / 0.790** | (c) **fails**, worse than g1 |
+  | whole-chart critic | 0.606 | 0.579 | 0.586 | (c) fine |
+  | charts of 231 with a rest over 6 s / 8 s / 10 s | 15.7 / 9.0 / 3.3 | 8.3 / 3.3 / 2.3 | 4.7 / 1.7 / 0.3 | (d) pass, a third of the cleaned pipeline's |
+  | bars written as the bar that sounds most alike, levels 10-13 / 14+ (human 63 / 57%) | 53 / 44% | 52 / 47% | **38 / 32%** | (e) **fails**, far lower |
+  | longest unbroken fast stream, up to Medium (human 2.57) | 2.69 | 2.90 | 3.29 (one seed 4.58) | (f) **fails** by the rule, on one seed |
+  | steps on 16th notes, Hard and Challenge (human 13.0%) | 9.6% | 6.8% | 7.5% | |
+  | bars that repeat an earlier bar's rhythm, up to Medium / Hard up (human 23.5 / 28.5) | 23.1 / 28.8 | 20.8 / 29.7 | **17.9 / 24.0** | |
+
+  What I expected and wrote down: (b) and the 16ths recover. They did not (16ths 6.8 -> 7.5%, the human 13.0), and
+  the chart repeats itself LESS than a human's where the validation table said "on the human rate".
+- **Why the prediction was wrong, and what is actually short (11-17, 1:20 pm; five checks, each a minute or less;
+  the validation charts, human grids).**
+  1. *Not songs whose tempo moves.* On the 39 test songs with one steady human tempo, Hard charts carry 5.6% 16ths
+     (g2) against the human 12.1% - the same shortfall (cleaned pipeline 6.9%, g1 5.3%).
+  2. *Not the generator.* `fill_bands.py ... by=style`: the validation charts by family of releases and difficulty
+     instead of by level band. With `efade_0_32`, Hard charts are short of 16ths in EVERY family: official arcade
+     13.4% -> 8.5% (10 charts), home versions 11.4 -> 2.6 (17), ITG 6.9 -> 4.7 (19), community 8.6 -> 5.4 (36); ITG
+     Challenge 17.2 -> 11.4. Only community Challenge is right (34.6 -> 33.0, 57 charts) - and those 57 charts ARE
+     the "levels 14+" band whose 40.0% against 39.0% I read as "recovered at the top". The test songs are all
+     official arcade. (Mistake 42.)
+  3. *Not the stock of 731 rhythms.* Under half a percent of human half bars fall outside it, and they hold none
+     of the 16ths.
+  4. *The network's own chances are about right; every order that ranks takes the 16ths away.* The same split,
+     Hard charts, 16ths written: drawn in one pass (`once`) 10.3 / 5.9 / 6.2 / 8.3; at random over 32 passes 11.1 /
+     7.4 / 7.6 / 8.1 (human 13.4 / 11.4 / 6.9 / 8.6; whole training set 11.9 / 8.3 / 11.8 / 13.0); by the place 8.5
+     / 2.6 / 4.7 / 5.4. Ranking by sureness settles the plain, predictable places first; the doubtful places -
+     where an occasional 16th lives - are then drawn into a chart that already looks plain. Where 16ths are the
+     norm the same pull goes the other way (community Challenge: at random 28.9%, by the place 33.0%). So ranking
+     by the place is also a sharpening, of the chart towards its commonest texture; ranking by the draw sharpened
+     each choice. Twelve orders tried today; what they share is the job I gave them - to supply the repetition.
+  5. *The repetition is short in the network itself* (`fill_copy.py`: a share of half bars hidden at random with
+     the human's chart around them, one rhythm drawn per hidden half bar; among those whose would-be source is in
+     view, how often the draw equals the source against how often the human's own half bar does, same places).
+
+     | hidden | the bar before | the bar after | the earlier sound-alike (a pointer is handed in) | a later sound-alike (no pointer) | Hard: 16ths |
+     |---|---|---|---|---|---|
+     | 15% | 48.0% -> 43.5% | 50.0 -> 44.1 | 59.8 -> 59.3 | 56.0 -> 49.8 | 10.4 -> 10.9 |
+     | 50% | 48.4 -> 43.5 | 48.6 -> 43.5 | 60.5 -> 60.2 | 58.5 -> 51.2 | 10.4 -> 10.4 |
+     | 85% | 48.3 -> 42.9 | 48.9 -> 43.7 | 60.7 -> 60.6 | 60.3 -> 53.7 | 10.3 -> 10.3 |
+     | 97% | 48.0 -> 43.1 | 49.2 -> 43.8 | 62.2 -> 62.3 | 61.1 -> 54.2 | 10.3 -> 10.0 |
+
+     (human -> network; 792 validation charts, 1,200-21,000 places a cell.) With the human chart in view the 16ths
+     are exact, and the one source the network is HANDED - the earlier sound-alike, its rhythm fed in as an input -
+     it copies at exactly the human rate. The three it must find by attention it copies 5-7 points too seldom, at
+     every share hidden. Written from nothing those shortfalls compound (a chart that repeats little reads as a
+     chart that does not repeat): a bar as the one before 23.6% with the exact sampler (one half bar a pass, at
+     random) against 33.4%. And the pointer only points backwards, so in any order but left to right half the
+     pairs cannot use it (as its sound-alike: left to right 59.3%, at random 53.6%, human 60.9%).
+  *Standing.* The fill-in network hears as well as the timing network, sets its own step counts, and has the
+  right 16ths; what it lacks is copying it has to find for itself. The orders were a patch on that. **Reset: fix
+  it in the network's inputs and training, then settle at random - an order that takes nothing away.**
+- **Plan: hand the network every source it should copy (f4; queue81; written 11-17, 1:25 pm, before it trains).**
+  *What.* f2's recipe and data unchanged (14,016 charts of 4,152 songs, 6,000 steps, about 35 minutes) plus three
+  inputs per half bar, each the rhythm at another half bar as known so far (hidden if not yet settled), exactly as
+  the earlier sound-alike is fed today: the half bar one bar before, the one one bar after, and the later half
+  bar that names this one as its sound-alike (with how alike). `POINT=1`; off, the code path is f2's (identity
+  check: `once` on f2 gives the same line as before).
+  *Why.* Check 5: copying is calibrated exactly where the source is an input and 5-7 points short where it is not.
+  *Measures and rules, fixed now.* (i) `fill_copy.py`: all four sources within 2 points of the human at 15 / 50 /
+  85 / 97% hidden (f2: -5, -5, 0, -7). (ii) Written from nothing on the 382 validation charts, at random over 32
+  passes (`rand32`, two seeds; f2 beside it, same seeds): a bar as the one before at least 28% (human 33.4%; f2
+  about 19-21%), as its sound-alike at least 57% (60.9%), steps per human step 0.95-1.05 in every level band,
+  agreement at least 0.700 (today's rhythm stage 0.704; f2 0.694). (iii) `by=style`: 16ths on Hard charts within a
+  quarter of the human's in the four families (f2 at random passes this already; it must not be lost). Also
+  shown, no rule: `once`, `rand64`, `rand0` (one seed), `efade_0_32`.
+  *What each outcome means.* (i) and (ii) pass -> the order question is closed (random, nothing ranked); next is
+  the generator on VALIDATION songs against the cleaned pipeline there, and the test songs once more only at the
+  end. (i) passes, (ii) fails -> copying is right in plain sight but lost when starting from nothing: measure
+  `rand0`; if that passes it is the number of passes, if not the first draws need revising. (i) fails -> an input
+  is not enough; the longer training is next (f2 was still gaining at 5,000 of 6,000 steps, training and validation
+  loss level - not overfitted).
+  *Not closed by this:* f3's "more songs made no difference" was at equal, short training; a network that is still
+  gaining cannot show what more data is worth. That question reopens with the longer training.
+  *Cost:* 35 minutes of training, about 10 of scoring.
+- **f4, result (queue81; 11-17, 2:15 pm): rule (i) passes - handed its sources, the network copies as a human does;
+  rule (ii) fails - written from nothing it still repeats too little.** f2's recipe, data and 6,000 steps plus the
+  three inputs (35 minutes). Training, hidden half bars guessed exactly on validation: 76.0% with 15% hidden (f2
+  74.0), 70.5% with half hidden (70.0), 50.7% with all hidden (50.6) - the gain is where neighbours are in view.
+
+  | (i) source in view, human -> f4 (f2) | 15% hidden | 50% | 85% | 97% |
+  |---|---|---|---|---|
+  | the bar before | 48.0 -> 47.1 (43.5) | 48.4 -> 47.7 (43.5) | 48.3 -> 47.3 (42.9) | 48.0 -> 48.2 (43.1) |
+  | the bar after | 50.0 -> 48.4 (44.1) | 48.6 -> 48.0 (43.5) | 48.9 -> 48.5 (43.7) | 49.2 -> 49.0 (43.8) |
+  | the earlier sound-alike | 59.8 -> 58.8 (59.3) | 60.5 -> 59.7 (60.2) | 60.7 -> 60.3 (60.6) | 62.2 -> 62.3 (62.3) |
+  | a later sound-alike | 56.0 -> 56.8 (49.8) | 58.5 -> 57.9 (51.2) | 60.3 -> 59.5 (53.7) | 61.1 -> 62.2 (54.2) |
+
+  All sixteen cells within 1.6 points of the human (the rule: 2). Hard 16ths with the chart in view 10.4 -> 10.2%.
+
+  | (ii) written from nothing, 382 validation charts, two seeds | agreement | a bar as the one before (33.4%) | as its sound-alike (60.9%) | steps per human step by level band | judge |
+  |---|---|---|---|---|---|
+  | f2, at random, 32 passes | 0.690 | 21.0% | 50.9% | 1.08 / 1.01 / 0.93 / 0.87 | 0.814 |
+  | f4, at random, 32 passes | 0.687 | 23.6% | 51.7% | 1.06 / 1.01 / 0.93 / 0.85 | 0.797 |
+  | f4, at random, 64 passes | 0.682 | 24.2% | 52.8% | | 0.811 |
+  | f4, at random, one half bar a pass (one seed) | 0.692 | 25.8% | 53.9% | | 0.790 |
+  | f4, in one pass | 0.679 | 11.4% | 28.4% | | 0.969 |
+  | f4, by the place, 32 passes (shown, no rule) | 0.704 | 36.0% | 63.7% | | 0.726 |
+  | rule | 0.700 | 28% | 57% | 0.95-1.05 each | |
+
+  (ii) fails on every count, the exact sampler (one a pass) included, so by the plan it is not the number of
+  passes: **the first draws need revising.** (iii) Hard 16ths at random: official arcade 13.4 -> 12.1, ITG 6.9 ->
+  7.3, community 8.6 -> 7.5 pass; home versions 11.4 -> 5.6 fails (17 charts; f2 wrote 7.4 there, which also
+  fails the quarter - my "f2 passes this already" in the plan was wrong for that family; the whole training set's
+  home-version Hard charts carry 8.3%).
+  *Reading.* Copying is now right whenever the surroundings are a human's chart, at every share hidden. Written
+  from nothing the surroundings are the network's own first draws, each made blind and for its own place only; a
+  human's repeated bars are chosen to fit both places. A blind draw is a poorer thing to copy, the network
+  (rightly) copies it less, and the shortfall feeds itself. Ranking hid this by keeping only draws that agree.
+- **Plan: revise the chart after it is written (f4 with sweeps; queue82; written 11-17, 2:17 pm, before it runs).**
+  *What.* No training. f4 writes the chart at random over 32 passes as above; then K sweeps, each hiding a random
+  15% of the half bars again and drawing them anew with the other 85% in view (`sweep_15_K` in `fill2.py`). Nothing
+  is ranked; every half bar is redrawn about K x 0.15 times, each time in the setting where check (i) says the
+  network is calibrated - nearly the whole chart in view. K = 8, 16, 32, 64, two seeds; f2 with K = 32 beside it.
+  *Why.* The plan's branch for "(i) passes, (ii) fails". It is also the literal form of "shaped together": the
+  chart is gone over as a whole until it stops changing.
+  *Rules, fixed now* (at K = 32): a bar as the one before 28-38% (human 33.4), as its sound-alike 57-65% (60.9),
+  agreement at least 0.700, steps per human step 0.95-1.05 in every level band, Hard 16ths within a quarter of
+  the human's in at least the three families that pass now. And no runaway: K = 64 not more than 2 points above
+  K = 32 on either repeat measure (if it keeps climbing, the number of sweeps would be a dial tuned on these
+  charts, which is what I am trying to be rid of).
+  *What each outcome means.* All pass -> random order plus sweeps is the settling rule, nothing ranked; the
+  generator on validation songs is next. Repeats rise but run away -> the network's own fixed point over-repeats;
+  the remedy is in training (it has never seen its own charts), not a sweep count. Repeats do not rise -> the
+  shortfall is not the first draws; then the two things that still differ from check (i) - the style drawn at
+  random instead of the chart's own, and the easier chart being its own - are tested one at a time. f2 with
+  sweeps: expected to stay short (its copying is 5 points short even in plain sight); if it does not, the three
+  inputs were not needed.
+  *Cost:* about 15 minutes of GPU.
+- **Revision sweeps, result (queue82; 11-17, 2:26 pm): the repeats rise without anything ranked and without losing
+  the 16ths, but slowly, and two rules fail.** f4, written at random over 32 passes, then K sweeps of a random 15%;
+  382 validation charts, two seeds.
+
+  | | agreement | a bar as the one before (33.4%) | as its sound-alike (60.9%) | judge | 
+  |---|---|---|---|---|
+  | f4, no sweeps | 0.687 | 23.6% | 51.7% | 0.797 |
+  | f4, 8 sweeps | 0.695 | 24.6% | 53.6% | 0.794 |
+  | f4, 16 sweeps | 0.695 | 26.2% | 55.2% | 0.769 |
+  | f4, 32 sweeps | 0.692 | 28.4% | 57.4% | 0.755 |
+  | f4, 64 sweeps | 0.691 | 29.7% | 59.7% | 0.704 |
+  | f2, 32 sweeps | 0.694 | 22.9% | 54.0% | 0.770 |
+  | rule at 32 | 0.700 | 28-38% | 57-65% | |
+
+  At 32 sweeps: both repeat measures pass, by 0.4 points each. Agreement **fails** (0.692; sweeps do not move it).
+  Steps per human step by level band 1.03 / 0.99 / **0.94 / 0.88**: **fails** at the two top bands (no sweeps: 1.06
+  / 1.01 / 0.93 / 0.85). Hard 16ths: official arcade 13.4 -> 10.4, ITG 6.9 -> 6.9, community 8.6 -> 7.5 pass (home
+  versions 11.4 -> 6.5, as before). Runaway rule: from 32 to 64 sweeps the bar measure rises 1.3 points (pass), the
+  sound-alike measure 2.3 (fails by 0.3) - still below the human at 64, about 2 points gained per doubling, not
+  levelled off. f2 with sweeps stays short on the bar measure (22.9%), as predicted: the three inputs were needed.
+  *Reading.* Revision works in the direction the copying check said it would and costs nothing in rare rhythms,
+  but 64 sweeps (about 100 passes in all) still fall short of a human's repeats, and where it ends is unknown. Two
+  things it does not touch: agreement stays at 0.69 - where every network that listens for itself has sat today at
+  an honest draw (f1s 0.688 left to right, f2 0.690, f4 0.687-0.695), under the two-stage rhythm with the timing
+  network (0.704) - and dense charts come out thin (community Challenge 0.87 of the human's steps; with the
+  human chart in view 1.00). What the ranked orders added on top of this was a cooler draw.
+- **Plan: the two conditions that differ from the copying check (queue83; written 11-17, 2:30 pm, before it
+  runs).** The branch the last plan named. *What.* f4 at random over 32 passes (no sweeps, two seeds), three times:
+  told the human chart's OWN style instead of one drawn per song (`OWN=code`); given the HUMAN's easier chart
+  instead of its own (`OWN=below`); both. Agreement, repeats and steps per human step by level band. Neither is
+  available to the generator - this is a measurement of where the thin top levels and the 0.69 come from, not a
+  candidate. *What each outcome means.* The human's easier chart restores the top bands -> the shortfall compounds
+  up the chain of levels, and the order of writing levels (or what is passed between them) is the thing to
+  change. Its own style restores them -> how busy a chart is for its level is carried by the style, and a style
+  drawn at random per song is the wrong draw (it could be drawn per family and level, or the chart's busyness
+  taken from the song). Neither -> the network itself under-fills dense charts when it starts from nothing.
+  *Cost:* about 5 minutes.
+- **The two conditions, result (queue83; 11-17, 2:33 pm): the thin top levels are the STYLE DRAW, not the chain and
+  not the network.** f4 at random over 32 passes, two seeds, 382 validation charts (flag off reproduces the line of
+  2:15 pm).
+
+  | f4, at random, 32 passes | agreement | steps per human step, levels 1-5 / 6-9 / 10-13 / 14+ | 16ths at 10-13 / 14+ (human 25.2 / 39.0%) | a bar as the one before |
+  |---|---|---|---|---|
+  | style drawn at random per song (as the generator does) | 0.687 | 1.07 / 1.02 / **0.94 / 0.84** | 21.4 / 30.5 | 23.6% |
+  | told the human chart's own style | 0.708 | 0.96 / 1.02 / 1.03 / 0.98 | 26.4 / 38.9 | 25.2% |
+  | given the human's easier chart | 0.704 | 1.06 / 1.02 / 0.94 / 0.83 | 21.7 / 30.5 | 23.9% |
+  | both | 0.723 | 0.96 / 1.03 / 1.03 / 0.98 | 27.2 / 38.7 | 25.7% |
+
+  The style is one of 8 kinds of chart, found by grouping training charts on how they differ from the average
+  chart of their difficulty (b10). It carries how busy a chart is FOR ITS DIFFICULTY - and "Challenge" runs from
+  level 9 to 19, so a level-16 chart is nearly always one of the busy kinds. Drawing the kind by its overall
+  share, whatever the level, hands a level-16 chart an average kind and it comes out thin (0.84), and a level-3
+  chart comes out a little full (1.07). Neither of these two conditions is available to the generator; what is
+  available is the level. (The two-stage pipeline makes the same draw; its density dial covers the step count.
+  This may be part of "inconsistent difficulty" in Skye's play report: not tested.)
+- **Plan: draw the style for the level, or tell none (queue84; written 11-17, 2:37 pm, before it runs).** *What.*
+  Two ways the generator could do it, both from what it has: (A) the style drawn from the TRAINING charts of the
+  same family of releases, difficulty and level (their counts; fewer than 20 charts -> the same difficulty and
+  level in any family -> the overall share) - `CODE=level`; (B) no style told at all (`CODE=none`; the network was
+  trained with the style withheld 15% of the time), so a chart takes its texture from the song, the level and
+  its own first draws. f4 at random over 32 passes, two seeds, by level band; then the better one with 32 sweeps
+  and by family and difficulty.
+  *Rules, fixed now.* Steps per human step 0.95-1.05 in every level band; 16ths at levels 10-13 and 14+ within
+  15% of the human's; agreement not under 0.687 (the random draw). Agreement at least 0.700 remains the bar for
+  "level with today's rhythm stage" and is reported.
+  *What each outcome means.* (A) or (B) passes -> that is how the generator chooses, and the generator test on
+  validation songs is next (f4, at random, sweeps). Both fail the bands -> within a level, how busy a chart is
+  depends on the song more than on the level; then the style has to be read from the song (a small trained
+  predictor), or the network told how busy to be in plain terms. *Cost:* about 8 minutes.
+- **The style draw, result (11-17, 2:41 pm): drawn for the level, the step counts are right at every level.** f4,
+  two seeds, 382 validation charts.
+
+  | f4 | agreement | steps per human step, levels 1-5 / 6-9 / 10-13 / 14+ | 16ths at 6-9 / 10-13 / 14+ (human 7.7 / 25.2 / 39.0%) | a bar as the one before (33.4%) | as its sound-alike (60.9%) | judge |
+  |---|---|---|---|---|---|---|
+  | one style per song by overall share, at random 32 passes | 0.687 | 1.07 / 1.02 / 0.94 / 0.84 | 8.0 / 21.4 / 30.5 | 23.6% | 51.7% | 0.797 |
+  | (A) drawn for family, difficulty and level | 0.694 | 1.03 / 1.01 / 1.04 / 0.96 | 7.6 / 26.8 / 35.9 | 24.2% | 53.0% | 0.796 |
+  | (B) no style told | 0.698 | 1.04 / 1.02 / 1.01 / **0.90** | 8.5 / 25.5 / 34.7 | 23.3% | 51.6% | 0.807 |
+  | (A) and 32 sweeps | 0.694 | 1.03 / 1.00 / 1.02 / 0.96 | 7.1 / 25.1 / 36.5 | 28.2% | 58.2% | 0.747 |
+
+  (A) passes its three rules; (B) misses the top band (15 charts a seed). Why it works, from the training charts:
+  community Challenge at level 17 is style 4 in 90% of 61 charts and at level 14 in 63% of 81; style 4's overall
+  share is 16%. With (A) and sweeps, Hard 16ths by family: official arcade 13.4 -> 12.3, community 8.6 -> 9.9, ITG
+  6.9 -> 5.1, home versions 11.4 -> 4.8 (as before; not chased). Agreement stays under the 0.700 bar.
+  *Known and left:* a song's neighbouring difficulties share a style in 40.8% of 9,864 training pairs; drawn each
+  on its own from its level's table they would in 21.9%. (A) draws each chart on its own.
+- **Plan: the whole generator again, on VALIDATION songs (g3; queue84; written 11-17, 2:45 pm, before it runs).**
+  *What.* `src/endtoend.py 62 val` (62 of the 64 official-arcade validation songs), seeds 0-2, twice: the cleaned
+  pipeline exactly as `dwn` was run on the test songs (b11s, the feel dial, loudness push 1.0); and the generator
+  with its rhythm stage replaced by f4 (`e2e_fill.py`): style drawn for the level (`CODE=level`), written at random
+  over 32 passes, then 32 sweeps of a random 15% (`sweep_15_32`), style once. As g1: no sound-start filter, no
+  loudness push, no density dial, no stamina budget; nothing ranked. The measuring scripts take `SPLIT=val` (on
+  the test songs they give the lines of queue80 unchanged).
+  *Why validation songs.* The test songs have been looked at twice for this stage and I changed the method in
+  answer both times. This is the development test; a held-out look comes after it, once.
+  *Honest notes.* The order, the sweeps and the style draw were chosen on these songs' rhythm-only scores, so the
+  fill-in side has seen them; the cleaned pipeline's feel dial was fitted on validation songs too (R-dial, 11-16);
+  the whole-chart critic picked its best round on 53 validation songs. "Same-tempo songs" for the counts are here
+  by rule (one human tempo, ours within 4%) instead of the hand-made list of four.
+  *Rules, fixed now - g1's six,* the yardstick for "by chance" being what the cleaned pipeline's three seeds
+  differ by: (a) overlap not lower by more than that gap; (b) steps per human step 0.95-1.05 for each difficulty
+  group; (c) judge and critic not worse by more than the gap; (d) charts with a long rest not more than the
+  cleaned pipeline's by more than the gap; (e) bars written as their sound-alike higher than the cleaned
+  pipeline's at levels 10-13 and 14+; (f) longest fast stream at the easier levels not above it by more than the
+  gap. Also read: 16ths on Hard and Challenge against the human and the cleaned pipeline.
+  *What I expect.* (b) and (d) pass; 16ths at Hard near the cleaned pipeline's or above; (a) at risk (rhythm alone
+  0.694 against 0.704, and no cooler draw now); (c) the judge better than g2's but I do not know if level; (e)
+  unknown - g2 was far under.
+  *What each outcome means.* All six -> the rhythm stage can be replaced; one held-out look, then full-length
+  songs and the browser. Only (a) short, by little -> a trade to put to Skye (a little less overlap with one
+  human's choices for four rules fewer, fewer long gaps). (c) or (e) fail -> a chart written from nothing still
+  does not hold together as a human's does, sweeps or not; then the network has to be trained on charts in the
+  state it meets when writing (its own half-written ones), which is the next thing in the literature I listed
+  (revision trained in, not bolted on).
+  *Cost:* about 30 minutes of GPU.
+- **FRONTIER (11-17, 2:55 pm; Skye, 2:45 pm: "I want to make sure we aren't losing a lot of ground at other
+  things. Model that distinguishes our charts from humans. I want to find architecture that runs relatively
+  efficiently and scales with more data and accurately reflects human things while still being fun in the ways we
+  talked about.").** Skye's four headings are the scoreboard from here; the first is a veto, not one rule of six.
+  *1. Told from a human? - we HAVE been losing ground, and my rules let it through.* Everything on one harness
+  (382 validation charts, rhythm written from nothing, the detector on rhythm measures, 0.5 = cannot tell):
+
+  | rhythm written by | detector | agreement | a bar as the one before (33.4%) | as its sound-alike (60.9%) | favourites (69.9%) | network passes per chart |
+  |---|---|---|---|---|---|---|
+  | today's two stages, left to right (base) | **0.643** (seeds 0.034 apart) | 0.704 | 31.0% | - | 68.0% | 1 per half bar (cheap: only the newest goes through) |
+  | left to right, own ears (f1s, 6,000 steps, the morning's pilot) | 0.683 (0.031) | 0.688 | 32.4% | 57.9% | 68.2% | the same |
+  | fill-in f4, by the place, 32 passes | 0.726 | 0.704 | 36.0% | 63.7% | 70.4% | 32 whole-chart passes |
+  | fill-in f4, at random + 64 sweeps | 0.704 | 0.691 | 29.7% | 59.7% | 65.9% | 96 |
+  | fill-in f4, style for the level, at random + 32 sweeps | 0.747 | 0.694 | 28.2% | 58.2% | 63.0% | 64 |
+  | fill-in f2, by the draw, 16 passes (this morning's "passes all four") | 0.77 (one seed) | 0.717 | 33.3% | 64.9% | 71.3% | 16 |
+
+  In the generator on the test songs the same order: cleaned pipeline 0.691, g1 0.742, g2 0.803. What gives the
+  fill-in charts away there, in human spreads (ours minus the human chart of the same song, 24 rhythm measures;
+  the cleaned pipeline's largest is +0.28): g1 is too EVEN - spread of steps per bar -0.34, change from bar to bar
+  -0.30, 16ths -0.29, busiest bar against average -0.24; g2 too UNREPEATED - bars repeating an earlier bar -0.37,
+  different rhythms per 100 bars +0.29, 16ths -0.24. The whole-chart critic leaned the other way (0.579 / 0.586
+  against 0.606), and I let that offset it. It does not: the critic is one network's opinion, the detector is
+  the thing Skye named.
+  *What today's work on the fill-in network amounts to.* Twelve orders, three inputs, sweeps, the style draw: all
+  to get a chart written in arbitrary order to repeat itself like a human's - which both left-to-right networks do
+  untouched (31-32% against 33.4%, favourites 68% against 70%), because left to right every draw is exact: the
+  chart so far is always the true condition, nothing is ranked, nothing needs revising. The fill-in network's
+  real gains in the generator - a third of the long gaps, steps following the song's intensity with no loudness
+  push, a step on beat 1 where a line enters - are what a network gets from HEARING THE SONG ITSELF with no timing
+  network or filter in front of it; none of them needs the chart to be written out of order. (Inferred, not yet
+  tested: f1s has never been in the generator.)
+  *2. Efficient.* Left to right: the song is heard once, then one small step per half bar. Fill-in with sweeps:
+  64-96 whole-chart passes per level. On the GPU both are seconds; in a browser the second is the whole budget.
+  *3. Scales with data.* Open. f3 (6,611 songs against 4,152) was at 6,000 steps where every network is still
+  gaining; to be run on whichever design leads, long.
+  *4. Fun (the play report).* Long gaps, strong sounds without a step, similar sections alike, entries, freezes:
+  `play_measures.py`, on every generator test.
+  *Options now.* (A) fill-in + sweeps (the day's line; behind on 1 and 2). (B) **hear the whole song at once,
+  write left to right:** two layers in which every half bar hears every other one's sound and sees the WHOLE
+  easier chart, then four layers that write in order, each draw exact; the bar before and the earlier
+  sound-alike handed in as inputs (f4's lesson); the style drawn for the level. "Shaped together" on the side it
+  can be had for free: the whole song is in view before the first step is written. Different from f1s in what it
+  can see (f1s hears this half bar and the next, and the easier chart only up to here), not in a setting. (C) A
+  left-to-right draft revised by the fill-in network (`rev`, this morning: 0.719 but repeats 50%): parked. (D) The
+  two-stage pipeline as it is: the reference every candidate must not lose to.
+  *Choice:* B, the cheapest test that could move all four headings at once.
+- **Mistake found while building B (43): the plain settling ways ignored the style weight.** `once`, `rand<N>`,
+  `conf<N>`, `ltr<N>` go through `fill.decode`, whose style weight defaulted to 1.5; `GUIDE=1` only reached the ways
+  written in `fill2.py`. So every "at random" row of today is with the style counted 1.5 times, and the sweeps
+  rows beside them once. What stands: the comparisons among plain ways (the two conditions, the style for the
+  level - and the level fix shows at weight 1 too: sweeps 1.03 / 1.00 / 1.02 / 0.96 against 1.03 / 0.99 / 0.94 /
+  0.88). What does not: "no sweeps 23.6% -> 32 sweeps 28.4%" compares two weights. Fixed (the plain ways take
+  `GUIDE`); the clean row (`sweep_15_0`) is in queue85.
+- **Plan: B (f5; queue85, behind g3; written 11-17, 3:00 pm, before it trains).** *What.* (1) No training: f1s
+  through the harness with the style drawn for the level (its top levels were thin this morning, 0.90 / 0.83 -
+  the fault found at 2:33 pm). (2) f4 at random at style weight 1, no sweeps (the clean row). (3) f5: f2's data
+  and 6,000 steps, `LTR=1 POINT=1` (checked on the processor: rewriting half bars 40 onwards changes no score at
+  half bars 0-40, and does at 41). Then `fill_copy.py` (the bar before, the earlier sound-alike) and the 382
+  validation charts written left to right (`write`), two seeds, style for the level and style by overall share,
+  by level band and by family.
+  *Rules for f5, fixed now* (style for the level, weight 1): detector not above 0.683 (f1s; the goal is today's
+  0.643); agreement at least 0.700; a bar as the one before 28-38% and as its sound-alike 57-65%; steps per human
+  step 0.95-1.05 in every level band; Hard 16ths within a quarter of the human's in three families; copying
+  within 2 points of the human with the chart in view.
+  *What each outcome means.* All pass -> B goes into the generator on the validation songs beside g3 and the
+  cleaned pipeline, then the long training on both data sizes (heading 3). Level with f1s on agreement and
+  detector -> hearing the whole song adds nothing to a left-to-right writer at this training length; B is then
+  still the cheaper equal of f1s, and what separates own ears from the timing network (0.69 against 0.704) has
+  to be looked for in the listening layers or in training length, not in the design of the writer. Worse than
+  f1s -> the split into two and four layers costs more than the hearing gives; try 2 + 6 before dropping it.
+  *Cost:* 35 minutes of training, about 25 of scoring (the prototype pushes the whole network through for every
+  half bar; a kept version would not).
+- **The fill-in generator on validation songs, result (g3; queue84; 11-17, 3:12 pm): two rules of six, and it
+  fails the veto.** 62 official-arcade validation songs, 236 charts, seeds 0-2; f4, style for the level, at random
+  + 32 sweeps, against the cleaned pipeline on the same songs. (`play_measures.py` stopped on a chart whose level
+  is off the 1-19 scale; fixed to skip such charts and rerun - the generator writes none.)
+
+  | three-seed mean | cleaned pipeline | fill-in generator (g3) | the cleaned pipeline's seeds differ by | rule |
+  |---|---|---|---|---|
+  | **detector: judge / its rhythm part** | 0.713 / 0.702 | **0.791 / 0.780** | 0.039 | (c) **fails** |
+  | whole-chart critic | 0.606 | 0.586 | 0.032 | (c) fine |
+  | overlap (of our steps on a human step / of the human's written) | 0.726 (0.745 / 0.721) | **0.697** (0.747 / 0.673) | 0.015 | (a) **fails** |
+  | steps per human step, Beginner-Easy / Medium / Hard / Challenge | 0.97 / 0.99 / 0.96 / 0.98 | **0.87 / 0.94 / 0.91 / 0.89** | 0.03 | (b) **fails** everywhere |
+  | charts of 236 with a rest over 6 s / 8 s / 10 s | 12.7 / 5.0 / 1.0 | 8.7 / 2.3 / 1.3 | 6 / 2 / 2 | (d) pass (one seed had 16) |
+  | bars written as the bar that sounds most alike, levels 10-13 / 14+ (human 80 / 63%) | 60 / 52% | **43 / 35%** | | (e) **fails** |
+  | longest unbroken fast stream, up to Medium (human 1.67) | 1.88 | 2.31 | 0.44 | (f) pass, just |
+  | steps on 16th notes, Hard / Challenge (human 10.0 / 17.3%) | 7.8 / 13.7% | 8.7 / 14.1% | | the one gain |
+  | bars that repeat an earlier bar's rhythm, up to Medium / Hard up (human 26.0 / 29.9) | 24.3 / 30.0 | **16.2 / 18.9** | | |
+  | different bar rhythms per 100 bars (human 15.6 / 40.8) | 17.4 / 39.0 | **24.8 / 53.6** | | |
+  | strong sounds left without a step, by level band (human 71 / 43 / 24 / 11%) | 73 / 44 / 23 / 16 | 75 / 47 / 27 / 14 | | |
+
+  The 16ths are right for the first time (nothing ranked, the style for the level). Everything else that
+  matters is worse than the cleaned pipeline: easier to tell from a human, too few steps at every difficulty,
+  half the human's consistency on similar sections. And worse than the same network on the rhythm-only harness
+  (steps 1.03 / 1.00 / 1.02 / 0.96 there, 0.87-0.94 here; a bar as the one before 28% against the human's 33%
+  there, 16-19 against 26-30 here) - something in the generator's setting costs it more, not found (candidates:
+  the note-value and chart-extent masks pushing chances onto emptier rhythms and the sweeps feeding on that; our
+  grid on the 25 of 62 songs without one steady matched tempo - though the 37 same-tempo songs are thin too).
+  *Verdict by the plan:* "(c) or (e) fail -> a chart written from nothing still does not hold together." Option A
+  is parked on this and on the frontier table of 2:55 pm. The masks are shared with whatever goes into the
+  generator next, so their cost is measured there (B, with and without the style for the level).
+- **Plan: today's rhythm stage against the timing network alone, in the whole generator (queue86; written 11-17,
+  3:20 pm, before it runs).** Skye, 3:15 pm: "compare the best only rhythm model from today (top row of the table)
+  to the best timing only model. The difference is the output variable. How do they compare on all the things we
+  are measuring?" *The two, exactly.* Both start from the same timing network (v3e), which scores every moment of
+  the song for how likely a step is at each level, and the same beat tracker, grid, arrows (a4), freeze lengths
+  (h1), songs and seeds. RHYTHM (`dwn`, done in queue84): those scores at the 24 positions of each half bar go into
+  the rhythm network b11s, which picks the half bar's whole rhythm from a stock of 731 human rhythms, left to
+  right, easiest level first, each level seeing the one below; feel dial, loudness push 1.0. TIMING ALONE (`tim`):
+  the step-by-step chooser (`runs/rhythm.pkl`, the path shipped until 11-14, the 0.769 / 0.789 one) picks step or
+  no step at each moment, each choice knowing the earlier ones; hardest level first, each easier level choosing
+  among the steps of the one above; its bias moved per chart until the chart has its level's typical density,
+  never adding a step where nothing audibly starts; no loudness push (its default, off since 11-14: it made the
+  judge worse there). `src/endtoend.py 62 val keep=true bars= seed=0..2`.
+  *Measures:* every one of queue84, and the minutes each run of 62 songs takes (alone on the GPU, one after the
+  other in the queue).
+  *What each outcome means.* Timing alone higher on overlap and worse on the detector and on consistency (as on
+  11-14 with older code: 0.769 against 0.711, judge 0.905 against 0.844) -> the trade still stands with today's
+  code and measures, and the rhythm network is earning its place. Timing alone level or better on the detector and
+  on sound-alike bars -> the rhythm network does not earn its place in today's pipeline; that would be one network
+  and its rules fewer, and the comparison for every new design changes. Nothing here changes what runs now; it is
+  a measurement. *Cost:* about 12 minutes of GPU after queue85, and the measures.
+- **Rhythm network against the timing network alone, the rhythm-only harness (11-17, 3:21 pm; `timing_alone.py`, the
+  processor, nine seconds for the timing rows and three minutes for the network).** The same 382 validation charts
+  of 120 songs, human grids, the human chart's extent; the top row reproduces free_run.py's line exactly (0.704,
+  judge 0.643, 32.9%, 31.0%). The timing rows read the timing network's chance at each position for the chart's
+  level, stored with the data; no network after it. Two seeds (the timing rows that draw nothing are the same on
+  both).
+
+  | | agreement (ours on a human step / the human's written) | detector (0.5 = cannot tell) | steps per human step, levels 1-5 / 6-9 / 10-13 / 14+ | a bar as the one before | a half bar as its sound-alike | favourites | 16ths by band | off the 16th grid by band |
+  |---|---|---|---|---|---|---|---|---|
+  | human | | | | 33.4% | 60.9% | 69.9% | 0.3 / 7.7 / 25.2 / 39.0 | 0.0 / 3.1 / 5.4 / 3.8 |
+  | **rhythm network** (s_base: the timing chances in, one of 731 half-bar rhythms out) | 0.704 (0.716 / 0.710) | **0.643** | 1.03 / 0.99 / 0.96 / 0.89 | 31.0% | **58.0%** | 68.0% | 0.9 / 7.6 / 22.9 / 32.4 | 0.1 / 2.7 / 4.2 / 1.6 |
+  | timing alone, its surest positions, as many as the human has (TOLD the count) | **0.774** (0.775 / 0.774) | 0.826 | 1.00 everywhere (by construction) | 29.4% | 49.1% | 66.1% | 0.1 / 3.3 / 23.8 / 37.9 | 1.8 / 3.5 / 4.6 / 3.8 |
+  | timing alone, as many as the level's typical chart (what a generator can know) | 0.738 (0.766 / 0.736) | 0.948 | 1.01 / 0.96 / 0.80 / 0.85 | 26.9% | 45.9% | 63.8% | 0.2 / 2.0 / 15.2 / 31.7 | 2.7 / 3.6 / 4.7 / 2.4 |
+  | timing alone, every position at chance 0.5 or more | 0.685 (0.840 / 0.609) | 0.897 | 0.69 / 0.76 / 0.88 / 0.88 | 31.8% | 50.1% | 61.4% | 0.0 / 2.5 / 22.9 / 34.0 | 0.3 / 2.1 / 4.0 / 1.2 |
+  | timing alone, each position drawn at its chance | 0.602 (0.674 / 0.552) | 0.996 | 0.79 / 0.82 / 0.86 / 0.86 | 6.9% | 18.9% | 35.4% | 0.9 / 7.6 / 25.3 / 33.6 | 7.3 / 9.0 / 8.4 / 7.2 |
+
+  *Reading.* With the same ears, choosing moment by moment gives the higher agreement (0.738 knowing only the level,
+  0.774 told the count) and a chart far easier to tell from a human's (0.948 / 0.826 against 0.643). What the
+  moment-by-moment choice lacks is what the detector and Skye's "similar sections" complaint are about: half bars
+  written as their sound-alike 46-49% against 58% (human 61%), fewer repeated bars, 16ths at levels 6-9 at under
+  half the human's (2.0-3.3% against 7.7%). Its chances are not meant to be drawn one by one (0.602, 0.996): they
+  are an average over charters, and "the most likely moments" is the average charter, not a charter (two human
+  charts of one song overlap about 0.70). The output variable decides it: a whole rhythm chosen with the chart so
+  far in view carries the shape; independent moments carry the timing. These are stand-ins for the generator's
+  step-by-step chooser, which also remembers its choices and is moved to each level's density; queue86 runs the
+  real one.
+- **B (f5), result (queue85; 11-17, 4:01 pm): every rule passes - the first network with its own ears, no timing
+  network in front of it, that is level with today's rhythm stage on agreement AND on the detector.** f2's data and
+  6,000 steps, `LTR=1 POINT=1`: two layers hear the whole window of the song and see the whole easier chart, four
+  write left to right with the bar before and the earlier sound-alike handed in. 382 validation charts, two seeds,
+  style weight 1.
+
+  | | agreement | detector | steps per human step, levels 1-5 / 6-9 / 10-13 / 14+ | a bar as the one before (33.4%) | as its sound-alike (60.9%) | favourites (69.9%) | 16ths by band (0.3 / 7.7 / 25.2 / 39.0) |
+  |---|---|---|---|---|---|---|---|
+  | today's rhythm stage (s_base, timing network in front) | 0.704 | 0.643 | 1.03 / 0.99 / 0.96 / 0.89 | 31.0% | 58.0% | 68.0% | 0.9 / 7.6 / 22.9 / 32.4 |
+  | left to right, own ears (f1s), style for the level | 0.694 | 0.685 | (0.98 overall) | 32.2% | 58.8% | 67.0% | |
+  | **f5, style for the level** | **0.705** | **0.647** (seeds 0.017 apart) | **1.02 / 1.01 / 1.04 / 0.98** | 35.7% | 59.4% | 69.5% | 0.4 / 7.3 / 26.5 / 40.7 |
+  | f5, style by overall share | 0.703 | 0.653 | (1.00 overall) | 35.0% | 57.6% | 69.2% | |
+  | rule | 0.700 | 0.683 | 0.95-1.05 | 28-38% | 57-65% | | |
+
+  Copying with the human's chart before it in view: the bar before 48.4 -> 48.6%, the earlier sound-alike 60.4 ->
+  59.9% (rule: within 2). Hard 16ths by family: official arcade 13.4 -> 10.7, ITG 6.9 -> 7.4, community 8.6 -> 8.0
+  pass; home versions 11.4 -> 6.0 (as every network today). Top levels no longer thin (0.98, 16ths 40.7 against
+  39.0) - at the rhythm stage's 0.89 / 32.4 this was a gap nobody had named.
+  *Training.* Best round 3,500 of 6,000: hidden half bars guessed 71.9% at 3,000, 72.0% from 4,000 on, while the
+  training loss kept falling (0.80 -> 0.69). At 4,152 songs it has learned what this data holds by about 3,500
+  steps; that makes it the right network for the data question (heading 3), which f2/f3 could not answer.
+  *Cost.* Writing: 152 s a seed for 382 charts here, because the prototype pushes the whole network through for
+  each half bar; the rhythm stage remembers what the backwards-only layers made of the earlier half bars and pushes
+  only the newest (33 s a seed). The same applies to f5's four writing layers; the two hearing layers run once.
+  *Fixed after the run:* `write` settled a chart's windows of 256 half bars side by side, so a window's first half
+  bar did not follow the one before it; now one window after another (charts here: 97% in one window).
+- **Plan: f5 in the whole generator on the validation songs (g4; queue87, behind queue86; written 11-17, 4:05 pm,
+  before it runs).** Exactly g3 with `FILL=f4 ... WAY=sweep_15_32` replaced by `FILL=f5 WAY=write`, style for the
+  level, weight 1; seeds 0-2, the 62 validation songs; against the cleaned pipeline (`dwn0-2`) and timing alone
+  (`tim0-2`, queue86) on the same songs. As g1/g3: no sound-start filter, no loudness push, no density dial, no
+  stamina budget; still from the timing network: where the chart starts and ends (its sure moments at the hardest
+  level). *Rules, fixed now:* g1's six against `dwn`, the detector first: (c) judge not worse than `dwn` by more
+  than what dwn's seeds differ by (0.039; dwn 0.713) - the veto; (a) overlap not lower by more than 0.015; (b)
+  steps per human step 0.95-1.05 for each difficulty; (d) long rests not more than dwn's by more than the gap;
+  (e) bars written as their sound-alike higher than dwn's at levels 10-13 and 14+; (f) the longest fast stream at
+  the easier levels not above dwn's by more than the gap. *What each outcome means.* All six -> f5 replaces the
+  rhythm stage and the rules 20, 24, 32, 37 with it; next the data question (f6), then one held-out look on the
+  test songs, then speed and the browser. Passes on rhythm-only but fails in the generator (as f4 did) -> the
+  generator's setting costs it something; the first suspects are the note-value mask and the chart-extent mask
+  (`e2e_fill.py`), measured by switching each off. *Cost:* the 2-song trial, then about 8 minutes a seed (the
+  uncached writer), the measures: about 40 minutes.
+- **Plan: does f5 scale with data? (f6; queue88, behind queue87; written 11-17, 4:12 pm, before it trains).**
+  Skye's third heading. *What.* f5's recipe exactly (`LTR=1 POINT=1`), on 22,290 charts of 6,611 songs (`WIDE=1`: the
+  4,152 songs of f5 and the 2,459 of the fan packs, as f3) for 12,000 steps (about 70 minutes). Scored on the
+  standard validation charts (382, as everything today) and on the wider panel (`valx`: 462 charts of 137 songs
+  only the wider set has), two seeds, style for the level, weight 1; f5 beside it on both, rerun with the window
+  fix. *Why now and not with f2/f3.* f5 stopped gaining on validation at about 3,500 steps while its training loss
+  kept falling: it has learned what 4,152 songs hold. f2/f3 were still gaining when they stopped, so f3 could not
+  answer this. *Not separated:* f6 has twice the steps; f5's own curve (flat from 4,000 to 6,000) says more steps on
+  the same songs add nothing, so a gain is read as the data's. *Rules, fixed now.* Scales: hidden half bars
+  guessed at least 72.5% (f5 72.0%) AND, written from nothing on the standard charts, agreement at least 0.710 or
+  the detector at most 0.630 (f5 0.705 / 0.647), and not worse on the wider panel by more than the seeds differ.
+  *What each outcome means.* Scales -> the design is data-hungry and the data at hand is not used up; train on
+  everything, and the next lever is more songs. No gain -> at this size the network, not the data, is the limit:
+  the capacity check next (the same with twice the width or depth). Worse on the standard charts but better on the
+  wider panel -> the fan packs pull it towards their own style; the release (`pack`) input should carry that, and
+  how it is drawn in the generator matters. *Cost:* about 85 minutes of GPU.
+- **Rhythm stage against the timing network alone in the whole generator, result (queue86; 11-17, 4:14 pm).** 62
+  validation songs, 236 charts, seeds 0-2 each; the rhythm stage = `dwn0-2` (queue84), timing alone = `tim0-2`.
+
+  | three-seed mean | rhythm stage | timing alone | human | dwn's seeds differ by |
+  |---|---|---|---|---|
+  | **detector: judge / rhythm part / arrow part** (0.5 = cannot tell) | **0.713 / 0.702** / 0.599 | 0.856 / 0.865 / 0.602 | | 0.039 |
+  | whole-chart critic | 0.606 | 0.577 | | 0.032 |
+  | overlap (of our steps on a human step / of the human's written) | 0.726 (0.745 / 0.721) | **0.775** (0.784 / 0.776) | (two humans about 0.70) | 0.015 |
+  | **two draws of the same song: their steps overlap** | **0.763** | 0.999 (74% of charts identical) | | |
+  | steps per human step, B-E / Medium / Hard / Challenge | 0.97 / 0.99 / 0.96 / 0.98 | 0.97 / 1.00 / 0.98 / 1.03 | | 0.03 |
+  | charts of 236 with a rest over 6 s / 8 s / 10 s | **12.7 / 5.0 / 1.0** | 19.3 / 9.3 / 3.0 | | 6 / 2 / 2 |
+  | bars written as the bar that sounds most alike, levels 1-5 / 6-9 / 10-13 / 14+ | **70 / 60 / 60 / 52%** | 69 / 45 / 48 / 33% | 75 / 68 / 80 / 63% | |
+  | strong sounds left without a step, by band | 73 / 44 / 23 / 16% | **71 / 40 / 16 / 5%** | 71 / 43 / 24 / 11% | |
+  | at an entry, the rhythm changes from the bar before, levels 1-5 / 14+ | 59 / 84% | 47 / 90% | 63 / 82% | |
+  | 16ths, Medium / Hard / Challenge | 2.8 / 7.8 / 13.7% | 2.5 / 6.0 / 10.0% | 2.1 / 10.0 / 17.3% | |
+  | steps per bar, how alike a bar is to the next, up to Medium / Hard up | 0.25 / 0.34 | 0.36 / 0.40 | 0.17 / 0.26 | |
+  | rests of 2+ beats per 100 beats, Hard up | **2.89** | 1.67 | 3.37 | |
+  | longest fast stream, Hard up / up to Medium | 25.6 / 1.88 | 32.0 / 1.41 | 36.3 / 1.67 | |
+  | bars repeating an earlier bar, up to Medium / Hard up | 24.3 / 30.0 | 23.8 / 29.1 | 26.0 / 29.9 | |
+  | freezes per 100 steps, up to Medium / Hard up | 6.0 / 5.9 | 5.8 / 5.4 | 5.1 / 4.4 | |
+  | minutes for 62 songs (everything, GPU, alone) | 3.3 | 2.7 | | |
+
+  *Reading.* Timing alone wins overlap (+0.05); it LOSES on long rests (19 charts against 13); it wins on strong
+  sounds hit (it hits more than the human at Hard up, 5% missed against 11%), and is 20% faster. It loses
+  the detector by 0.14 - the whole of it in the rhythm measures, arrows equal - and the play-report yardsticks
+  that are about shape: similar sections alike (33-48% at the hard levels against 52-60%, human 63-80%), rests
+  inside hard charts (1.67 against 2.89, human 3.37), bar-to-bar evenness. And it writes the SAME chart every
+  time (two draws overlap 0.999) where the rhythm stage varies as much as two human charters do (0.763 against
+  about 0.70). The critic leans to timing alone, as it leaned to the fill-in charts: it rewards being near the
+  average, and is not the yardstick. Same picture as the rhythm-only harness and as 11-14. The rhythm network earns
+  its place; the output variable is the difference.
+- **f5 in the whole generator, result (g4; queue87; 11-17, 4:35 pm): better than the cleaned pipeline on the
+  detector, with four rules gone; two rules of six by the letter.** 62 validation songs, 236 charts, seeds 0-2.
+
+  | three-seed mean | cleaned pipeline (dwn) | timing alone (tim) | **f5 (g4)** | human | rule |
+  |---|---|---|---|---|---|
+  | **detector: judge / rhythm part / arrow part** | 0.713 / 0.702 / 0.599 | 0.856 / 0.865 / 0.602 | **0.678 / 0.640** / 0.626 | | (c) pass, better |
+  | whole-chart critic | 0.606 | 0.577 | **0.569** | | (c) pass |
+  | overlap | 0.726 | 0.775 | 0.699 | | (a) **fails** (by 0.027; gap 0.015) |
+  | steps per human step, B-E / Medium / Hard / Challenge | 0.97 / 0.99 / 0.96 / 0.98 | 0.97 / 1.00 / 0.98 / 1.03 | **0.92** / 0.97 / **0.94** / 0.98 | | (b) **fails** at B-E, Hard by 0.01 |
+  | charts with a rest over 6 s / 8 s / 10 s | 12.7 / 5.0 / 1.0 | 19.3 / 9.3 / 3.0 | **6.3 / 3.0 / 2.0** | | (d) pass, halved |
+  | bars as their sound-alike, 1-5 / 6-9 / 10-13 / 14+ | 70 / 60 / 60 / 52% | 69 / 45 / 48 / 33% | 73 / 59 / **52 / 42%** | 75 / 68 / 80 / 63% | (e) **fails** |
+  | longest fast stream, up to Medium | 1.88 | 1.41 | **2.97** | 1.67 | (f) **fails** |
+  | 16ths, Medium / Hard / Challenge | 2.8 / 7.8 / 13.7% | 2.5 / 6.0 / 10.0% | 3.0 / **9.1 / 16.0%** | 2.1 / 10.0 / 17.3% | |
+  | steps per bar, how alike a bar is to the next, up to Medium / Hard up | 0.25 / 0.34 | 0.36 / 0.40 | **0.16 / 0.28** | 0.17 / 0.26 | |
+  | favourites at Hard up | 56.9% | 55.5% | **47.4%** | 45.9% | |
+  | rests of 2+ beats per 100 beats, Hard up | 2.89 | 1.67 | **3.20** | 3.37 | |
+  | bars repeating an earlier bar, Hard up | 30.0 | 29.1 | 24.8 | 29.9 | |
+  | steps inside runs of 5+ fast steps, Hard up | 6.8% | 5.2% | 10.5% | 7.8% | |
+  | strong sounds left without a step, by band | 73 / 44 / 23 / 16 | 71 / 40 / 16 / 5 | 74 / 45 / 25 / 13 | 71 / 43 / 24 / 11 | |
+  | minutes for 62 songs | 3.3 | 2.7 | 5.1 (uncached writer) | | |
+
+  *Reading.* On the thing Skye named first, f5 is the best pipeline yet (0.678; the rhythm part 0.640 against
+  0.702), and on most shape measures it sits on the human where the cleaned pipeline does not (evenness from bar to
+  bar, favourites, rests in hard charts, 16ths). Its losses: overlap 0.027 under (the cleaned pipeline's
+  sound-start filter, loudness push and density dial were tuned for overlap, and f5 has none of them); steps at
+  Beginner-Easy; copying at the hard levels (52 / 42% where on human grids it copied at the rhythm stage's rate -
+  not explained); short fast bursts at the easy levels (the stamina budget's job).
+  *Where the Beginner-Easy steps go (diagnosis, the processor, a minute).* Per difficulty, f5 starts and ends its
+  charts where the cleaned pipeline does (+0.4 s / -0.3 s against the human), and inside the span both cover it
+  writes x0.91 (Beginner) and x0.94 (Easy), against x0.99 at Medium-Challenge. Beginner and Easy are exactly the
+  two difficulties with the note-value mask (`e2e_fill.py`: Beginner quarter notes, Easy 8th notes; the chances
+  of every other rhythm spread over the allowed ones, empty half bars included). The sound-alike pointer was
+  checked: computed as in training (indices from the chart's first half bar).
+- **Plan: f5 in the generator without the note-value mask (g5; queue89, behind queue88; written 11-17, 4:45 pm,
+  before it runs).** g4 exactly, with `NOMASK=1`. One change. *Rules, fixed now:* steps per human step 0.95-1.05 at
+  Beginner and at Easy; the share of steps off the difficulty's note values (Beginner: not on a quarter; Easy: not
+  on an 8th) not above the human's by more than 1 point; the detector not worse than g4's by more than its seeds
+  differ (0.029). *What each outcome means.* All pass -> the mask goes (one rule fewer; f5 has learned the note
+  values). Steps recover but off-grid steps rise -> the mask earns its place but costs density as written; keep it
+  as "drop the forbidden steps from the drawn rhythm" instead of "redistribute the chance". Steps do not recover ->
+  not the mask; next suspect the style drawn for the level at the low levels (`CODE=none`). *Cost:* about 20
+  minutes of GPU and the measures.
+- **Skye (5:00 pm): "Can you make it so I can play some songs with the new charter maker? ... Want to be able to
+  judge fun and rate and write notes."** Built: eight songs of Skye's library charted with g4's settings (f5, `write`,
+  style per chart for its level, style counted once, sound-start filter on, levels exactly as asked, no relabelling),
+  by `research/scratch/play_new.py` run through `e2e_fill.py` on the CPU (55 s a song; the GPU was training f6).
+  Folders `songs/<name> (new writer)`, played in the local app (port 8811). Their `info.json` names the rhythm stage
+  as "f5 (write, CODE=level, GUIDE=1)", so every rating of them in `songs/ratings.jsonl` carries it. The play page's
+  rating box (`src/preview.py`) changed: a star click now only picks; a "save" button sends stars, tags and note
+  together (before, a star click sent at once and a note typed after it was lost); the question reads "How fun was
+  this chart?". Songs: King Kunta, HUMBLE., No Role Modelz, Neon Laser Horizon, Voxel Revolution, Up The Wolves,
+  Numb (Linkin Park Cover), Megaman 3 Remix; 31-87 s each. **Seen in the step counts (not yet measured on human
+  songs): levels are not always in order.** In 19 of 144 neighbouring pairs the higher level has over 5% fewer steps
+  than the one below; level 19 is lighter than 18 in 6 of 8 songs; the others are at 2-4 (5, inside Beginner),
+  10 (3), and one each at 7, 13, 16, 18 - mostly inside a difficulty, not at its edges. g4 never measured this (it scored each
+  chart against its own human chart, not levels against each other). Candidate causes: the style drawn per chart
+  for its level (a sparse style can land on a higher level), and how each level is shown the one below.
+- **f6 result: more songs taught it the new songs' kind of chart, not better charts of the standard kind (queue88;
+  11-17, 6:13 pm). By the rule fixed in advance: does not scale.** f6 = f5's recipe on 22,290 charts of 6,611 songs
+  (f5: 4,152 songs), 12,000 steps; the kept network is the one with the lowest validation loss (step 3,500, as f5).
+  f5 was rerun with the window fix beside it. Two seeds, style for the level, written left to right from nothing.
+
+  | | f5 | f6 | rule |
+  |---|---|---|---|
+  | hidden half bars guessed exactly (validation) | 72.0% | **72.9%** | >= 72.5%: passes |
+  | standard panel (382 charts): agreement / detector | 0.702 / 0.632 | 0.700 / 0.638 | >= 0.710 or <= 0.630: **fails** |
+  | wider panel (420 charts of fan-pack songs): agreement / detector | 0.689 / 0.689 | **0.702 / 0.660** | not worse: passes |
+  | copying, human -> written (bar before / earlier sound-alike) | | 48.4 -> 48.0% / 60.4 -> 60.7% | |
+
+  Seeds differ by 0.000-0.003 on agreement and 0.020-0.033 on the detector, so f6's standard-panel numbers are f5's;
+  its gain on the wider panel's agreement (+0.013) is real, its detector gain there (-0.029) at the edge of the seed
+  gap. *Reading (inferred).* The extra songs are fan packs, and f6 learned what fan-pack charts look like; the
+  arcade, ITG and community charts of the standard panel gained nothing. Both networks reach their lowest
+  validation loss at 3,500 steps and get worse after while the training loss keeps falling (f6: 0.82 -> 0.57): they
+  learn the training charts by heart after about 5 (f6) to 8 (f5) passes over them. That is the sign of a network
+  with MORE capacity than its data, so the plan's next step ("no gain -> twice the width or depth") is predicted to
+  fail; I am not running it. Also: agreement 0.70 is about where two human charters of one song meet (the
+  generator's overlap measure, 0.70; a different but similar measure), so the agreement half of the rule may have
+  been out of reach for any network; the detector (0.632; two human charts are told apart 55-61% by the older judge)
+  is the yardstick with room. *What this closes:* "more songs of other kinds" as a lever for the standard charts,
+  at this network size. *Not closed:* more songs of the same kinds (none on disk), and training that stops the
+  memorising (audio changes that keep the rhythm, e.g. loudness and small pitch shifts; more dropout).
+  *Next (cheap, CPU, after g5):* ask the detector which measures give f5's charts away, before choosing between
+  those.
+- **Plan: which measures give f5 and f6 away? (queue90, behind queue89; written 11-17, 6:30 pm, before it runs).**
+  *What.* `keyed_free.py`: the standard harness once per network (fill2 `write`, CODE=level, GUIDE=1, 382 charts,
+  two seeds; the same charts and draws as the f6 result), keeping every chart's 12 measures; then the detector
+  retrained with each measure left out, and with each measure alone. *Why.* The detector (0.632) is the yardstick
+  with room; agreement is near the human-to-human level. Knowing what it keys on says whether the fault is one a
+  training change can reach (e.g. too-even bars = memorising typical bars) or one of conditioning (the style drawn,
+  the level). *What each outcome means.* One or two measures carry it (leaving them out drops the detector by more
+  than the seeds differ, 0.03) -> that is the fault to fix at its source; f5 and f6 share it -> it is the design's,
+  not the data's. Nothing carries it alone (every leave-one-out within 0.03) -> the giveaway is spread over many
+  measures; no single fix, and the next step is the training change (stop the memorising) rather than a targeted
+  one. *Cost:* about 6 minutes of GPU per network, a few of CPU.
+- **Skye (6:20 pm): "Can you check all the other metrics. How does it compare to human charts. This seems like an
+  upgrade?"** (it = f6). Fair: the f6 rule asked "does more data improve the standard charts", not "is f6 at least
+  as good as f5 and better somewhere" - and on the harness f6 ties f5 on the standard panel (within the seeds) and is
+  better on the fan-pack panel, whose songs are closer to Skye's library (rap, indie, game music) than arcade cuts.
+  First, a measure for the play set's out-of-order levels on the validation songs (`level_order.py`; every pair of
+  charts of one song at different difficulties; 407 pairs, three seeds): a harder difficulty with fewer steps than
+  an easier one - human 2.7%, cleaned pipeline 2.1%, timing alone 1.5%, **f5 (g4) 3.1%** (next difficulty up only:
+  human 3.8%, f5 5.4%). Across difficulties f5 is near human; what the play set showed is WITHIN a difficulty (levels
+  17-19 of one song), which human data cannot test (no song has 19 human charts).
+- **g5 result: the note-value mask does almost nothing, and it is not why Beginner and Easy are sparse (queue89;
+  11-17, 6:34 pm).** g4 with `NOMASK=1`, 62 validation songs, seeds 0-2 (the same draws as g4 wherever the mask did
+  not bind).
+
+  | three seeds | g4 (mask) | g5 (no mask) | human | rule |
+  |---|---|---|---|---|
+  | steps per human step, Beginner / Easy | 0.89 / 0.93 | 0.89 / 0.93 | 1 | 0.95-1.05: **fails** |
+  | Beginner steps off quarter notes / Easy steps on 16ths or other | 1.0% / 0.9% | 1.2% / 1.0% | 0.4% / 0.4% | within 1 point: passes |
+  | detector (rhythm part) | 0.678 (0.640) | 0.675 (0.642) | | not worse by > 0.029: passes |
+  | whole-chart critic | 0.569 | 0.572 | | |
+
+  Every other measure (overlap 0.699, rests, bursts, freezes, entries, copying, missed sounds) is the same to the
+  second decimal. *Reading.* f5 has learned each difficulty's note values; the mask binds on about one step in
+  500. Not the cause of the sparse low levels: by the plan, next suspect the style drawn for the level there
+  (`CODE=none`). *For the rule inventory:* with f5 the mask has no measurable effect either way, so it does not earn
+  its place and can go when f5 becomes the generator's rhythm stage (inferred from a difference smaller than the
+  seeds; observed: removing it costs nothing measured).
+- **Plan: is f6 an upgrade over f5 in the whole generator? (g6; queue91, behind queue90; written 11-17, 6:35 pm,
+  before it runs).** g4 exactly with `FILL=f6`: 62 validation songs, seeds 0-2, every measure of g4 (detector and its
+  parts, whole-chart critic, overlap, steps per human step by difficulty, 16ths, rests and breaks, bar evenness,
+  bursts, freezes, entries, copying sound-alikes, missed sounds, levels in order) beside the cleaned pipeline and
+  f5, all against the human charts of the same songs; then f5's harness bands rerun with the window fix, for a
+  like-for-like table. *Rule, fixed now:* f6 replaces f5 (in the play set and as the default to beat) if the
+  detector and the critic are each no worse than g4's by more than their seeds differ, and none of Skye's yardsticks
+  (long rests, sound-alike copying by band, missed strong sounds, easy-level bursts, levels in order) moves away from
+  the human figure by more than the seeds differ. *What each outcome means.* Passes -> f6 is the better network for
+  Skye's songs (equal on arcade charts, better on fan-pack charts). Fails on one yardstick -> say which, and keep f5
+  unless the fan-pack gain outweighs it (Skye's call). *Limit:* the generator test is arcade songs only; there is no
+  whole-generator test on fan-pack songs. *Cost:* about 25 minutes of GPU and 10 of CPU.
+- **g6 result: in the whole generator f6 and f5 cannot be told apart beyond the noise of three draws; by the rule,
+  f6 replaces f5 (queue91; 11-17, 7:11 pm).** 62 validation songs, 236 charts, seeds 0-2, against the human charts
+  of the same songs. "Spread" = how far the three draws of one network differ (the largest minus the smallest).
+
+  | three-draw mean (spread) | cleaned pipeline | f5 (g4) | **f6 (g6)** | human |
+  |---|---|---|---|---|
+  | detector, all / rhythm part / arrow part (0.5 = cannot tell) | 0.713 / 0.702 / 0.599 | 0.678 (0.029) / 0.640 / 0.626 | 0.680 (0.043) / 0.671 / 0.591 | |
+  | whole-chart critic (0.5 = cannot tell) | 0.606 | 0.569 (0.038) | 0.597 (0.050) | |
+  | overlap with the human chart | 0.726 | 0.699 | 0.701 | |
+  | steps per human step, B-E / Medium / Hard / Challenge | 0.97 / 0.99 / 0.96 / 0.98 | 0.92 / 0.97 / 0.94 / 0.98 | **0.95 / 1.01 / 0.97** / 1.03 | 1 |
+  | 16ths, Medium / Hard / Challenge | 2.8 / 7.8 / 13.7% | 3.0 / 9.1 / 16.0% | 2.9 / 9.3 / 16.9% | 2.1 / 10.0 / 17.3% |
+  | charts with a rest over 6 / 8 / 10 s, of 236 | 12.7 / 5.0 / 1.0 | 6.3 (3) / 3.0 / 2.0 | 9.0 (2) / 2.0 / 1.0 | |
+  | copies its sound-alike bar, levels 1-5 / 6-9 / 10-13 / 14+ | 70 / 60 / 60 / 52% | 73 (14) / 59 (7) / 52 (5) / 42 (14)% | 67 (8) / 62 (5) / 50 (5) / 38 (10)% | 75 / 68 / 80 / 63% |
+  | strong sounds with no step, by band | 73 / 44 / 23 / 16% | 74 / 45 / 25 / 13% | 74 / 44 / 23 / 12% | 71 / 43 / 24 / 11% |
+  | longest fast run up to Medium (same-tempo songs) | 1.88 | 2.97 (1.24) | 3.37 (1.61) | 1.67 |
+  | harder difficulty with fewer steps than an easier one | 2.1% | 3.1% (0.7) | 2.6% (0.7) | 2.7% |
+  | Hard up: different bar rhythms per 100 bars / repeats of an earlier bar | 39.0 / 30.0 | 46.0 / 24.8 | 47.2 / 24.1 | 40.8 / 29.9 |
+  | Hard up: rests of 2+ beats per 100 beats | 2.89 | 3.20 | 2.73 | 3.37 |
+  | freezes per chart, levels 10-13 / 14+ | | 19.8 / 21.3 | 19.4 / 20.5 | 16.9 / 16.9 |
+
+  *Against the rule:* detector +0.002, critic +0.028 (worse, inside f5's spread 0.038), rests over 6 s +2.7 (inside
+  3), sound-alike copying -6 / +3 / -2 / -4 points (inside the spreads), fast runs +0.4 (inside 1.24), levels in
+  order closer to human, missed sounds closer. Every check passes, but several only inside the noise and in the
+  wrong direction; the honest summary is "the same network on arcade songs, a little better on step counts
+  (Beginner-Easy 0.95 against 0.92), better on fan-pack songs (harness)". f5's harness bands rerun with the window
+  fix: levels 14-19 16ths 41.1% (f6 34.9%, human 39.0%; 30 charts), ddr_cs Hard 5.2% (f6 2.6%, human 11.4%) - f6
+  thinner at the top on the harness, but not in the generator (Challenge 16.9% against f5 16.0%, human 17.3%).
+  *Done:* f6's play set beside f5's, folders "<song> (new writer v2)" (not in place: Skye had rated five f5 charts).
+- **Which measures give f5 and f6 away: no single one; both lean the same way (queue92, after queue90 failed on
+  its count check; 11-17, 7:26 pm).** Detector 0.632 (f5) / 0.638 (f6), two seeds. Leaving out one measure lowers
+  it by at most 0.023 (f5: empty bars) / 0.030 (f6: steps on odd sixteenths) - no more than two seeds differ
+  (0.025 / 0.020). No measure alone gets above 0.56. By the plan: the giveaway is spread, no single fix. The one
+  lean both networks share, near the top of both lists and also in the whole generator: at Hard and Challenge too
+  many different bar rhythms (per 100 bars: human 38.0, f5 45.7, f6 45.0; generator, same-tempo songs: 40.8 / 46.0 /
+  47.2) and too few repeats of a bar from 1, 2, 4 or 8 bars back (47.1 / 40.5 / 41.5; generator 29.9 / 24.8 / 24.1)
+  - the same as the generator's low copying of sound-alike bars at levels 10+ (human 80 / 63%, f5 52 / 42%, f6
+  50 / 38%). Shared by f5 and f6, so the design's, not the data's. The harness's single copying number (59.3%
+  against 60.9%) pools every level, so it cannot say whether the network itself under-repeats at hard levels or
+  only the generator does.
+- **f6's play set (7:21 pm):** "<song> (new writer v2)", 31-92 s a song on the CPU. Levels out of order: 21 of 144
+  neighbouring pairs (f5's set 19), level 19 lighter than 18 in 4 of 8 (f5's 6). Numb level 14: 689 steps (f5 595).
+- **Plan: copying by level band, written from nothing (queue93; written 11-17, 7:30 pm, before it runs).** *What.*
+  `copy_bands.py`: the standard harness for f5 and f6 (fill2 `write`, CODE=level, GUIDE=1, 382 charts, two seeds),
+  keeping the written charts this time (`runs/free_<net>.pkl`, so later questions need no rewriting); per level
+  band (1-5, 6-9, 10-13, 14-19), human and written: half bars equal to their earlier sound-alike, bars repeating a
+  bar 1/2/4/8 back, different rhythms per 100 bars. *Why.* The lean the detector found (too varied, too few repeats
+  at hard levels) is Skye's complaint "inconsistent behaviour on similar music sections"; this says where it
+  arises. *What each outcome means.* The written charts copy at the human rate at levels 10+ -> the network can, and
+  the shortfall is the generator's (its tempo grid, its sound-alike pointers, or the level chain); next, swap those
+  in one at a time. They fall short on the harness too -> the network's; its pointer inputs reach it, so the next
+  lever is training (e.g. rewarding a copy where the human copied), not the wiring. *Cost:* about 12 minutes of GPU.
+- **Copying by level band, result: the network itself under-copies, more so the higher the level (queue93; 11-17,
+  7:40 pm).** Written from nothing on the human grids, two seeds; human -> f5 / f6 (mean of the seeds).
+
+  | levels | 1-5 | 6-9 | 10-13 | 14-19 (15 charts) |
+  |---|---|---|---|---|
+  | half bars equal to their earlier sound-alike, all | 70.5 -> 71.8 / 71.9% | 52.4 -> 49.3 / 51.4% | 49.0 -> 45.6 / 45.7% | 66.1 -> 65.9 / 57.3% |
+  | ... where it sounds STRONGLY alike (likeness 0.9+; 260-460 places a band) | 90.0 -> 86.6 / 85.3% | 87.8 -> 72.8 / 75.9% | 80.4 -> 65.8 / 71.0% | 85.7 -> 47.1 / 52.4% |
+  | ... likeness 0.8-0.9 | 80.1 -> 84.0 / 84.2% | 78.7 -> 69.2 / 72.4% | 77.2 -> 69.9 / 66.1% | 85.8 -> 62.3 / 60.7% |
+  | bars repeating one 1/2/4/8 bars back, per 100 | 27.8 -> 28.1 / 28.0 | 48.7 -> 43.5 / 45.7 | 45.6 -> 37.3 / 37.8 | 54.6 -> 53.3 / 47.1 |
+  | different bar rhythms per 100 bars | 14.9 -> 18.6 / 18.3 | 33.0 -> 38.8 / 37.0 | 40.7 -> 50.2 / 50.0 | 33.5 -> 35.4 / 40.9 |
+
+  Where a passage clearly repeats in the music, a human writes the same rhythm 80-90% of the time at every level;
+  the networks do at the easy levels and fall to about 74% at 6-9, 68% at 10-13 and 50% at 14-19. The generator's
+  figures (strong twins, whole bars: 59 / 52 / 42%) are a little lower again, but most of the shortfall is already
+  here, with human grids and human pointers. By the plan: the network's, not the wiring's. *Which of two causes?*
+  (a) writing from its OWN earlier bars drifts (each small difference makes the next copy less likely) - then,
+  shown the HUMAN chart before each half bar, it copies at the human rate; (b) it has not learned the rare strong
+  repeat well (strong twins are about 1 half bar in 50) - then it under-copies even with the human chart in view.
+- **Plan: strong-twin copying with the human chart in view (11-17, 7:45 pm, before it runs).** `fill_copy.py f5`
+  and `f6` (LTR: each half bar drawn once, at the network's own chances, with the human chart before it in view and
+  the human's own style), adding the split by level band and by likeness 0.9+. *Outcomes.* Copies at the human
+  rate (within 5 points) at levels 10+ -> cause (a), drift when writing freely: the lever is in the writing (e.g.
+  scheduled practice on its own drafts in training, or drawing a strong twin's copy more surely), not more data.
+  Short by about as much as when writing freely -> cause (b): the lever is training (weight the strong-repeat places
+  more, or an input that says how alike). *Cost:* about 2 minutes of GPU.
+- **Strong-twin copying with the human chart in view, result: cause (b), mostly (11-17, 7:52 pm).** 792 validation
+  charts, each half bar drawn once with the human chart before it in view, the human's own style. Earlier sound-alike
+  at likeness 0.9+, human -> f5 / f6: levels 1-5 90.7 -> 88.2 / 87.9% (578 places), 6-9 87.8 -> 75.6 / 80.1% (557),
+  10-13 85.4 -> 73.5 / 77.1% (419), 14-19 70.8 -> 56.9 / 60.0% (65). Short by 8-14 points even with the human chart
+  in view; writing freely adds a few more (free: 6-9 73 / 76%, 10-13 66 / 71%). Pooled over all sound-alikes the same
+  networks are on the human rate (60.4 -> 59.9 / 60.7%): the strong ones are 2% of the places. So the network copies
+  at about the average rate whatever the likeness - it does not treat "sounds the same" as different from "sounds
+  similar". f6 copies 4-5 points more than f5 here: more data helps a little. *How likeness reaches it:* one number,
+  through a straight-line mapping (`refsim`, Linear(2 -> 256)), added to the half bar's input. Likeness runs -0.8
+  to 1; half the twins are below 0.47, 2% are 0.9 or more.
+- **Plan: f7 = f6 + likeness in ranges (queue94; written 11-17, 7:58 pm, before it trains).** *What.* f6's recipe
+  (`LTR=1 POINT=1 WIDE=1`, 12,000 steps) plus `LIKE=1`: the sound-alike's likeness also as one of 11 ranges (below 0,
+  then tenths up to 1) with its own learned input (`fill.like_in`; off, f5 and f6 give identical numbers - checked
+  on `fill_copy.py f5`). The standard and the commonest way to let a network treat 0.95 differently from 0.8.
+  *Rules, fixed now.* With the human chart in view (`fill_copy.py`), strong-twin copying at levels 6-9 and 10-13
+  within 5 points of the human (f6: 7.7 and 8.3 short); hidden half bars guessed at least 72.6% (f6 72.9%); written
+  from nothing on the standard panel (`copy_bands.py`, which also gives fill.evaluate's line), the detector not worse
+  than f6's 0.638 by more than its seeds differ (0.020), and strong-twin copying at 10-13 closer to the human than
+  f6's. *What each outcome means.* Passes -> the input's resolution was the limit; next, f7 in the whole generator
+  and a play set. Copying rises but the detector gets worse -> it now over-copies elsewhere (check weaker twins).
+  No change -> not the input; next, weight the strong-repeat places more in training. *Cost:* about 95 minutes of
+  GPU.
+- **Skye's ratings of the f5 play set (5:25-5:44 pm, local app, `songs/ratings.jsonl`), their words.** King Kunta
+  13: 5 stars, "Much better!". Numb (Linkin Park Cover) 14: 3, "Good patterns, solid design, but way too easy for
+  the difficulty level set" (f5's Numb levels 11-15: 591, 565, 608, 595, 688 steps, 2.4 a second at 100 BPM - level
+  14 lighter than 13, and slow; the open double-tempo question applies). Up The Wolves 13: 4, "I think you really
+  felt the notes were not always on the song. But difficulty was good and it was reasonably fun. No breaks but I
+  guess that reflects the song and there were some points of lower intensity." No Role Modelz 13: 4, "Overall huge
+  improvement. Notes kept going until the end after it got really quiet ... Ditto with around 2:45, the george bush
+  talking part. Really good that it was long holds that is the more typical rest. But towards the end really
+  changed pattern which was kinda werid." HUMBLE. 14: 5, "One of the best calibrated difficulties. Pretty fun. Not
+  crazy innovative but good". Mean 4.2 stars over five songs. Open from these: level calibration on Numb, timing
+  on Up The Wolves, steps through quiet or spoken stretches (No Role Modelz 2:45 and the end), a pattern change
+  near the end of No Role Modelz.
+- **Skye (8:30 pm), their words:** "How long does everything take to run in a browser? I am generally happy with f6
+  aside from the notes I put as I played the songs. Should we train a smaller model and see if it performs equally as
+  well? Have we optimized it? I want processing songs to run quickly ... we are feeding with beat from small beat
+  this model right? And the arrow model hasn't changed? Is the whole thing working? How many custom rules do we now
+  have with f6? How fast can things run for one song? And can we start adding some quality of life to the website?
+  Give UI for allowing people to cut the song down into smaller pieces, like people do only keep the cool parts of
+  the song and support that for download. And support a queue where we can add a bunch of videos to process at once"
+- **Website: a queue and a cut tool (8:40-9:05 pm; `web/app.js`, `web/index.html` in the main folder, which is what
+  port 8824 serves; uncommitted).** *Queue:* the file picker and the drop zone take any number of files; they wait as
+  chips under the progress bar ("Next"), each removable, and are made one after another; a file that fails stays as a
+  red chip with its reason. *Cut:* a "Cut" button on each song opens the song's loudness (decibels, scaled from its
+  quietest tenth to its loudest moment) with its bar lines; dragging keeps a part, its ends snapped to the nearest bar
+  line (from the song's chart), so the beat runs on across a join; a click plays the song from there; "Play cut"
+  plays the joined result; "Make chart" joins the parts with a 30 ms crossfade, writes a 16-bit WAV and queues it as a
+  new song "<title> (cut)", which is listened to and charted from scratch and downloads like any other song (.sm and
+  Ogg). A music video's cut keeps only the sound. *Checked in the built-in browser:* the page's own self-check
+  (`ddr.check()`, two new tests: parts merge; a join takes each part from the right place and the crossfade sums to
+  one) passes; two cuts of a 2-minute song (0:51 and 0:20) queued together were made one after the other in 8 s with
+  9 and 8 levels; both cut ends sat exactly on bar lines; the cut read as one steady 167.7 BPM; its download held
+  `dance (cut).sm` (9 charts, `#MUSIC:dance (cut).ogg`) and the Ogg; two unreadable files sent through the picker at
+  once each ended as a red chip ("Can't read this file"). No console errors. Test songs deleted afterwards.
+  *Not done:* the site still runs the earlier chart writer (bar network b5), not f6 - see the next entries.
+- **Plan: where a song's time goes with f6, and the exact speed-ups (written 9:05 pm, before running).** *What.*
+  (1) Measure: one song through the local tool's f6 path (`e2e_fill.py` + `generate.make`, processor only, as the
+  play sets were made) with a clock on each stage - beat tracker, timing network, the rhythm (f6 writing all 19
+  levels), arrows, freezes, files - on `runs/speedtest/dance.ogg` (2 min) and one of Skye's 4-minute songs; on an
+  idle machine, so after f7's queue ends. (2) Change, without retraining: f6 writes a chart half bar by half bar and,
+  for every half bar, runs the WHOLE network over its whole 256-half-bar window again - the two layers that hear the
+  song both ways (whose answer never changes while writing) and the four writing layers over every earlier half bar.
+  `research/scratch/fast_write.py` hears the song once per window and keeps what each writing layer made of the half
+  bars already written (the same "kept work" that cut the bar network's browser time from 165 s to 36 s on 11-16).
+  *Why.* Skye wants songs processed quickly and asked whether a smaller network is needed; a smaller network only
+  helps if the network's own arithmetic is the slow part, and so far it is mostly repeated work. *Identity check.*
+  With the random numbers drawn exactly as `fill2.decode` draws them (`EXACT=1`), the fast writer must give the same
+  charts on validation charts (allowed: a rare near-tie falling the other way from float rounding; every difference
+  counted and reported); its scores must equal the slow writer's to about 1e-5. Without `EXACT` it draws only the
+  random numbers it uses (fill2 draws a fresh block for every half bar still to write and keeps one row) - the same
+  procedure in distribution, but other charts than before, like another seed. *What each outcome means.* If the
+  rhythm stage is most of the time and the fast writer is exact: adopt it, re-time, and only then ask whether a
+  smaller network is worth training. If the rhythm stage is NOT most of the time: the smaller-network question is
+  moot; the next lever is whichever stage is. If the fast writer is not exact: find the difference before using it.
+  *Cost:* processor only; about 30 minutes of my time, a few minutes of runs.
+- **The fast writer is exact, and the rhythm stage was nearly all of a song's time (9:15 pm; f7 training on the
+  graphics chip meanwhile, so seconds are "about").** *Identity* (`fast_check.py f6 6`, processor): six validation
+  charts of 58-774 half bars (the longest spans four windows); with the human chart given, the largest difference in
+  any log-chance between the two writers 1.5e-5; written from nothing with the same random numbers, 0 of 1,318 half
+  bars differ (14.3 s against 2.2 s). Whole song (`time_song.py`, `runs/speedtest/dance.ogg`, 118 s of music, 19
+  levels, processor): the .sm written with `FAST=exact` is byte for byte the slow one's (fingerprint 11a451c5eabc).
+
+  | seconds, one 2-minute song, 19 levels | slow writer (as the play sets) | fast, exact random numbers | fast (`FAST=1`) |
+  |---|---|---|---|
+  | rhythm: fill-in network | **35.5** | 4.9 | **2.1** |
+  | arrows and freezes (651 network calls) | 2.7 | 2.6 | 2.8 |
+  | beat tracker (small) | 0.7 | 0.7 | 1.2 |
+  | timing network (asked once: f6 needs only the hardest level's, for where the chart starts and ends) | 0.5 | 0.5 | 0.5 |
+  | reading the file, spectrogram, tempo grid, files, play page, the rest | 1.7 | 2.7 | 1.9 |
+  | **in all** | **41.1** | 11.4 | **8.5** |
+
+  *What it means:* the play sets' 31-92 s a song were almost all repeated work in the writer, not the network's size;
+  a smaller network could now save at most the rhythm stage's 2 s. `FAST=1` draws only the random numbers it uses, so
+  its charts differ from the slow writer's as another seed's would (same procedure: Gumbel noise per half bar,
+  most likely kept). `e2e_fill.py` takes `FAST=1` / `FAST=exact`; unset, it is unchanged. Clean timings (idle
+  machine, a 2- and a 4-minute song) after f7's queue.
+
 
 ## Measuring mistakes made, so they are not repeated
 
@@ -3186,6 +4806,39 @@ Added after the README snapshot (2026-11-15):
     retraining for variety was being judged on the one kind of music that had not changed. *Lesson: when writing
     rules, go down the user's complaint list and give each complaint a line; and test a change on the cases it was
     made for, not only on the standing benchmark.*
+39. **A score used for two days without knowing its floor** (11-15 to 11-17). Rhythm networks were ranked by how
+    often their first choice was the human's half bar when shown the human's chart so far: b5, b11s, b12s, b13p and
+    the three sound arms all landed between 71.1% and 71.4%, and tenths of a point were read as differences. A
+    network that hears nothing scores 70.0% on it. The human's own earlier half bars carry the test; the song
+    barely enters. Writing by itself the same deaf network drops to 0.620 agreement against 0.704, so the
+    difference was there to be measured all along. *Lesson: before ranking anything on a score, run the version
+    with the thing under test taken away (deaf, blind, random) and see where it lands. A score whose floor is next
+    to its ceiling is not measuring that thing.*
+
+40. **Small trials on the wrong device** (11-17). Twice in one morning a run that had passed its small trial died
+    on the GPU: memory that grows with every new batch length, and a 64-bit number the GPU does not have. The
+    trials ran on the processor because the GPU was busy, and I read "it runs" as "it will run". One cost a queue
+    slot, the other 35 minutes before the scoring could start. *Lesson: a trial on another device tests the logic,
+    not the run. Put a few seconds of EVERY stage - a training step, the validation, the writing, the scoring - at
+    the head of the queue itself, on the device it will use, so that such a failure stops it in the first minute.*
+
+41. **A queue reordered without looking at what was running** (11-17). I stopped a script to swap what came after
+    its current step; the step had ended a minute before and the next one - a GPU job - was already running as its
+    child, and lived on. My replacement started a second GPU job beside it. Caught in about 15 seconds from the
+    process list, by luck of having printed it. *Lesson: before stopping or reordering anything, list what is
+    running, not what the plan says should be; and a queue that takes the GPU waits until no job of the project is
+    alive, whatever its name.*
+42. **A table by level band hid a shortfall, and I predicted a test from it** (11-17). "By the place" had the
+    human's 16ths "at every level, top included" - true of four level bands, false of Hard charts in every family
+    of releases: the top band was 57 community Challenge charts, where 16ths are the norm. The test songs are all
+    official arcade. I wrote "(b) and the 16ths recover"; they did not. *Lesson: before predicting a test set from
+    a validation table, split the table by what the test set is made of; and one seed that "wobbles between 4.9
+    and 6.5" in the band that matters is the finding, not a footnote.*
+43. **A setting that reached half the code** (11-17). `GUIDE=1` was read by the ways in `fill2.py` and not by the
+    plain ways it hands down to `fill.decode` (default 1.5). A whole afternoon's "at random" rows carry a
+    different style weight from the sweeps rows beside them. *Lesson: when a setting comes in by the environment,
+    print what took effect on the result line itself; a default buried in a function's signature is a second
+    source of truth.*
 
 ## Open questions the README names
 

@@ -5128,6 +5128,15 @@ freeze lengths from h1) is not on the site.
   that started this - cannot separate a first-song cost from throttling. *Needed to settle it:* the same two-song
   run in Chrome with the Mac in use and Chrome in front, nothing else running. The test songs were removed from
   Skye's Chrome library each time; the temporary test files are deleted.
+- **Skye (about 9:15 pm): "I am at the mac homie". Settled: there is no first-song penalty.** The same test with Skye
+  at the Mac, Chrome in front, nothing else running: page freshly loaded, the 4:53 song twice. **First song 14.7 s,
+  second 14.5 s** (levels at 8.8 / 9.3 s); network time arrows 3.3 / 2.9 s, beat tracker 2.9 / 3.3, rhythm writer 2.5 /
+  2.5, window 0.1. Every slow run tonight (52.6 s writer, 182 s song) was the Mac throttling Chrome while nobody was
+  looking. Not covered: a brand-new visitor's very first load, with nothing in Chrome's caches (needs a clean profile).
+  Since last night (17.1 s, f6 + a4, a different 5-minute song): about 14.6 s with the finer-grid writer, the small
+  arrow network and 16-bit files. Test songs removed from Skye's library; test files deleted. *Lesson:* time the browser
+  only with someone at the machine and the browser in front; the page's own "visible" and "focused" flags said yes
+  throughout the throttled runs.
 - **Not queued, and why.** (B) telling f6 the tempo and (C) a finer grid (48 or 96 positions a half bar) with a
   retrain: C needs a new rhythm stock, data preparation, writer, export and site code (several hours of work), and
   its gain is 32nds and 64ths. Plan 1 gives slow songs 32nds and 48ths with no retraining, and outside slow songs human

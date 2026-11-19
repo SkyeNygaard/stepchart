@@ -59,8 +59,8 @@ turn, on the same songs and seeds, so that every rule has a current number next 
 
 The beat tracker is a published, pre-trained network; nothing here is learned by us. Everything after it is
 hand-written. 11-19: each switched off in turn on 542 validation songs against human charts (NOTEBOOK "Tempo-grid
-rule tests"): 4 deleted (2, 6, 9, and 11's 12-beat tail), 1 and 4 plumbing, 6 earn their place, 5 and 14 Skye's call,
-12 held for Skye. 11 live.
+rule tests"): 3 deleted (2, 9, and 11's 12-beat tail), 1 and 4 plumbing, 6 earn their place, 6 kept at Skye's word,
+5 and 14 Skye's call, 12 held for Skye. 12 live.
 
 | # | Rule | What it does | Recorded evidence | Verdict |
 |---|---|---|---|---|
@@ -69,7 +69,7 @@ rule tests"): 4 deleted (2, 6, 9, and 11's 12-beat tail), 1 and 4 plumbing, 6 ea
 | 3 | **Fixed shift of 10.6 ms** | Every beat is moved 10.6 ms earlier | 11-19, off: 20 songs worse, 5 better; steps on our 16ths 90.5% -> 90.1% (its size never re-measured for this tracker) | earns its place |
 | 4 | No-beat fallback | Under 8 beats: a plain 120 BPM grid | none | plumbing |
 | 5 | One steady tempo | Tries 1,201 tempos near the typical beat gap, keeps the best | 11-19, off: bars right 74.5% -> 72.0%, steps on our lines +0.3 points; 17 worse, 12 better | mixed: Skye's call |
-| 6 | ~~Prefer a round tempo~~ | | 11-19, off: 2 songs worse, 3 better, only the BPM shown changes | **deleted 11-19** |
+| 6 | Prefer a round tempo | Takes a whole or half BPM if nearly as good | 11-19, off: 2 songs worse, 3 better, only the BPM shown changes | kept at Skye's word (how the BPM reads) |
 | 7 | Double slow songs | Under 80 BPM the chart runs at twice the tempo | 11-19, off: tempo the human's 88.0% -> 86.0%; 8 songs worse, 0 better | earns its place |
 | 8 | Steady or wandering? | Steady if 60% of beats sit within 35 ms of the grid | 11-19, off (every song steady): steps on our 16ths 90.5% -> 89.1%; 31 worse, 5 better | earns its place |
 | 9 | ~~Centre the grid on its beats~~ | | 11-19: redone by rule 10 straight after; 1 worse, 2 better | **deleted 11-19** |
@@ -473,7 +473,7 @@ filter (20), the loudness push (24), the density dial and its drafts (37), the s
 
 | stage | rule | status |
 |---|---|---|
-| Tempo grid | rules 1-14; 2, 6, 9 and the 12-beat tail deleted 11-19 | audited 11-19 against human step times (section 1): 6 earn their place, 2 plumbing, 2 mixed, beat-jump held |
+| Tempo grid | rules 1-14; 2, 9 and the 12-beat tail deleted 11-19 (6 deleted, then kept at Skye's word) | audited 11-19 against human step times (section 1): 6 earn their place, 2 plumbing, 2 mixed, beat-jump held |
 | Writer | where a chart starts and ends: the first and last position the writer's own "step here" head is 50% sure of at the hardest level, +-40 ms | replaces 19; 50% never varied |
 | Writer | ~~Beginner quarter notes only, Easy quarters and 8ths (22)~~ | **deleted 11-19** (switched off: nearer human, judges flat) |
 | Writer | the rare-rhythm bucket ("other", 0.5% of half bars) is never drawn (31) | never measured |
@@ -528,6 +528,6 @@ extra custom rule"). Open: h1 freeze network (j1 has its own freeze part).
 lead-in, shares, mirror, mirror's fixed parts), open 1 (h1), playability 5 (at least 8 steps; never a held panel or three
 feet; freeze ends a 16th early; freezes end before the audio, short ones become taps; the never-drawn bucket), speed 1
 (look-back 96) - plus the tempo grid's 14: 26 live. The f10d re-write is a 27th once f10d ships (live writer: f9t).
-After the grid's own test the same evening the grid has 11 (1 beat picking, 3 shift, 4 no-beat fallback, 5 tempo scan,
-7 doubling, 8 steady or wandering, 10 slide onto the audio, 11 bar vote, 12 beat-jump, 13 wandering grid, 14 second
-opinion): **23 live** (12 + 11). Two of the grid's (5, 14) are Skye's call and one (12) is held for Skye.
+After the grid's own test the same evening the grid has 12 (1 beat picking, 3 shift, 4 no-beat fallback, 5 tempo scan,
+6 round tempo (Skye's word), 7 doubling, 8 steady or wandering, 10 slide onto the audio, 11 bar vote, 12 beat-jump, 13 wandering grid, 14 second
+opinion): **24 live** (12 + 12). Two of the grid's (5, 14) are Skye's call and one (12) is held for Skye.

@@ -5684,6 +5684,12 @@ freeze lengths from h1) is not on the site.
     427 grids move slightly, 2 songs harmed, 4 helped, (a) 90.5 -> 90.7, (b) 84.8 -> 84.9, bars 74.5 = 74.5, tempo
     88.0 -> 88.3. `chart.py`'s self-check now accepts 128.003 BPM for its 128 BPM test song (it relied on rounding).
     BPMs now show unrounded (e.g. 127.97). The site is not rebuilt.
+  - **Round tempo restored (11-19, ~6:15 pm; Skye: "I want to keep Preferring a round tempo").** By the rule it went
+    (2 songs worse, 3 better; only the BPM shown changes), so it stays as a choice of how the chart reads, not as a
+    measured gain. Checked: the restored `tempo_map` equals the test's copy with centring and the 12-beat tail off on
+    542 of 542 songs; the three remaining deletions together against the grid before 11-19: 191 grids move slightly,
+    1 song worse, 2 better, (a) 90.5 -> 90.6, (b) 84.8 -> 84.9, bars and tempo unchanged. `chart.py`'s self-check
+    is back to demanding exactly 128 BPM.
   - *How the numbers differ from earlier grid figures* ("bars start where the human's do 97%"): those were on steady
     test songs at the same tempo, with the large tracker. Here (c) counts every song, including those at another
     tempo or with tempo changes or stops in the human chart, so it is lower. Same yardstick on both sides of each arm.

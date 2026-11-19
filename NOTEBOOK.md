@@ -5329,6 +5329,25 @@ freeze lengths from h1) is not on the site.
   shown. *What would settle it:* train f10d's recipe with each half bar's loudness against its song as one more
   input (in training and writing alike) and see whether "follows intensity" rises; about 75 minutes of training and
   30 of tests. Skye's call.
+- **Plan E: give the writer each half bar's loudness against its chart (f10e; Skye 12:05: "Train it now").** *What:*
+  f10d's recipe exactly (`DENS=1 TEMPO=1 GRID=48 LTR=1 POINT=1 WIDE=1`, 12,000 rounds, same seed), plus one number per
+  half bar, added to what the song-wide listening layers take in: the half bar's loudness - its 96 stored slices'
+  average over the 40 bands, the same bytes the hearing reads - less the average over the chart's half bars, divided
+  by their spread, clipped at +-3. Training: over the human chart's half bars; writing: over the chart's span (the
+  writer's own start and end), the same for every level. Tested with the re-write (`fill_refit` 0.05), against the
+  candidate f10d + re-write: slow-songs run and 3 seeds of the 62 cut songs. *Why:* plan D could not say whether the
+  writer works out loud-against-this-song well enough (0.69 of a 0.77 ceiling); this gives it the number directly
+  and lets training decide how much to follow it - information, not a dial. *Rules (before running):* (1) "follows
+  intensity" (seed means) up by at least 0.04 in both groups against the candidate's 0.565 / 0.614 - more than its
+  seeds wobble (0.05 / 0.02 between seeds) - i.e. at least 0.605 up to Medium and 0.654 from Hard; (2) guards: level 13
+  width at most 1.35 and every tempo band within 10% at levels 8, 13, 17; overlap at least 0.694, judge at most 0.79,
+  critic seed mean at most 0.62; spread of steps per 10 s at most the human 0.33 (mistake 26: emptier stretches
+  must not be how it scores). *Outcomes:* (1) and (2) pass -> the information was what was missing; f10e + re-write is
+  the candidate and gets a play set. (1) up by under 0.02 in both -> it was not: the writer has the information and
+  does not act on it, and this representation of loudness as an input is closed; what training rewards is next (a
+  whole-chart score on how density rises and falls), not more inputs. In between -> partial; reported, no change.
+  (1) passes, (2) fails -> a trade, Skye's call. *Cost:* about 80 min training, 30 min tests, GPU; one more number per
+  half bar on the site (nothing measurable in time).
 - **Play set (12:00):** "<song> (even density)" - Numb, No Role Modelz, King Kunta, Voxel Revolution (the 11-18 "finer
   grid" set's songs, 100-122 BPM), f10d + `fill_refit` 0.05, no push, all 19 levels, shipped settings otherwise; 5-12
   s a song on the GPU. Steps a second (first step to last, from the .sm files), the four songs, against the finer-grid

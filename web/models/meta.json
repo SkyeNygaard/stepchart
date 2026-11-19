@@ -380,7 +380,7 @@
   1,
   3
  ],
- "fill": "f6",
+ "fill": "f9t",
  "relabel": false,
  "fill_ends": "hearing",
  "arrows_look": 96,
@@ -407,36 +407,36 @@
    ]
   },
   "fill_hear": {
-   "bytes": 129511,
-   "sha256": "0475037ceca7743065c406723a4eaa0d9519bd47069f38537095481006fc6b09",
+   "bytes": 125413,
+   "sha256": "415942bf156b60460878058902129050a7e6a46ad53e1a42c8a4c7d225eb139d",
    "parts": [
-    "fill_hear.0475037ceca7.onnx"
+    "fill_hear.415942bf156b.onnx"
    ]
   },
   "fill_enc": {
-   "bytes": 4243661,
-   "sha256": "f7c4ef5f8eb4ed9db0de442b973d1d595a42c1f02df82eb5afaf24ad4385dc4f",
+   "bytes": 5044885,
+   "sha256": "fca5093f1fee931c54efccf2c8d2a834b90ad85fcc838e96e81f1a46f5b461bf",
    "parts": [
-    "fill_enc.f7c4ef5f8eb4.onnx"
+    "fill_enc.fca5093f1fee.onnx"
    ]
   },
   "fill_step": {
-   "bytes": 7880713,
-   "sha256": "130f23bb6093e9cdd6fb2735f36d18a02dc1ec65db793a091f8abfffe4ba1625",
+   "bytes": 11218754,
+   "sha256": "a275ca6f41975f1ebf97012b1783e010b73443d057a44fa70a4fd598a6e1adfa",
    "parts": [
-    "fill_step.130f23bb6093.onnx"
+    "fill_step.a275ca6f4197.onnx"
    ]
   },
   "fill_sure": {
-   "bytes": 18495,
-   "sha256": "dd300da3e9a7578c23f3b741bb520fc252b298a5b40292ec22235a958877c178",
+   "bytes": 21567,
+   "sha256": "29e7f27ef05b23213389171a764b9c466336f3f50f38eae196e77a7d39deb8c5",
    "parts": [
-    "fill_sure.dd300da3e9a7.onnx"
+    "fill_sure.29e7f27ef05b.onnx"
    ]
   }
  },
  "data": {
-  "runs/f6/writer.npz": "models/writer.b44b58e187ac.npz",
+  "runs/f9t/writer.npz": "models/writer.3a92c3cf9e1e.npz",
   "runs/h1.npz": "models/holds.9303a83b331a.npz"
  },
  "arrows_flags": {
@@ -464,10 +464,10 @@
    "sha256": "3e7eda2d944c4d734ab5db4adf38425399c3424b40947818f08ef627d15b6f30"
   },
   "fill": {
-   "file": "runs/f6/best.pt",
-   "bytes": 25839953,
-   "modified": "2026-11-17T17:09:07",
-   "sha256": "b946af25ebfe4a77448f453551e8be03c5c902ad00e94286e69b4ba2a35cdd6d"
+   "file": "runs/f9t/best.pt",
+   "bytes": 37449863,
+   "modified": "2026-11-18T19:04:53",
+   "sha256": "abb7a57a7f2a40e4445eeb3273176f58d7fedc1e9206ca9afcf52419429371c6"
   }
  },
  "halved": [

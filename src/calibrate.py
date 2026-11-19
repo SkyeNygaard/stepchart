@@ -49,7 +49,11 @@ EXTRA = {"echo_mirror": 0.05,                          # (was also "echo_copy": 
          # hears the song and writes every level's rhythm left to right; it replaces the bar network above and the rules around
          # it (sound-start filter, loudness push, step-count dial and drafts, stamina budget). Levels are exactly those asked
          # for, as in its tests and Skye's play sets (no renumbering by density). The settings before: runs/meta_r21.json.
-         "fill": "f6",
+         # 2026-11-18 (Skye: "Adopt the finer grid"; NOTEBOOK "Plan 6", "Results of queue100"): f9t - f6's recipe on 48 positions a
+         # half bar (24 a beat: 32nds, 48ths) and told the song's tempo. It failed the pre-set slow-song rule (a cross-song measure,
+         # found weak) and passed the rest: judge 0.758 (f6 0.747, limit 0.767), critic 0.603 (0.611), 32nds 0.7% of hard
+         # charts' steps in 100-130 BPM songs. Writer files 16.4 MB at 16 bits (f6 12.3). Before: runs/meta_r26.json.
+         "fill": "f9t",
          "relabel": False,
          # 2026-11-17 10:15 pm (Skye: "Drop it now"): where charts start and end comes from the writer's own listening layers
          # (50% sure of a step at the hardest level) instead of the timing network, which is then never run or shipped. Its

@@ -5093,6 +5093,27 @@ freeze lengths from h1) is not on the site.
   set:* "<song> (finer grid)" for Numb, No Role Modelz, King Kunta, Voxel Revolution (f9t, all 19 levels, shipped
   settings otherwise), beside "(new writer v2)" (f6, 11-17 settings). Skye's play decides between: adopt f9t (or f9)
   as it is; the half-tempo copies of fast DDR charts next; or a level offset for slow songs.
+- **Skye (11-18, night), their words: "Why can't I remain the remaining Half bars? ... We now have the beat model, the
+  small 16 bit rhythm model and arrow model. Do we have any other models? Is all the current stuff made to run
+  quickly? Can I play songs in the browser? Adopt the finer grid".**
+- **f9t adopted** (`runs/meta.json` "fill": "f9t"; before: `runs/meta_r26.json`; `calibrate.py`; export `--half`,
+  every check passes; site networks 26 MB in all). *The 2.6% of slow hard half bars still not writable (counted):*
+  0.9% have a step off 24 positions a beat (64ths and finer), 1.7% are rhythms used fewer than 3 times in all the
+  training charts (the stock's floor; at 160+ BPM 0.3% / 0.2%).
+- **Browser findings (11-18, night).** (1) **The app's built-in browser pane cannot run ONNX Runtime with threads any
+  more:** a session with 2, 4 or 8 threads never finishes being created - even the unchanged beat tracker, in a fresh
+  tab; with 1 thread every network loads in under a second. The page's 60-second watchdog then restarts its worker on
+  one thread, so **every browser timing taken in the pane today ran on one thread** (beat tracker 14.9 s instead of
+  about 3; the 34.9 s put down to a hidden pane, and 35.6 s, were this). Skye's Chrome (157) runs 8 threads normally.
+  (2) **16-bit weights are not slower in a browser:** one thread, the same song, 16-bit against full: beat tracker
+  15.2 / 14.9 s, rhythm writer 3.2 / 3.0 s; arrows varied run to run either way (5.2-9.6 s). (3) **Skye's Chrome, 8
+  threads, f9t + a6s at 16 bits, No Role Modelz (4:53), second song after opening the page: every level with its
+  arrows in 15.9 s** (levels 9.4 s); arrow network 4.1 s, beat tracker 3.2, rhythm writer 2.7 (+0.1 window). Last
+  night 17.1 s for a different 5-minute song (f6 + a4). (4) **The first song after opening the page is far slower with
+  threads:** levels at 70 s; rhythm writer 52.6 s and arrows 19.3 s of network time against 2.7 / 4.1 on the next song
+  (one thread in the pane had no such penalty: 3.1 / 5.2 s). Not looked into yet - likely ONNX Runtime planning each
+  new input shape once (the kept work grows by one item per call) across 8 threads; first-time visitors meet it on
+  every first song. The test songs were removed from Skye's Chrome library afterwards (28 songs left, untouched).
 - **Not queued, and why.** (B) telling f6 the tempo and (C) a finer grid (48 or 96 positions a half bar) with a
   retrain: C needs a new rhythm stock, data preparation, writer, export and site code (several hours of work), and
   its gain is 32nds and 64ths. Plan 1 gives slow songs 32nds and 48ths with no retraining, and outside slow songs human

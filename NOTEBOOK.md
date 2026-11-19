@@ -5207,6 +5207,61 @@ freeze lengths from h1) is not on the site.
   Runtime gives identical levels and steps on a test song; with every network at 16 bits a chart can differ (the
   check allows a quarter of levels to differ, step counts within 10%), and on 11-18 16 bits measured the same quality
   on the 62 songs. Tests use cut songs and the human's levels; the site full songs and all 19.
+- **Results (queue101, 07:45-10:19; `runs/queue101.log`).** Identity first: today's code with neither change gave the
+  same 55 of 55 charts as f9t100s0. f10d trained 12,000 rounds (best at 5,000; 72.8% of hidden half bars guessed
+  exactly, f9t's best was within a few tenths of that). Seed means of the 62 cut songs x 3 seeds, then the slow-songs
+  run (full songs, 186 charts a level):
+  | arm | judge | critic | overlap | follows intensity, to Medium / from Hard | steps per human step, B-E / M / H-C |
+  |---|---|---|---|---|---|
+  | f9t (base) | 0.758 | 0.603 | 0.700 | 0.558 / 0.624 | 1.001 / 1.076 / 1.068 |
+  | f9t push 0.3 | 0.736 | 0.606 | 0.703 | 0.596 / 0.677 | 1.000 / 1.072 / 1.053 |
+  | f9t push 0.6 | 0.740 | 0.616 | 0.704 | 0.626 / 0.707 | 0.988 / 1.085 / 1.068 |
+  | f10d | 0.745 | 0.597 | 0.713 | 0.574 / 0.619 | 1.106 / 1.090 / 1.091 |
+  | f10d push 0.3 | 0.739 | 0.600 | 0.715 | 0.617 / 0.696 | 1.100 / 1.101 / 1.088 |
+  | f10d push 0.6 | 0.733 | 0.610 | 0.717 | 0.658 / 0.740 | 1.103 / 1.105 / 1.096 |
+  | human | | | | 0.705 / 0.734 | |
+  | steps a second, full songs | level 8: 10th-90th (width), by tempo <100 / 100-130 / 130-160 / 160+ vs typical | level 13 | level 17 |
+  |---|---|---|---|
+  | human | 2.16-2.85 (0.69) | 3.77-4.81 (1.04) | 5.58-6.90 (1.32) |
+  | f9t | 1.96-3.49 (1.52); -19 / +3 / +15 / +18% | 3.59-5.95 (2.36); -6 / +1 / +12 / +18% | 4.66-7.59 (2.93); -21 / -8 / -1 / +16% |
+  | f10d | 2.34-2.89 (0.55); +3 / +3 / +8 / +3% | 3.90-5.09 (1.19); 0 / 0 / +7 / +13% | 5.25-7.32 (2.08); -14 / -7 / +2 / +10% |
+  | f10d push 0.6 | 2.31-2.91 (0.59); +4 / +5 / +6 / +4% | 3.98-5.64 (1.67); +5 / +6 / +10 / +11% | 5.48-8.25 (2.77); +6 / +2 / +6 / +10% |
+  (Tempo bands hold 16 / 105 / 36 / 29 charts, so the two outer bands' medians wobble by several percent.)
+  **Plan A (f10d) against its rules:** (a) PASS - level 13's spread 1.19 steps a second (rule 1.35; f9t 2.36, human
+  1.04); level 8's is now narrower than the human's. (b) FAIL in 2 of 12 cells - level 13 at 160 BPM up +13%, level 17
+  under 100 BPM -14% (both were +18% and -21% with f9t). (c) PASS on seed means (overlap 0.713, judge 0.745, critic
+  0.597; one critic seed 0.621 is 0.001 over the line, as f9t's own third seed 0.629 is). **So the network does use the
+  told number** - unlike the bar network on 11-15 - **but not fully at the tempo extremes, and it writes about 10% too
+  many steps on Beginner/Easy charts** (1.106 steps per human step; the test songs' own human charts are 1.00-1.04 of
+  the arcade typical at every difficulty, so it is f10d, not light test packs). Not adopted on these rules; the written
+  next step for (b) is the re-write dial (plan C below). The extra Beginner/Easy steps show in the texture table as
+  more 8ths (10.5% vs human 9.1, f9t 9.4), shorter longest rests (6.0 beats vs human 7.9) and more steps in the busiest
+  8 s (23.2 vs 22.4).
+  **Plan B (the lean toward loud parts) against its rules:** on f9t neither strength reaches (a) in both groups (0.6:
+  0.626 to Medium, rule 0.65). On f10d, 0.6 passes (a) in both (0.658 / 0.740 - the Hard figure now at the human 0.734),
+  (b) (spread 0.268 / 0.273, under the human 0.33) and the judge, critic and overlap guards. Its 16th-run guard was
+  written with a WRONG baseline: "f9t's 15.0" - f9t's three seeds in these same files are 18.6 / 16.8 / 18.2, mean 17.9
+  (15.0 matches no arm; found after the run). f10d push 0.6 is 18.0, level with f9t; against the number as written
+  everything fails, f9t included. Also flagged: Hard fast double steps 0.71 per 100 (human 0.43, f9t 0.50). **But on
+  full songs the push undoes part of plan A:** level 13's spread widens from 1.19 to 1.67 (plan A's rule a is 1.35) and
+  level 17 gains 9% steps. Centring the push on the chart's average loudness does not keep the total: quiet half bars
+  cannot drop below a sparse rhythm while loud ones can always take a busier one, so a song with more loud-quiet
+  contrast gains more steps. *What it means:* the two fixes each work on their own target and fight on density. A
+  chart-level correction that measures the chart actually written settles both at once.
+- **Plan C: write a chart again when its density misses the level's (f10d, `fill_refit`; no training).** *What:* after
+  each level is written, its steps a second (first step to last, `len(t) / (t[-1] - t[0])` as index.py measures a human
+  chart) is compared with `level_nps`; if more than 5% off, the level is written once more with the told density moved by
+  log2(target / measured), and the second chart is kept. Arms: f10d + re-write, and f10d + push 0.6 + re-write.
+  Slow-songs run for both, 3 seeds of the 62 cut songs for both. *Why:* plan A's written next step, made simpler by f10d
+  taking any density (no need to re-write "at a nearer level"); it also absorbs the push's extra steps, whatever their
+  cause. *Rules:* plan A's (a) level 13 width at most 1.35 and (b) every tempo band (10+ charts) within 10% at levels 8,
+  13, 17; (c) overlap at least 0.694, judge at most 0.79, critic seed mean at most 0.62; Beginner-Easy steps per human
+  step within 5% of 1 (f10d 1.106). For the push arm also plan B's (a) 0.65 / 0.68 and (b) spread at most 0.33, and the
+  Hard 16th run not above f9t's real 17.9 + its seed wobble (18.6). *Outcomes:* push arm passes all -> it replaces f9t,
+  after Skye plays it; only the no-push arm passes -> that, and the loudness lean is parked; neither passes (b) -> the
+  network's response to the number is too weak at fast and slow tempos, and the next step is training (density
+  sampled more widely than the training charts give it), not more dials. *Cost:* about 70 minutes, GPU; on the site up
+  to twice the writer's time for charts that miss (measured here as the cut-song runs' minutes).
 
 
 ## Measuring mistakes made, so they are not repeated

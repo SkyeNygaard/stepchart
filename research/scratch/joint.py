@@ -156,7 +156,7 @@ def train(name, steps):
             r = evaluate(m, va); tot = r[0] + r[3] + 0.3 * r[5]
             print(f"step {step} train: rhythm {run[0]:.3f} arrows {run[3]:.3f} | held out: rhythm {math.exp(r[0]):.2f} equally likely choices, {100 * r[2]:.1f}% exact; "
                   f"arrows {r[3]:.3f} ({100 * r[4]:.1f}% exact); freeze lengths {r[5]:.3f} | {(time.time() - t0) / step:.2f} s/step", flush=True)
-            if tot < best:
+            if tot < best and (math.exp(r[0]) <= 2.65 or TRIAL):      # (j2: only rounds whose rhythm stays within the "kept" limit)
                 best = tot; torch.save({"model": m.state_dict(), "step": step, "val": r.tolist()}, out / "best.pt")
     ck = torch.load(out / "best.pt", map_location="cpu", weights_only=False)
     print(f"FINAL {name}: best round {ck['step']}: rhythm {math.exp(ck['val'][0]):.2f} choices ({100 * ck['val'][2]:.1f}% exact), arrows {ck['val'][3]:.3f} "

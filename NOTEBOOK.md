@@ -5543,6 +5543,30 @@ freeze lengths from h1) is not on the site.
     assumption: a6s itself has 4 layers. What a6s had that j1 did not is length: 48,000 rounds against 8,000 (a5sl,
     the same network at 24,000, was still improving). So the likelier shortfall is training length, and a longer
     run (about 6 h at 48,000 rounds) would be the test, not 6 layers. Not run; Skye's call.
+- **Combined model j2: j1 trained six times as long (11-19, 6:20 pm; Skye: "Do the longer run on combined model").
+  Written before running.**
+  - *What:* j1's recipe unchanged - same data, network, losses, seed, peak learning rate 5e-4 with the same shape of
+    warm-up and decline - for 48,000 rounds instead of 8,000 (a6s's length). Held-out check every 500 rounds as
+    before. One change: the round kept must have held-out rhythm at most 2.65 choices (the "kept" limit below), so a
+    late round where the rhythm part has started memorising its training songs cannot be picked just because the
+    arrows improved. Launched detached and with the Mac kept awake (`caffeinate`) for the length of the run.
+  - *Why:* j1's arrows (1.102) fell short of a6s (1.024), with training and held-out scores equal, after a sixth of
+    a6s's training. This tests whether training length is the whole gap.
+  - *Rules:* j1's, unchanged, against the same baselines on the same held-out steps. Arrows: at most 1.004 better,
+    up to 1.044 the same, above worse. Freeze lengths: at most 0.829 better, up to 0.889 the same, above worse.
+    Rhythm: at most 2.65 kept.
+  - *What each outcome means:*
+    - Arrows the same or better, rhythm kept: length was the shortfall, and combining costs nothing measurable on
+      arrows. Next: the writing path end to end (judge, critic, 39 measures, 3 seeds) against f10d + a6s + h1, then
+      Skye's play. One network instead of three on the site.
+    - Arrows still worse: length was not the whole story; the shared network or the arrow part's inputs are the
+      limit. Drop the combined model for arrows and keep the separate networks, unless the arrow score is still
+      clearly falling at 48,000.
+    - Rhythm only within its limit early, with arrows still improving later: the two parts want different training
+      lengths, and one network trained once cannot serve both at this size.
+    - Freeze lengths still worse: h1 stays whatever happens to the arrows.
+  - *Cost:* 0.45 s a round (j1's rate, checks included) x 48,000 = about 6 h of GPU; started ~6:30 pm, done ~0:30.
+    No other GPU work until then. Disk: one 53 MB file.
 - **Old pipeline deleted (11-19 evening; Skye: "Feel free to commit current state then clean up old code").**
   - *What went:* everything the shipped settings (writer f9t, `fill_ends` hearing, arrows a6s, h1, beats small0)
     never reach. The step-by-step rhythm chooser (`src/rhythm.py`) and the local app's "steady / both" menu; the

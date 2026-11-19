@@ -5060,6 +5060,39 @@ freeze lengths from h1) is not on the site.
   DDR charts (their 16ths become 32nds, now writable) are next. (b) fails -> the larger stock costs elsewhere;
   look at which measures before anything else. *Cost:* about 3 hours of GPU (two trainings of about 90 minutes), 40
   minutes of measuring.
+- **Results of queue100 (17:02-20:13; rules as written before it ran): neither finer-grid writer is adopted; both
+  fail rule (a), and rule (a) turned out to be a weak measure.** Identity first: 55 of 55 .sm the same as a6s99s0.
+
+  | | f6 (shipped, a6s99) | **f9** (finer grid) | **f9t** (finer grid + tempo) | rule |
+  |---|---|---|---|---|
+  | training: half bars guessed, best (round) | 72.2% (3,500) | 72.9% (5,000) | 72.8% (5,000) | (none) |
+  | listening layers rank a step position above an empty one | 0.988 | 0.994 | 0.994 | |
+  | (a) density 100-130 over 160+, levels 13-19 / 2-11 | 0.73 / 0.77 | 0.77 / 0.77 | 0.79 / 0.82 | at least 0.83 each: **both fail** |
+  | (b) judge (all measures), three seeds | 0.745 0.771 0.726 (0.747) | 0.739 0.773 0.751 (0.754) | 0.759 0.781 0.733 (0.758) | at most 0.767: pass |
+  | judge, rhythm measures / arrow measures | 0.736 / 0.589 | **0.703** / 0.642 | 0.722 / 0.618 | |
+  | whole-chart critic | 0.611 | **0.602** | 0.603 | at most 0.626: pass |
+  | overlap | 0.704 | 0.698 | 0.700 | at least 0.698: f9 on the limit, f9t pass |
+  | steps per human step, Beginner-Easy / Medium / Hard-Challenge | 1.109 / 1.122 / 1.070 | 1.016 / 1.066 / 1.041 | 1.001 / 1.076 / 1.068 | Hard-Ch 0.95-1.10: pass |
+  | (c) 32nds, hard charts, 100-130 BPM / 160+ | 0.00 / 0.00% | 0.54 / 0.23% | 0.68 / 0.22% | 0.5-6% / at most 1%: pass |
+
+  Counts moving away from the human in both difficulty groups: f9t - longest run of 16ths (up to Medium 2.6 against
+  1.9, human 1.1; Hard up 17.9 against 13.0, human 8.1) and 2-beat rests (fewer); f9 - 2-beat rests up to Medium,
+  four-bar likeness. *Rule (a) was a weak measure (found after the run, observed):* it compares slow and fast songs that
+  are different music (mostly fan-pack songs), against a human figure from other songs (arcade DDR). On the SAME songs
+  - the 62 arcade-DDR validation songs, Hard and Challenge, by the human chart's tempo, our steps per human step
+  (median of 3 seeds): under 135 BPM (12 charts) f6 1.04, f9 0.96, f9t 1.00; 135-165 (27) 1.08 / 1.05 / 1.07; 165 up
+  (37) 1.07 / 1.07 / 1.10. On official DDR songs our slow-song charts are not sparser than the human ones; the 0.80 of
+  11-17 came from 6 charts. *Skye's slow songs (the play set), steps a second at levels 14 / 16 / 18:* Numb f6 2.82 /
+  3.37 / 3.50 -> f9t 3.14 / 4.27 / 5.42; No Role Modelz 3.26 / 3.88 / 4.22 -> 3.77 / 4.08 / 4.57; King Kunta 3.76 / 3.95 /
+  5.11 -> 4.36 / 5.03 / 5.26; Voxel Revolution 4.74 / 5.63 / 5.47 -> 5.16 / 5.06 / 6.63 (the typical human DDR chart of
+  those levels: 4.78 / 5.81 / 6.98). Their hard charts by note value (f9t): 16ths 19-31%, 32nds 0.2-0.6%, 24ths 0.5-1.6%,
+  and 0.1% on 96ths (between 48ths; human DDR charts essentially never use these - a cost of the finer grid to watch).
+  *Reading.* The finer grid works as built - 32nds at a modest human-like rate, the best rhythm judge score yet (f9
+  0.703), step counts nearer human - but it does not by itself make slow songs much harder, and whether they are too
+  easy in general is not shown by same-song data; on Skye's songs they are below the level's typical density. *Play
+  set:* "<song> (finer grid)" for Numb, No Role Modelz, King Kunta, Voxel Revolution (f9t, all 19 levels, shipped
+  settings otherwise), beside "(new writer v2)" (f6, 11-17 settings). Skye's play decides between: adopt f9t (or f9)
+  as it is; the half-tempo copies of fast DDR charts next; or a level offset for slow songs.
 - **Not queued, and why.** (B) telling f6 the tempo and (C) a finer grid (48 or 96 positions a half bar) with a
   retrain: C needs a new rhythm stock, data preparation, writer, export and site code (several hours of work), and
   its gain is 32nds and 64ths. Plan 1 gives slow songs 32nds and 48ths with no retraining, and outside slow songs human

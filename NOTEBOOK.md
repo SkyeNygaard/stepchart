@@ -5413,7 +5413,7 @@ freeze lengths from h1) is not on the site.
     better than a same-recipe retrain without it, by more than two seeds of that recipe differ from each other.
 
   *Waiting on Skye's choice of order.*
-- **Skye (11-19, ~3:30 pm):** "Go straight to the combined model. Document rules and also run tests if you can on
+- **Skye (11-19, about 1:15 pm):** "Go straight to the combined model. Document rules and also run tests if you can on
   removing them. I do think some are warranted like stamina amount and start and end times. But can you test them
   and see if they are needed. ... Tell me more about spin. Can we try something like that?"
 - **Measured first, from outputs already on disk (no new run; done before this note, so recorded as such).**
@@ -5467,6 +5467,64 @@ freeze lengths from h1) is not on the site.
   *Cost:* about 70 min of runs (GPU for the beat tracker; writer and arrows on the CPU), about 60 min of scoring,
   about 15 min for the whole-song slow run. src/ stays untouched while it runs; the combined model is built in
   research/scratch meanwhile.
+- **Combined model j1 (`research/scratch/joint.py`; queue106, after queue105).**
+  - *What:* one network writes rhythm, arrows and freeze lengths.
+    - It is the writer f10d's recipe exactly (same data, settings, seed).
+    - It adds an arrow part built like a6s: 4 layers instead of 6, the same per-step inputs, the same 192-step memory.
+      For each step it also gets the listening layers' output at that step's half bar and the next one.
+    - A freeze-length part sees everything h1 sees, plus the arrow part's state, plus the listening layers over the
+      freeze's half bar and the four after it.
+    - One loss: the writer's two terms, plus the arrows' surprise, plus 0.3 x the freeze lengths' surprise.
+    - Arrow gradients reach the listening layers and the hearing; the freeze part reads them without training them,
+      as a6s's length head did.
+    - 13.3M weights, of which 3.9M are the new part. 8,000 rounds, best round kept by the summed held-out loss.
+  - *Checked before running:* (a) on 800 rows, 798 training rows' rhythms rebuilt from their human charts' step beats
+    match exactly (the row-to-chart mapping is right). (b) A 3-round CPU trial on 64 charts runs end to end.
+    (c) The separate networks on exactly the steps j1 is scored on (all 816 validation charts, first window, first 192
+    steps, no mirroring; `joint.py base`, `runs/joint_base.log`): a6s arrows **1.024** (60.9% exact) over 131,880
+    steps; a6s's own length guess 1.395; h1 **0.859** over 8,475 freezes (the length h1 uses at a jump-freeze is the
+    first panel's view, the same for j1). The writer f10d at its best round: **2.60** equally likely rhythms per half
+    bar, 72.8% exact.
+  - *Rules (before running), held-out fit on the same steps:*
+    - Arrows: j1 at most 1.004 (0.02 under a6s) is **better**; within 0.02 is **the same**; over 1.044 is **worse**.
+      0.02 is half the gain a longer arrow memory once bought (1.15 -> 1.11).
+    - Freeze lengths: 0.03 under h1 (0.829) is better; within 0.03 the same; over 0.889 worse.
+    - Rhythm: no more than 2.65 choices (f10d 2.60) is **kept**; more is **hurt**.
+  - *Outcomes:*
+    - Arrows or freezes better and rhythm kept: the hand-offs were losing information, confirmed for that part.
+      Build the writing path and test end to end.
+    - All the same: combining buys simplicity (one network for three, one file on the site) and costs nothing
+      measurable. Build the writing path; the end-to-end test decides.
+    - Rhythm hurt: the arrow task competes for a shared network of this size. Next: the arrow weight or a bigger
+      listening part, not a dial.
+    - Arrows worse: the 4 layers or the training length are short. Next: compare a 6-layer arrow part before deciding.
+  - *Not decided by this:* how the charts play. That needs the writing path (j1's arrow and freeze parts inside
+    `src/arrows.py` arrow_steps, fed the writer's listening layers per step), then the rule-test harness (judge, critic,
+    overlap, 39 measures, 3 seeds) against the candidate f10d + a6s + h1, then Skye's play.
+  - *Cost:* about 10 min of data preparation, then about 80-100 min of GPU training once queue105 is done.
+- **SPIN (planned, not built).**
+  - *What it is (Chen et al. 2024, "Self-Play Fine-Tuning"):* start from a network trained on human examples. For
+    each training song and level, let it write its own chart. Then train it to make the human chart more likely
+    and its own chart less likely, both measured against a frozen copy of itself, and only by how much more likely
+    each became. The loss is DPO's (direct preference optimisation), with "human beats ours" as every preference.
+    Repeat with the improved network's new charts. It stops when the network's charts look to it like the human ones.
+  - *Why it fits here:*
+    - Plans D and E say the writer has the information and does not act on it. Training scores one half bar at a
+      time, given the human's earlier half bars; SPIN scores whole charts the writer wrote itself, so how density
+      follows the song, run lengths and stamina all count, and it practises on its own earlier choices.
+    - It needs no hand-made reward and no judge network that could be fooled. Our judges have been fooled before
+      (random arrows rated more human than real ones).
+    - The same code later takes people's preferences: a rating pair "this chart over that one" goes in where
+      "human over ours" does now.
+  - *Risks:*
+    - It can narrow variety. Watch the variety measures and the spread of steps per 10 s.
+    - It pushes away from whatever marks our charts, harmless fingerprints included.
+    - Its published gains are on language models, not on anything like this.
+  - *Plan:* writer only first (one network, a clean chance for a whole chart). About 2,000 training charts a round,
+    2-3 rounds, a small fixed strength (DPO's beta 0.1). Its own charts are written with the same inputs as the human
+    chart's training row.
+  - *Rules (to be fixed in its note before it runs):* "follows intensity" and the stamina share (M1) must move
+    towards human, beyond the seed range, without the variety measures leaving the human band.
 
 
 ## Measuring mistakes made, so they are not repeated

@@ -5,7 +5,8 @@ import sys, json, pickle
 sys.path[:0] = ["src"]
 import numpy as np
 from preview import chart_json
-from arrows import chart_arrays, HOLD_INSIDE
+from arrows import chart_arrays
+HOLD_INSIDE = [0, 2, 3, 4, 4, 4]     # steps inside a freeze, per difficulty: the deleted freeze cap's limit, kept here as a yardstick
 
 meta = json.load(open("runs/meta.json")); slot_of = lambda lv: int(meta["level_slots"][str(lv)])
 songs = {s["id"]: s for s in pickle.load(open("data/index.pkl", "rb"))}

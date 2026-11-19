@@ -5570,10 +5570,15 @@ freeze lengths from h1) is not on the site.
   - *Settings:* `runs/meta.json` still holds the 11 stale keys (`placer`, `rhythm`, `bars`, `bars_asks`, `bars_own`,
     `bars_guide`, `jump_bias`, `jack_bias`, `echo_copy`, `inst_bias`, `relabel`): the code before this change reads
     `meta["placer"]`, so removing them first would stop it. Remove them when this is merged. `stamina` stays (the
-    stamina measure reads it).
+    stamina measure reads it). **Done at the merge (b851ac3):** the 11 keys removed (backup `runs/meta_r27.json`). After merging with the
+    tempo-grid deletions, the six songs again: the two whose grid did not move (7, 27) give the same .sm as the
+    cleanup branch; the four whose grid moved (by up to 5 ms, or 0.015 BPM) differ, as the grid change implies. The
+    cleanup's worktree and the old `.worktrees/joint` (only links to `data`, `runs`, `.venv`) are removed, and the
+    merged branches `cleanup`, `joint-writing` and the worktree's are deleted.
   - *Research scripts:* 71 of the 237 in `research/scratch` use something deleted; left as they are (git history).
     The ones the rule tests run (`slow_songs.py`, `stamina_ends.py`, `pipe_critic.py`) were updated or still work;
-    `rule_measures.py` was already broken before this (it imports `arrows.HOLD_INSIDE`, deleted earlier on 11-19).
+    `rule_measures.py` was already broken before this (it imports `arrows.HOLD_INSIDE`, deleted earlier on 11-19);
+    fixed at the merge by keeping the old limit in the script as a yardstick.
   - *Accident during the checks:* importing every `src` module to test it also ran `catalog.py` and `fetch.py`, which
     do their work on import. `data/catalog/packs.json` was downloaded again from stepmaniaonline.net (9,600 packs;
     the old copy is gone), and a download of pack 4073 started; it was stopped at 1.24 GB and the partial

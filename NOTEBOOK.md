@@ -5413,6 +5413,60 @@ freeze lengths from h1) is not on the site.
     better than a same-recipe retrain without it, by more than two seeds of that recipe differ from each other.
 
   *Waiting on Skye's choice of order.*
+- **Skye (11-19, ~3:30 pm):** "Go straight to the combined model. Document rules and also run tests if you can on
+  removing them. I do think some are warranted like stamina amount and start and end times. But can you test them
+  and see if they are needed. ... Tell me more about spin. Can we try something like that?"
+- **Measured first, from outputs already on disk (no new run; done before this note, so recorded as such).**
+  `research/scratch/stamina_ends.py` on the 186 full validation songs of the slow-songs run `f10dr5` (the candidate
+  as the product writes it: 2 s lead-in on, start and end from the writer's own hearing).
+  - *M1 stamina:* share of charts over the level's human stamina limit, where the limit is what 95% of official
+    arcade charts of that level stay within (longest run of steps under 0.17 s apart, or most steps in any 8 s).
+    | level | 2 | 5 | 8 | 11 | 13 | 15 | 17 | 19 |
+    |---|---|---|---|---|---|---|---|---|
+    | ours | 0.000 | 0.016 | 0.016 | 0.065 | 0.242 | 0.263 | 0.194 | 0.220 |
+
+    Arcade charts are 5% by construction. The validation songs' own arcade charts are too few to check that (1-20
+    a level). So from level 13 up, about a fifth to a quarter of our charts ask for more stamina than 19 in 20
+    arcade charts of their level. **A stamina limit is warranted at the hard levels** (observed). The 11-17 stamina
+    budget does not run with the writer.
+  - *M2 start and end:* first step against the human chart of the same song nearest in level: median -4.9 s, 10-90%
+    -8.4 to +0.4 s. Last step: median +0.0 s, 10-90% -0.8 to +4.2 s. The human chart's first step: median 7.5 s.
+    Ends agree; our charts start about 5 s before the human chart.
+- **Rule tests (queue105).** *What:* the candidate (f10d + re-write, `fill_refit` 0.05) on the 62 validation cut
+  songs, 3 seeds, one rule switched off at a time. Each arm is compared with the candidate's own three runs
+  (r5f10d102 s0-2) after an identity run: today's code, nothing switched off, seed 0, must give the same .sm files
+  as r5f10d102s0. New switches: `rules_off` = "note_values", "redraw", "freeze_cap". Everything else uses existing
+  settings. The measures not in the judge's 39 come from `research/scratch/rule_measures.py`. They are ours against
+  the human chart of the same song and level, and its reading of the candidate's s0 was checked by hand (freezes
+  over the cap 0.000 with the cap on, human 0.011).
+
+  | arm | setting | the measure it exists for (candidate s0 / human) |
+  |---|---|---|
+  | whole song | `fill_ends=song`: no start/end rule, the writer leaves empty what it wants | first/last step against human; overlap. Also on full songs: a slow-songs run, then M2 |
+  | lead-in on | `ddr_intro=false` (the harness runs it off, the product on) | step in the first 2 s (0.87 / 0.00); overlap |
+  | note values | Beginner and Easy may use every position | Beginner/Easy steps off quarter (eighth) notes (0.000 / 0.004) |
+  | shares | no share of jumps and freezes told (`arrow_style_q=null arrow_style={}`) | jumps and holds % of steps; arrow part of the judge |
+  | mirror | `echo_mirror=0` | repeated-rhythm bars with mirrored arrows |
+  | shape | `echo_shape=[0,0]` | repeated-rhythm bars: jumps and freezes on the same steps |
+  | first-beat jump | `down_jump=0` | Hard up: jumps on the first beat of a bar |
+  | redraw | no run-away redraw | charts over 20% jumps or 15% freezes (0.050 / 0.092) |
+  | look-back | `arrows_look=192` (as trained; 96 is a speed setting) | arrow part of the judge; critic |
+  | freeze network | `hold_model=null` (the arrow network's own length guess) | critic; median freeze length (2.0 / 2.3 beats) |
+  | freeze cap | no cap on steps inside a freeze | freezes with more steps inside than the cap (0.000 / 0.011) |
+
+  *Rules (before running):* "the seed range" is how far the candidate's own three runs spread on a measure (judge
+  0.026, critic 0.040). A rule is **removed** if, switched off, its measure does not move away from human by more
+  than the seed range (or moves towards human), and neither the judge's nor the critic's seed mean gets worse by
+  more than its range. It is **kept** if its measure moves away from human by more than the seed range, or the
+  judge or critic gets worse by more than theirs. Otherwise it is **mixed**: reported, Skye's call.
+  "Lead-in on" is the other way round: it runs in the product, so it shows what keeping it costs.
+  *Not tested here:* the tempo grid (needs a different test); never a held panel or three feet, the freeze end a
+  16th before the next note, and freezes ending before the audio does (they keep the file playable);
+  the never-drawn rare-rhythm bucket (it has no positions, so it would be written as an empty half bar); at least 8
+  steps (plumbing).
+  *Cost:* about 70 min of runs (GPU for the beat tracker; writer and arrows on the CPU), about 60 min of scoring,
+  about 15 min for the whole-song slow run. src/ stays untouched while it runs; the combined model is built in
+  research/scratch meanwhile.
 
 
 ## Measuring mistakes made, so they are not repeated

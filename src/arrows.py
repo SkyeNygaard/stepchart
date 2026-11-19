@@ -341,7 +341,7 @@ def write_arrows_many(model, charts, dev, **kw):
     return drive(arrow_steps(charts, **kw), torch_runner(dev, arrow=model))
 
 
-def arrow_steps(charts, temperature=1.0, max_feet=2, jump_bias=0.0, hold_bias=0.0, mirror=0.0, down_jump=0.0, shape=(0.0, 0.0), hold_model=None, look=CTX):
+def arrow_steps(charts, temperature=1.0, max_feet=2, jump_bias=0.0, hold_bias=0.0, mirror=0.0, down_jump=0.0, shape=(0.0, 0.0), hold_model=None, look=CTX, inside=None):
     """Generator (nets.drive): write arrows for several charts of one song at once (one network pass per step position
     instead of per chart).
     charts: list of dicts with t, beat (arrays over the chart's steps), slot, style, nps, and optionally audio
@@ -426,7 +426,8 @@ def arrow_steps(charts, temperature=1.0, max_feet=2, jump_bias=0.0, hold_bias=0.
             for q, r in enumerate(rows):
                 j = picked[r][0]
                 bj = charts[j]["beat"]
-                room = bj[i + 1 + HOLD_INSIDE[charts[j]["slot"]]] - bj[i] if i + 1 + HOLD_INSIDE[charts[j]["slot"]] < n[j] else 1e9
+                cap = HOLD_INSIDE[charts[j]["slot"]] if inside is None else inside      # inside: 11-19 rule test (no cap)
+                room = bj[i + 1 + cap] - bj[i] if i + 1 + cap < n[j] else 1e9
                 for p in np.flatnonzero(state[j][i] == 2):       # sampled length, cut back to the cap on steps inside a hold
                     if hold_model is not None:                    # lengths over the cap are ruled out, not cut back to it
                         pr = holdlen.chances(hold_model, holdlen.inputs(bj, charts[j]["t"], i, charts[j]["slot"], charts[j].get("meter", 0), charts[j]["style"], (state[j][i] > 0).sum() > 1, lasts[j]), room)

@@ -432,8 +432,11 @@ def arrow_charts(song, which):
     if meta.get("arrows_look"):                                   # a shorter look-back (11-17 test): a step looks back look/2 to look steps instead of 96 to 192
         echo["look"] = int(meta["arrows_look"])
     echo["temperature"] = meta.get("arrow_temp", 1.0)             # below 1: the arrow model keeps to its likeliest choices; above: bolder
+    off_rules = set(meta.get("rules_off", ()))                    # 11-19 rule tests (HAND_WRITTEN_RULES section 11)
+    if "freeze_cap" in off_rules:
+        echo["inside"] = 10 ** 6
     out = yield from arrow_steps([todo[i] for i in idx], **echo)
-    for attempt in (1, 2, 3):
+    for attempt in (1, 2, 3) if "redraw" not in off_rules else ():
         redo = [k for k, st in enumerate(out) if off(todo[idx[k]], st)]
         if not redo:
             break

@@ -91,7 +91,7 @@ if __name__ == "__main__":
             rows.append({"id": s["id"], "style": s["style"], "slot": c["slot"], "p": prf(ref, est)[0], "r": prf(ref, est)[1], "f20": prf(ref, est)[2], "f50": prf(ref, est, 5)[2], "gaps": gaps,
                          "critic": {"human": {**critique(a["t"] + s["lag"] / 100, a["beat"], a["state"], step_audio(mel, ref.astype(int))), **music_fit(a["t"] + s["lag"] / 100, heard, arc)},
                                     "gen": (lambda t, b, st: {**critique(t, b, st, step_audio(mel, np.round(t * FPS).astype(int))), **music_fit(t, heard, arc)})(*from_notes(written, g))},
-                         "n_human": len(ref), "n_gen": len(est), "first_human": float(ref[0] / FPS), "first_gen": float(est[0] / FPS),
+                         "n_human": len(ref), "n_gen": len(est), "first_human": float(ref[0] / FPS), "first_gen": float(est[0] / FPS), "last_human": float(ref[-1] / FPS), "last_gen": float(est[-1] / FPS),
                          "human": human, "gen": shape([n[0] for n in g["notes"]], [n[1] for n in g["notes"]], [n[3] for n in g["notes"]], [n[2] for n in g["notes"]])})
         if i % 20 == 0:
             print(i, "songs done", flush=True)

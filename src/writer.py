@@ -111,7 +111,7 @@ def rhythms(meta, wanted, grid, mel, seed, title, pack, sure, style):
     for slot, level in sorted(wanted, key=lambda x: x[1]):
         if not meta.get("style_code"):
             code = style_for(d, STYLES[style], slot, level, np.random.default_rng([seed, crc, level, 1]))
-        ok = (fr >= first) & (fr <= last) & ((tick % int(GRID_STEP[slot] * TICKS) == 0) | (slot >= 2))     # inside the chart; Beginner quarters, Easy eighths
+        ok = (fr >= first) & (fr <= last) & ((tick % int(GRID_STEP[slot] * TICKS) == 0) | (slot >= 2) | ("note_values" in meta.get("rules_off", ())))     # inside the chart; Beginner quarters, Easy eighths
         c = dict(twin=twin, alike=alike, allowed=bits(ok), slot=slot, meter=level, pack=pack, fam=STYLES[style], code=code, b0=u0, tempo=lt, push=push,
                  dens=np.log2(meta["level_nps"][str(level)] / 3.0),      # f10d: the level's typical steps a second (human arcade median), whatever the tempo
                  below=np.zeros((nu, P + 3), np.float32) if prev is None else bars.below_feats(prev[0], u0, prev[1], nu, u0, P))

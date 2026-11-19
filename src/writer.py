@@ -115,8 +115,13 @@ def rhythms(meta, wanted, grid, mel, seed, title, pack, sure, style):
         c = dict(twin=twin, alike=alike, allowed=bits(ok), slot=slot, meter=level, pack=pack, fam=STYLES[style], code=code, b0=u0, tempo=lt, push=push,
                  dens=np.log2(meta["level_nps"][str(level)] / 3.0),      # f10d: the level's typical steps a second (human arcade median), whatever the tempo
                  below=np.zeros((nu, P + 3), np.float32) if prev is None else bars.below_feats(prev[0], u0, prev[1], nu, u0, P))
-        pat = yield from write(c, table, [seed, crc, level], d); prev = (pat, level)
-        ticks = tick[((pat[:, None] >> np.arange(P)) & 1).astype(bool).ravel()]
+        on = lambda pat: tick[((pat[:, None] >> np.arange(P)) & 1).astype(bool).ravel()]
+        pat = yield from write(c, table, [seed, crc, level], d); want = meta["level_nps"][str(level)]
+        if meta.get("fill_refit") and len(t := grid.time_at(on(pat) / TICKS)) >= 2:   # NOTEBOOK 11-19 plan C: a chart more than this share off the level's
+            got = len(t) / max(float(t[-1] - t[0]), 1.0)                                # steps a second (first step to last, as index.py) is written once
+            if abs(np.log2(want / got)) > np.log2(1 + meta["fill_refit"]):             # more, told the density moved by the miss (f10d only: others ignore it)
+                c["dens"] += np.log2(want / got); pat = yield from write(c, table, [seed, crc, level], d)
+        prev = (pat, level); ticks = on(pat)
         if len(ticks) >= 8:
             out.append((slot, level, ticks, None))
     return out, code

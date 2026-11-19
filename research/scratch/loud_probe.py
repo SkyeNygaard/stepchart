@@ -59,6 +59,8 @@ own = R["own"][:, None]
 mean = np.array([R["own"][R["song"] == j].mean() for j in range(len(songs))]); sd = np.array([R["own"][R["song"] == j].std() for j in range(len(songs))])
 feats = {"(a) the half bar's own loudness, no song context": own,
          "(b) own loudness + the song's average and spread": np.c_[own, mean[R["song"]], sd[R["song"]], (own[:, 0] - mean[R["song"]]) / (sd[R["song"]] + 1e-6)],
+         "(c) (b) for this half bar and the 2 either side (added after the first run)": np.concatenate([np.c_[x, (x - mean[R["song"]]) / (sd[R["song"]] + 1e-6)]
+            for x in (np.concatenate([np.pad(o, 2, "edge")[2 + k:len(o) + 2 + k] for o in rows["own"]]) for k in range(-2, 3))] + [np.c_[mean[R["song"]], sd[R["song"]]]], 1),
          "the writer's hearing of the half bar alone (768)": R["hear"], **{f"the listening layers' output, told {k} (256)": R[k] for k in TOLD}}
 folds = GroupKFold(n_splits=min(5, len(songs)))
 print(f"{len(songs)} songs, {len(R['rel'])} half bars. Share of half-bar loudness differences (against the song's own average) predicted on unseen songs:")

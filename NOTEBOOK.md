@@ -5262,6 +5262,28 @@ freeze lengths from h1) is not on the site.
   network's response to the number is too weak at fast and slow tempos, and the next step is training (density
   sampled more widely than the training charts give it), not more dials. *Cost:* about 70 minutes, GPU; on the site up
   to twice the writer's time for charts that miss (measured here as the cut-song runs' minutes).
+- **Plan C results (queue102, 10:23-11:15; `runs/queue102.log`).** Identity: f10d with the re-write switched off gave
+  the same 55 of 55 charts as f10d101s0. Seed means of the 62 cut songs x 3 seeds; full songs as before:
+  | arm | judge | critic | overlap | follows intensity, to Medium / from Hard | longest 16th run, Hard | level 13 10th-90th (width); by tempo | level 17 by tempo |
+  |---|---|---|---|---|---|---|---|
+  | f9t (base) | 0.758 | 0.603 | 0.700 | 0.558 / 0.624 | 17.9 | 3.59-5.95 (2.36); -6 / +1 / +12 / +18% | -21 / -8 / -1 / +16% |
+  | f10d + re-write | 0.735 | 0.585 | 0.708 | 0.565 / 0.614 | 13.4 | 3.97-4.64 (0.67); 0 / 0 / +2 / +1% | -9 / -3 / +1 / +3% |
+  | f10d + push 0.6 + re-write | 0.728 | 0.614 | 0.713 | 0.645 / 0.728 | 15.8 | 4.02-4.69 (0.67); +2 / +1 / +1 / +3% | -1 / +2 / +1 / +5% |
+  | human | | | | 0.705 / 0.734 | 8.1 | 3.77-4.81 (1.04) | |
+  Level 8, re-write: 2.32-2.70 (width 0.38; human 0.69), every band within 3%. Both arms pass (a) and (b) at every
+  level and the judge, critic and overlap guards; the no-push arm has the lowest critic yet (0.585). **Both fail the
+  Beginner-Easy rule as written** - 1.063 steps per human step (limit 1.05) - **and the cause, measured after the run,
+  is not density:** in steps a second on the cut songs ours are 1.01 of the arcade typical against the human charts'
+  1.03 (f10d without the re-write 1.05), but our charts start a median 6.2 s before the human chart and run 6% longer
+  - identically in f9t (6.2 s, 1.062). The rule should have been written in steps a second; it measured the charts'
+  start. (Where the writer starts a chart - its own hearing, 50% sure of a step at the hardest level - is unchanged
+  since 11-17 and is a separate question: are 6 s of intro steps wanted?) The push arm also misses its own to-Medium
+  loudness rule (0.645, rule 0.65) and is the kind of dial Skye does not want. Flagged in both (as for f10d alone):
+  fewer repeated bar rhythms from Hard (27.8% vs human 29.9, f9t 30.7) and more different ones (42.7 per 100 bars vs
+  39.7); shorter longest rests up to Medium (6.2 beats vs human 7.9, f9t 6.8). Gains not aimed at: Hard's longest 16th
+  run 13.4 (f9t 17.9, human 8.1) and longest 8th run 58 (f9t 66, human 57). Time: the cut-song runs took 1:54 against
+  f10d's 1:44 (+10%, the whole test run per 62 songs); site time not measured. **Decision:** f10d + re-write, no push,
+  is the candidate; the loudness lean is parked. It still needs Skye's play (and export) before it replaces f9t.
 - **Skye (11-19, late morning):** "I don't want to nudge too much, I just want to make sure I am giving the relevant
   info. When I pass in the audio I am giving enough info for the model to learn instruments, volume, density, etc
   right?" *Measured, no network:* loudness reaches the writer intact - on 99 songs spread across the packs, the
@@ -5292,6 +5314,29 @@ freeze lengths from h1) is not on the site.
   writing layers then act on it - the charts' 0.56-0.62 says they act on it less than humans; this says only whether
   they could. *Cost:* about 10 minutes of CPU, after queue102 (the writer runs on the CPU, but queue102's timings
   must not be disturbed).
+- **Plan D results (queue103, 11:16; under a minute; `runs/queue103.log`, `runs/loud_probe_c.log`).** 378 songs (the
+  script takes each song's hardest chart for the grid; one song's is not at a steady tempo), 57,030 half bars. Share of
+  the half-bar loudness differences predicted on unseen songs: (a) own loudness alone 0.387; (b) with the song's
+  average and spread 0.673; **(c) added after the first run, because (b) turned out a poor ceiling:** (b) for the
+  half bar and the two either side 0.772; the writer's hearing of the half bar alone 0.358; **the listening layers'
+  output 0.692** (told Easy 3 and Hard 10 alike). **By the rules: unclear** (0.692 is between 0.60 and 0.80, and well
+  above (a) + 0.05) - so neither the new input nor a training change is started on this evidence. *What it does
+  show (inferred):* the song-wide layers do compare each half bar with the rest of the song - they double what the
+  half bar's own hearing gives (0.36 -> 0.69) and reach about nine tenths of the best straight-line readout of the
+  loudness numbers themselves (0.77; the target is clipped at -1 and +2 and smoothed over 2 s, so no straight line
+  reaches 1). The 0.80 line was set without knowing that ceiling, and no straight-line readout could have reached it.
+  The lean is "the information is mostly there; the shortfall is more likely in how the writing layers use it", not
+  shown. *What would settle it:* train f10d's recipe with each half bar's loudness against its song as one more
+  input (in training and writing alike) and see whether "follows intensity" rises; about 75 minutes of training and
+  30 of tests. Skye's call.
+- **Play set (12:00):** "<song> (even density)" - Numb, No Role Modelz, King Kunta, Voxel Revolution (the 11-18 "finer
+  grid" set's songs, 100-122 BPM), f10d + `fill_refit` 0.05, no push, all 19 levels, shipped settings otherwise; 5-12
+  s a song on the GPU. Steps a second (first step to last, from the .sm files), the four songs, against the finer-grid
+  set (f9t): level 5 range 0.08 (was 0.34), 8: 0.18 (0.92), 10: 0.31 (0.41), 13: 0.80 (0.79 - No Role Modelz 3.49,
+  the others 4.08-4.29; typical 4.28), 15: 0.19 (2.05), 17: 1.08 (1.12), 19: 1.30 (1.84). The old set was lighter
+  than typical at nearly every level (level 15: 3.37-5.42, typical 5.29); the new one sits on it except where one
+  re-write is not enough (No Role Modelz 13 and 17). Levels lighter than the level below: 4 of 72 neighbouring pairs
+  (was 12).
 
 
 ## Measuring mistakes made, so they are not repeated

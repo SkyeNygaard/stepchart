@@ -5356,6 +5356,24 @@ freeze lengths from h1) is not on the site.
   than typical at nearly every level (level 15: 3.37-5.42, typical 5.29); the new one sits on it except where one
   re-write is not enough (No Role Modelz 13 and 17). Levels lighter than the level below: 4 of 72 neighbouring pairs
   (was 12).
+- **Plan E results (queue104, 11:26-13:12; `runs/queue104.log`).** Identity first: today's code with f10d and no
+  re-write gave 55 of 55 .sm files the same as f10d101s0. f10e trained like f10d (best at round 5,000 of 12,000, as
+  f10d and f9t). "Follows intensity", seeds 0/1/2 (seed mean): up to Medium 0.581 / 0.566 / 0.541 (**0.563**; candidate
+  0.565, rule 0.605); from Hard 0.635 / 0.609 / 0.629 (**0.624**; candidate 0.614, rule 0.654); human 0.705 / 0.734.
+  Changes -0.002 and +0.010, both inside the seeds' own wobble. **By the rules: up by under 0.02 in both - the
+  information was not what was missing.** The writer had loudness against the song handed to it directly and wrote
+  the same density shape. Guards (for the record): level 13 width 0.71; tempo bands within 2% at levels 8 and 13, and
+  -10/-3/+2/+4% at 17 (under-100 BPM at -10.3%, on the line; f10d -9%); overlap 0.710; judge seed mean 0.761 (f10d
+  0.735, f9t 0.758); critic 0.593 (f10d 0.585); spread of steps per 10 s 0.265 / 0.250 (human 0.328, f10d 0.263 /
+  0.255). **Closed:** loudness against the song as an input (this representation: one number per half bar into the
+  song-wide layers). With plan D (0.69 readable from the listening layers) this is two tests saying the writer is
+  not short of the information. The input is removed again: `src/writer.py`, `src/export_onnx.py` and
+  `research/scratch/fill.py` are back byte for byte to the code that wrote r5f10d102 (61550e9), so no identity run
+  is needed; `runs/f10e` stays on disk, unused; queue104.sh stays as the record (it needs d6d692e's code to re-run).
+  *What it leaves (inferred, not shown):* the shortfall is in what training asks of the writer or in how writing runs
+  (each half bar is chosen given the writer's own earlier half bars, never the human's), not in what it hears. Its
+  charts also vary less in density across a song than human ones (spread 0.25-0.27 against 0.33) - the same shape
+  as Skye's "quiet parts can have too many notes".
 
 
 ## Measuring mistakes made, so they are not repeated

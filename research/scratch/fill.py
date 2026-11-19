@@ -38,8 +38,7 @@ POINT = bool(os.environ.get("POINT"))     # f4: each half bar is also handed the
 LIKE = bool(os.environ.get("LIKE"))       # f7: how alike the earlier sound-alike is, also as one of 11 ranges (below 0, then tenths) with its own learned input (set by load())
 TEMPO = bool(os.environ.get("TEMPO"))   # f8 (11-18): told the song's tempo, log2(BPM / 150), one number per chart (set by load())
 DENS = bool(os.environ.get("DENS"))     # f10d (11-19): told the chart's steps a second, log2(nps / 3), one number per chart; needs TEMPO (set by load())
-LOUD = bool(os.environ.get("LOUD"))     # f10e (11-19, plan E): told each half bar's loudness against the chart's, one number per half bar (set by load())
-_BPM, _NPS, _LOUD = {}, {}, {}
+_BPM, _NPS = {}, {}
 def bpm_of(song):
     """A song's tempo as its human charts state it: beats over seconds between the first and last step of its first chart."""
     if not _BPM:
@@ -57,16 +56,6 @@ def nps_of(r):
                 _NPS.setdefault((s["id"], int(c["slot"]), int(c["meter"])), c["nps"])
     k = (r["song"], int(r["slot"]), int(r["meter"]))      # (37 of 23,106 rows have no index chart of that level: estimated from the row and the tempo)
     return _NPS[k] if k in _NPS else sum(bin(int(x)).count("1") for x in r["pat"] if x > 0) / (2.0 * len(r["pat"])) * bpm_of(r["song"]) / 60
-def loud_z(idx):
-    """Store numbers [n] -> each half bar's loudness (its 96 slices' byte average over the 40 bands, as writer.rhythms reads
-    it) less the average of these, over their spread, clipped at +-3."""
-    if not _LOUD:
-        for first, mel in fine_lib.STORE:
-            _LOUD[first] = np.concatenate([np.asarray(mel[a:a + 8192, fine_lib.M:fine_lib.M + fine_lib.S]).mean((1, 2), dtype=np.float32) for a in range(0, len(mel), 8192)])
-    lo = np.zeros(len(idx), np.float32)
-    for first, v in _LOUD.items():
-        ok = (idx >= first) & (idx < first + len(v)); lo[ok] = v[idx[ok] - first]
-    return np.clip((lo - lo.mean()) / (lo.std() + 1e-6), -3, 3).astype(np.float32)
 like_in = lambda m, s: m.likebin(((s[..., 0] * 10).floor().clamp(-1, 9) + 2).long() * (s[..., 1] > 0).long()) if LIKE else 0     # s: pack_rows' refsim (likeness, has one)
 
 
@@ -84,7 +73,6 @@ def prepare(rows):
         r["twin"], r["alike"] = twins[key(r)]; r["idx"] = r["feats"][:, 0, 0].astype(np.float32); r["twin2"], r["alike2"] = later_twin(r["twin"], r["alike"])
         r["lt"] = np.float32(np.log2(max(bpm_of(r["song"]), 20.0) / 150.0))
         if DENS: r["ld"] = np.float32(np.log2(max(nps_of(r), 0.05) / 3.0))
-        if LOUD: r["lz"] = loud_z(r["idx"].astype(np.int64))
 
 
 def level_styles():
@@ -112,15 +100,13 @@ def net():
         m.tempo = torch.nn.Linear(1, 256)
     if DENS:
         assert TEMPO; m.dens = torch.nn.Linear(1, 256)
-    if LOUD:
-        assert LTR; m.loud = torch.nn.Linear(1, 256)
     return m.to(dev)
 
 
 def load(name):
     """The trained network `name`, ready to write; with the extra pointers if it was trained with them."""
-    global POINT, LTR, LIKE, TEMPO, DENS, LOUD
-    ck = torch.load(f"runs/{name}/best.pt", map_location="cpu", weights_only=False)["model"]; POINT = any(k.startswith("more.") for k in ck); LTR = any(k.startswith("enc.") for k in ck); LIKE = any(k.startswith("likebin.") for k in ck); TEMPO = "tempo.weight" in ck; DENS = "dens.weight" in ck; LOUD = "loud.weight" in ck
+    global POINT, LTR, LIKE, TEMPO, DENS
+    ck = torch.load(f"runs/{name}/best.pt", map_location="cpu", weights_only=False)["model"]; POINT = any(k.startswith("more.") for k in ck); LTR = any(k.startswith("enc.") for k in ck); LIKE = any(k.startswith("likebin.") for k in ck); TEMPO = "tempo.weight" in ck; DENS = "dens.weight" in ck
     m = net(); m.load_state_dict(ck); m.eval(); return m
 
 
@@ -128,8 +114,8 @@ def run(m, x):
     """bars.Bars with nothing hidden from view: every half bar sees every other. x: pack_rows' list."""
     m.feat.meter = x[7]
     if LTR:                                                         # heard both ways, written looking backwards only; x[1] is then the half bar BEFORE (pack_rows)
-        meta = (m.slot(x[6]) + m.meter(x[7]) + m.pack(x[8]) + m.fam(x[9]) + m.code(x[10]) + (m.tempo(x[-1 - DENS - LOUD][:, None]) if TEMPO else 0) + (m.dens(x[-1 - LOUD][:, None]) if DENS else 0)).unsqueeze(1)
-        h = m.enc(m.feat(x[0]) + m.pos(x[4]) + m.phase(x[5]) + meta + (m.loud(x[-1][..., None]) if LOUD else 0), src_key_padding_mask=x[11]) + m.prev(x[1]) + m.ref(x[2]) + m.refsim(x[3]) + like_in(m, x[3])
+        meta = (m.slot(x[6]) + m.meter(x[7]) + m.pack(x[8]) + m.fam(x[9]) + m.code(x[10]) + (m.tempo(x[-1 - DENS][:, None]) if TEMPO else 0) + (m.dens(x[-1][:, None]) if DENS else 0)).unsqueeze(1)
+        h = m.enc(m.feat(x[0]) + m.pos(x[4]) + m.phase(x[5]) + meta, src_key_padding_mask=x[11]) + m.prev(x[1]) + m.ref(x[2]) + m.refsim(x[3]) + like_in(m, x[3])
         if POINT: h = h + m.more[0](x[12])
         L = h.shape[1]; return m.out(m.norm(m.tf(h, mask=torch.triu(torch.full((L, L), float("-inf"), device=h.device), 1))))    # (padding lies after the chart: never looked at)
     h = m.feat(x[0]) + m.prev(x[1]) + m.ref(x[2]) + m.refsim(x[3]) + like_in(m, x[3]) + m.pos(x[4]) + m.phase(x[5])
@@ -144,7 +130,7 @@ def pack_rows(rows, toks, a0s, drop=None, code=None):
     B = len(rows); L = CTX      # always the full window: on this GPU every new batch length is compiled and kept, and training ran out of memory inside 300 steps
     feat = np.zeros((B, L, 2 * P + EXTRA), np.float32); tok = np.full((B, L), MASK, np.int64); ref = np.full((B, L), NONE, np.int64); refsim = np.zeros((B, L, 2), np.float32)
     pos = np.zeros((B, L), np.int64); phase = np.zeros((B, L), np.int64); pad = np.ones((B, L), bool); meta = np.zeros((5, B), np.int64)
-    bef, aft, ref2 = (np.full((B, L), NONE, np.int64) for _ in range(3)); sim2 = np.zeros((B, L, 2), np.float32); lz = np.zeros((B, L), np.float32)
+    bef, aft, ref2 = (np.full((B, L), NONE, np.int64) for _ in range(3)); sim2 = np.zeros((B, L, 2), np.float32)
     for i, (r, t, a) in enumerate(zip(rows, toks, a0s)):
         n = min(len(r["tok"]) - a, L); idx = np.r_[r["idx"], 0.0]
         feat[i, :n, 0] = idx[a:a + n]; feat[i, :n, P] = idx[a + 1:a + n + 1]         # the store numbers of this half bar and the next (fine_lib.Front)
@@ -153,7 +139,6 @@ def pack_rows(rows, toks, a0s, drop=None, code=None):
         tw = r["twin"][a:a + n]; has = tw >= a                    # the earlier half bar that sounds most alike, if it lies inside the window
         ref[i, :n] = np.where(has, t[np.maximum(tw, 0)], NONE); refsim[i, :n] = np.stack([r["alike"][a:a + n] * has, has], 1)
         pos[i, :n] = np.minimum(np.arange(a, a + n), 255); phase[i, :n] = (r["b0"] + np.arange(a, a + n)) % 8
-        if LOUD: lz[i, :n] = r["lz"][a:a + n]
         if POINT:                                                   # as known so far, inside the window: one bar before, one bar after, the later sound-alike
             j = np.arange(a, a + n); at = lambda q, ok: np.where(ok, t[np.clip(q, 0, len(t) - 1)], NONE); t2 = r["twin2"][a:a + n]; has2 = (t2 >= a) & (t2 < a + n)
             bef[i, :n] = at(j - 2, j - 2 >= a)
@@ -161,7 +146,7 @@ def pack_rows(rows, toks, a0s, drop=None, code=None):
         meta[:, i] = [r["slot"], r["meter"], 0 if (drop is not None and drop[i, 1]) else r["pack"], r["style"], 0 if (drop is not None and drop[i, 2]) else r["code"] if code is None else code[i]]
     ten = lambda z: torch.from_numpy(z).to(dev)
     return [ten(feat), ten(tok), ten(ref), ten(refsim), ten(pos), ten(phase)] + [ten(z) for z in meta] + [ten(pad)] + ([ten(bef), ten(aft), ten(ref2), ten(sim2)] if POINT else []) + \
-        ([ten(np.array([r["lt"] for r in rows], np.float32))] if TEMPO else []) + ([ten(np.array([r["ld"] for r in rows], np.float32))] if DENS else []) + ([ten(lz)] if LOUD else [])
+        ([ten(np.array([r["lt"] for r in rows], np.float32))] if TEMPO else []) + ([ten(np.array([r["ld"] for r in rows], np.float32))] if DENS else [])
 
 
 def train(name, steps):

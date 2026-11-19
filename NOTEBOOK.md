@@ -5194,6 +5194,12 @@ freeze lengths from h1) is not on the site.
   above the human 0.33; (c) judge, critic and overlap as in plan A; longest run of 16ths from Hard not further from
   the human's 8.1 than f9t's 15.0 (seed mean). The largest push that passes is kept; none -> no push. *Cost:* 15
   min, GPU. Then the kept push (if any) is run on f10d too, so the two fixes are seen together.
+  *Changed after the first trial run, before any other (7:45 am):* push 0.15, seed 0, moved "follows intensity" only
+  0.564 -> 0.582 up to Medium and 0.639 -> 0.659 from Hard, and added 3.5% steps from Hard (steps per human step
+  1.051 -> 1.088) - the intensity curve averages above zero (it is floored at -1 and capped at +2), so the lean
+  added steps overall, which works against plan A. Queue stopped; the lean now uses each half bar's intensity less
+  the chart's average (steps move from quiet to loud parts, not in or out), at 0.3 and 0.6; rules unchanged.
+  (`runs/endtoend_val_t2_p15f9t101s0.json` is the uncentred trial.)
 - **Answers that needed no run.** *Beat tracker into the writer:* yes - its beats make the grid every half bar is cut
   on (each half bar's sound is read between two of its beats) and its tempo is the tempo input. Not passed in: its
   per-moment confidence. *Same in the site as in the tests:* the same Python code and the same networks; the site runs

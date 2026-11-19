@@ -14,7 +14,7 @@ same=0; n=0; for f in runs/eval_f9t100s0_val/*/*.sm; do n=$((n+1)); cmp -s "$f" 
 echo "identity: $same of $n .sm files the same as f9t100s0"; [ "$same" = "$n" ] || { echo "identity FAILED: stopping"; cp $keep runs/endtoend_val.json; exit 1; }
 
 echo "=== plan B: writer_push on f9t $(date +%H:%M)"
-for p in 15 30; do for k in 0 1 2; do e2e p${p}f9t101s$k src/endtoend.py 62 val keep=true seed=$k writer_push=0.$p; done; done
+for p in 30 60; do for k in 0 1 2; do e2e p${p}f9t101s$k src/endtoend.py 62 val keep=true seed=$k writer_push=0.$p; done; done
 
 echo "=== plan A: f10d training $(date +%H:%M)"
 DENS=1 TEMPO=1 GRID=48 LTR=1 POINT=1 WIDE=1 $PY $R/fill.py train f10d 12000 > runs/train_f10d.log 2>&1 || { echo "f10d training FAILED: $(tail -2 runs/train_f10d.log)"; }
@@ -22,9 +22,9 @@ grep "training charts of\|^step [0-9]*000 \|FINAL" runs/train_f10d.log | cut -c1
 if [ -f runs/f10d/best.pt ]; then
   GRID=48 $PY $R/writer_data.py f10d 2>&1 | clean | tail -1
   $PY $R/slow_songs.py f10d fill=f10d > runs/slow_f10d.log 2>&1 || echo "slow f10d FAILED: $(tail -2 runs/slow_f10d.log | cut -c1-300)"
-  $PY $R/slow_songs.py f10dp30 fill=f10d writer_push=0.3 > runs/slow_f10dp30.log 2>&1 || echo "slow f10dp30 FAILED: $(tail -2 runs/slow_f10dp30.log | cut -c1-300)"
+  $PY $R/slow_songs.py f10dp60 fill=f10d writer_push=0.6 > runs/slow_f10dp60.log 2>&1 || echo "slow f10dp60 FAILED: $(tail -2 runs/slow_f10dp60.log | cut -c1-300)"
   for k in 0 1 2; do e2e f10d101s$k src/endtoend.py 62 val keep=true seed=$k fill=f10d; done
-  for p in 15 30; do for k in 0 1 2; do e2e p${p}f10d101s$k src/endtoend.py 62 val keep=true seed=$k fill=f10d writer_push=0.$p; done; done
+  for p in 30 60; do for k in 0 1 2; do e2e p${p}f10d101s$k src/endtoend.py 62 val keep=true seed=$k fill=f10d writer_push=0.$p; done; done
 fi
 cp $keep runs/endtoend_val.json
 
@@ -33,7 +33,7 @@ $PY - <<'P'
 import json, os, sys, pickle, numpy as np
 meta = json.load(open("runs/meta.json")); ln = {int(k): v for k, v in meta["level_nps"].items()}
 band = lambda b: "under 100" if b < 100 else "100-130" if b < 130 else "130-160" if b < 160 else "160 up"
-for tag in ("f9t", "f10d", "f10dp30"):
+for tag in ("f9t", "f10d", "f10dp60"):
     if not os.path.exists(f"runs/slow_{tag}.json"): continue
     O = json.load(open(f"runs/slow_{tag}.json"))
     for L in (8, 13, 17):
@@ -46,7 +46,7 @@ for tag in ("f9t", "f10d", "f10dp30"):
 P
 
 echo "=== scores"
-ARMS="f9t100 p15f9t101 p30f9t101 f10d101 p15f10d101 p30f10d101"
+ARMS="f9t100 p30f9t101 p60f9t101 f10d101 p30f10d101 p60f10d101"
 $PY $R/judge_fair.py val $(for a in $ARMS; do for k in 0 1 2; do [ -f runs/endtoend_val_t2_${a}s$k.json ] && echo -n "t2_${a}s$k "; done; done) 2>&1 | clean | tail -20
 for a in $ARMS; do for k in 0 1 2; do [ -d runs/eval_${a}s${k}_val ] && echo "${a}s$k, whole-chart critic: $($PY $R/pipe_critic.py keyed c_pipe2 val:runs/eval_${a}s${k}_val 2>&1 | grep 'ranks the human' | cut -c60-200)"; done; done
 ARMS="$ARMS" $PY - <<'P'

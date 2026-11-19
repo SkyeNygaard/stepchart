@@ -106,7 +106,8 @@ def rhythms(meta, wanted, grid, mel, seed, title, pack, sure, style):
     table = yield from hear(cut(u0, nu))
     lt = np.log2(max(60 * (grid.b[-1] - grid.b[0]) / max(grid.t[-1] - grid.t[0], 1e-3), 20.0) / 150.0)   # the grid's tempo, as fill.bpm_of reads a human chart's
     twin, alike = bars.sound_twins(mel, grid.time_at(2.0 * (u0 + np.arange(nu + 1))), u0); prev = None
-    push = meta.get("writer_push", 0) * intensity(mel)[fr].reshape(nu, P).mean(1) if meta.get("writer_push") else None   # NOTEBOOK 11-19 plan B
+    loud = intensity(mel)[fr].reshape(nu, P).mean(1)              # NOTEBOOK 11-19 plan B: each half bar's intensity, less the chart's average,
+    push = meta["writer_push"] * (loud - loud.mean()) if meta.get("writer_push") else None   # so steps move from quiet to loud parts, not in or out
     for slot, level in sorted(wanted, key=lambda x: x[1]):
         if not meta.get("style_code"):
             code = style_for(d, STYLES[style], slot, level, np.random.default_rng([seed, crc, level, 1]))

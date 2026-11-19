@@ -21,11 +21,10 @@ def models():
     """Loaded on first use, so the page itself comes up instantly."""
     if "models" not in STATE:
         import torch
-        from generate import load_placer
         from arrows import load_model as load_arrows
         meta = json.load(open("runs/meta.json"))
         dev = torch.device(STATE["device"])
-        STATE.update(meta=meta, dev=dev, models=(load_placer(meta["placer"], dev)[0], load_arrows(meta["arrows"], dev)))
+        STATE.update(meta=meta, dev=dev, models=load_arrows(meta["arrows"], dev))
     return STATE["meta"], STATE["models"], STATE["dev"]
 
 
@@ -107,10 +106,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         try:
             with LOCK:
                 from generate import make
-                meta, mods, dev = models()
-                want = self.headers.get("X-Rhythm", "bars")         # which rhythm model: "bars", "steps" or "both" (the page's choice)
-                for r in (["steps", "bars"] if want == "both" else [want if want in ("bars", "steps") else "bars"]):
-                    info = make(up / name, meta=meta, models=mods, dev=dev, rhythm=r)
+                meta, arrow, dev = models()
+                info = make(up / name, meta=meta, arrow=arrow, dev=dev)
                 write_index()
             self.reply(200, json.dumps({"title": info["title"], "play": "/" + urllib.parse.quote(pathlib.Path(info["folder"]).name) + "/play.html"}))
         except Exception as e:

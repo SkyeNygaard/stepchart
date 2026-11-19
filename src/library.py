@@ -15,7 +15,6 @@ a:hover{text-decoration:underline}td,th{padding:6px 14px 6px 0;text-align:left;b
 #drop.over{border-color:#3b6cf6;color:#e8e8ee;background:#161a26}#status{min-height:1.5em;color:#ffd23f}</style>
 <h1>Song → dance chart</h1>
 <div id='drop'>Drop songs here (mp3, m4a, flac, wav, ogg) or click to choose.<br><small>Each takes a few minutes (the whole song is used as it is, and a chart is written for every level it can carry); then it opens ready to play.</small></div>
-<p><label>Rhythm: <select id='rhythm'><option value='bars'>varied: one bar at a time, in a style drawn for the song</option><option value='steps'>steady: step by step, closer to what most charters would write</option><option value='both'>both versions, side by side</option></select></label></p>
 <input id='pick' type='file' accept='audio/*' multiple hidden><div id='status'></div>
 <p>Click a song to play it with the arrow keys. On the play page, “click on every beat” lets you hear whether the tempo grid is on the music.</p>
 <table><tr><th>song</th><th>artist</th><th>tempo found</th><th>length</th><th>levels</th><th>charting style</th></tr>__ROWS__</table>
@@ -25,7 +24,7 @@ if (!location.protocol.startsWith('http')) { drop.innerHTML = 'To add songs by d
 else {
   async function add(files){ let last = null;
     for (const f of files){ status.textContent = 'Listening to ' + f.name + ' and writing its charts…';
-      const r = await fetch('/add', {method: 'POST', headers: {'X-Filename': encodeURIComponent(f.name), 'X-Rhythm': document.getElementById('rhythm').value}, body: f}); const j = await r.json();
+      const r = await fetch('/add', {method: 'POST', headers: {'X-Filename': encodeURIComponent(f.name)}, body: f}); const j = await r.json();
       if (j.error){ status.textContent = f.name + ': ' + j.error; return; } last = j; }
     if (last) location.href = files.length == 1 ? last.play : '/'; }
   drop.onclick = () => pick.click(); pick.onchange = () => add([...pick.files]);
@@ -60,16 +59,16 @@ if __name__ == "__main__":
     if len(sys.argv) > 1:
         import torch
         from arrows import load_model as load_arrows
-        from generate import make, load_placer
+        from generate import make
         src = pathlib.Path(sys.argv[1])
         jobs = ([(p, None, None) for p in sorted(src.rglob("*")) if p.suffix.lower() in AUDIO] if src.is_dir() else
                 [((l.split("\t") + ["", ""])[:3]) for l in src.read_text().splitlines() if l.strip()])
         meta = json.load(open("runs/meta.json"))
-        dev = torch.device(sys.argv[2] if len(sys.argv) > 2 else "mps"); rhythm = sys.argv[3] if len(sys.argv) > 3 else None   # "steps": the step-by-step versions
-        models = (load_placer(meta["placer"], dev)[0], load_arrows(meta["arrows"], dev))
+        dev = torch.device(sys.argv[2] if len(sys.argv) > 2 else "mps")
+        arrow = load_arrows(meta["arrows"], dev)
         for path, title, artist in jobs:
             try:
-                info = make(path, title=title or None, artist=artist or None, meta=meta, models=models, dev=dev, rhythm=rhythm)
+                info = make(path, title=title or None, artist=artist or None, meta=meta, arrow=arrow, dev=dev)
                 print(f"{info['title'][:34]:34s} | {info['bpm']:g} BPM {'steady' if info['steady'] else 'wanders'} | "
                       + " ".join(f"{c['difficulty'][:3]} {c['level']} ({c['steps']})" for c in info["charts"])
                       + f" | sync {info['charts'][-1]['sync_shift_ms']:+d} ms" if info["charts"] else " | no charts", flush=True)

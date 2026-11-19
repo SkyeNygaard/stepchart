@@ -10,7 +10,7 @@ sys.path.insert(0, "src")
 import numpy as np, torch, simfile
 from simfile.notes import NoteData
 from place import usable
-from generate import make, load_placer
+from generate import make
 from arrows import load_model as load_arrows
 
 TAG, LEVELS = sys.argv[1], [2, 5, 8, 11, 13, 15, 17, 19]
@@ -21,7 +21,7 @@ for kv in sys.argv[2:]:
         meta[k] = json.loads(v)
     except ValueError:
         meta[k] = v
-dev = torch.device("mps"); models = (None, load_arrows(meta["arrows"], dev))
+dev = torch.device("mps"); arrow = load_arrows(meta["arrows"], dev)
 ln = {int(k): v for k, v in meta["level_nps"].items()}
 S = [s for s in pickle.load(open("data/index.pkl", "rb")) if s["split"] == "val" and usable(s)]
 S = [(s, c[0]["bpm_max"]) for s in S for c in [[c for c in s["charts"] if c["slot"] < 5]] if c and c[0]["n_bpm_changes"] == 0]
@@ -31,7 +31,7 @@ band = lambda b: "under 100" if b < 100 else "100-130" if b < 130 else "130-160"
 out = pathlib.Path(f"runs/slow_{TAG}"); shutil.rmtree(out, ignore_errors=True)
 rows = []
 for i, (s, hb) in enumerate(S):
-    info = make(s["audio"], title=s["id"], out=out, style=s["style"], meta=meta, models=models, dev=dev, levels=LEVELS, honest=True, relabel=False, crop=0, seed=0)
+    info = make(s["audio"], title=s["id"], out=out, style=s["style"], meta=meta, arrow=arrow, dev=dev, levels=LEVELS, crop=0, seed=0)
     sm = simfile.open(str(next(pathlib.Path(info["folder"]).glob("*.sm"))))
     bpm = float(sm.bpms.split(",")[0].split("=")[1])
     for c in sm.charts:

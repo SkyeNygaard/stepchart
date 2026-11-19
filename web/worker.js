@@ -7,7 +7,7 @@
 // page -> worker  {type: "analyse", id, wav: Float32Array (mono at 48 kHz, (L+R)/sqrt 2), rate: 48000, title, artist,
 //                  music (the audio file name the .sm points to)}   (transfer wav)
 // worker -> page  {type: "progress", id, stage, done, total, text}   stages resample, spectrogram, beats, then steps
-//                  (done/total = levels; bar network) or placer (levels) and rhythm (chooser); total 0 = not known
+//                  (done/total = levels); total 0 = not known
 //                 {type: "levels", id, levels: [{level, slot, difficulty, steps, steps_per_second}], info}: the levels this
 //                  song carries. The worker keeps the song (one at a time: a new "analyse" replaces it) and its charts.
 // page -> worker  {type: "write", id, levels: [level numbers] | "all"}
@@ -67,67 +67,16 @@ async function loadPython(files, meta) {
   py.FS.mkdirTree("/home/pyodide/models");
   await Promise.all([
     ...files.python.map(async (f) => py.FS.writeFile(`/home/pyodide/${f}`, await (await fresh(`py/${f}`)).text())),
-    (async () => py.FS.writeFile(`/home/pyodide/${meta.rhythm}`, new Uint8Array(await (await get(meta.rhythm)).arrayBuffer())))(),
     ...Object.entries(meta.data || {}).map(async ([at, url]) => {   // other files generate.py opens, at the path it opens them
       py.FS.mkdirTree(`/home/pyodide/${at.replace(/\/[^/]*$/, '')}`);
       py.FS.writeFile(`/home/pyodide/${at}`, new Uint8Array(await (await get(url)).arrayBuffer())); }),
   ]);
   py.FS.writeFile("/home/pyodide/models/meta.json", JSON.stringify(meta));
   py.runPython("import os, sys; os.chdir('/home/pyodide'); sys.path.insert(0, '/home/pyodide'); import torch_stub");
-  const webgen = py.pyimport("webgen");
-  webgen.js_trees(treeWalker);
-  return webgen;
+  return py.pyimport("webgen");
 }
 
-// The rhythm chooser's boosted trees (src/rhythm.py tree_arrays), walked here instead of in numpy: the chooser asks about
-// a few rows ~13,000 times per song, and numpy's per-call overhead under Pyodide made that 13 s per song. The numbers
-// must be numpy's to the last bit (a decision is score + bias >= 0), so the sum over trees is numpy's pairwise sum.
-// webgen.js_trees checks this against numpy when it loads and keeps numpy's walk if they differ.
-function treeWalker(t) {
-  const { feat, thr, nan_left, left, right, value, root, depth, base, width } = t, n = root.length, leaf = new Float64Array(n);
-  const sum = (lo, m) => {          // numpy/_core/src/umath/loops_utils.h.src pairwise_sum, for m values from leaf[lo]
-    if (m < 8) { let s = 0; for (let i = lo; i < lo + m; i++) s += leaf[i]; return s; }
-    if (m <= 128) {
-      const r = leaf.slice(lo, lo + 8);
-      let i = 8;
-      for (; i < m - (m % 8); i += 8) for (let j = 0; j < 8; j++) r[j] += leaf[lo + i + j];
-      let s = ((r[0] + r[1]) + (r[2] + r[3])) + ((r[4] + r[5]) + (r[6] + r[7]));
-      for (; i < m; i++) s += leaf[lo + i];
-      return s;
-    }
-    const half = (m >> 1) - ((m >> 1) % 8);
-    return sum(lo, half) + sum(lo + half, m - half);
-  };
-  return (rows, scores) => {        // numpy arrays float32 [B, width] -> float64 [B], written in place
-    const xb = rows.getBuffer("f32"), ob = scores.getBuffer("f64");
-    try {
-      const x = xb.data, out = ob.data;
-      for (let r = 0; r < ob.shape[0]; r++) {
-        const o = xb.offset + r * width;
-        for (let k = 0; k < n; k++) {
-          let node = root[k];
-          for (let d = 0; d < depth; d++) {                     // a leaf is its own child: finished trees stay put
-            const v = x[o + feat[node]];
-            node = v <= thr[node] || (v !== v && nan_left[node]) ? left[node] : right[node];   // missing: the side training chose
-          }
-          leaf[k] = value[node];
-        }
-        out[ob.offset + r] = 0 + sum(0, n) + base;             // numpy's sum starts from 0
-      }
-    } finally { xb.release(); ob.release(); }
-  };
-}
-
-// The timing network's first half does not depend on the level (src/export_onnx.py placer_front), so it runs once per
-// batch of windows of the song and its output is reused for every level; only placer_back runs per level.
-let fronts = [];                                               // [{mel, beat, front}] of the song being analysed
 const kept = {}, KV = {};                                      // per network: its kept work [layers, 2, rows, heads, items, width]; KV[name] = meta[name + "_kv"] = [layers, heads, width]
-const same = (a, b) => {                                       // exactly the same numbers (bit for bit)
-  if (a.byteLength !== b.byteLength) return false;
-  const x = new Int32Array(a.buffer, a.byteOffset, a.byteLength >> 2), y = new Int32Array(b.buffer, b.byteOffset, b.byteLength >> 2);
-  for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return false;
-  return true;
-};
 
 // Answers one network request from webgen: x = {input name: [type, data, dims]}; only the inputs a file declares are fed.
 // A declared input the generator did not send means the Python (py/) and the networks (models/) come from different builds.
@@ -136,20 +85,8 @@ const tensor = (name, x, k) => {
   return x[k] instanceof ort.Tensor ? x[k] : new ort.Tensor(...x[k]);
 };
 async function run(name, x) {
-  if (name === "placer") {
-    const mel = x.mel[1], beat = x.beat[1];
-    const style = x.style[1], pack = x.pack[1];                  // (the front of v4 also takes these; the same for a whole song)
-    let f = fronts.find((f) => same(f.mel, mel) && same(f.beat, beat) && same(f.style, style) && same(f.pack, pack));
-    if (!f) {
-      const s = sessions.placer_front, feeds = {};
-      for (const k of s.inputNames) feeds[k] = tensor("placer_front", x, k);
-      fronts.push((f = { mel, beat, style, pack, front: (await s.run(feeds)).front }));
-    }
-    x = { ...x, front: f.front };
-    name = "placer_back";
-  }
   const s = sessions[name], feeds = {};
-  if (x.keep) {       // "one new item" (the bar and arrow networks): what each layer made of the earlier items, kept here, goes in and comes back grown
+  if (x.keep) {       // "one new item" (the arrow network and the rhythm writer's fill_step): what each layer made of the earlier items, kept here, goes in and comes back grown
     const keep = Number(x.keep[1][0]), B = x.prev[2][0], d = KV[name];
     if (!d) throw new Error(`${name}: the generator asks it to keep its work but models/meta.json has no ${name}_kv - this site's Python and networks are from different builds (rebuild both: src/export_onnx.py, src/vendor_web.py)`);
     if (!keep) kept[name] = new ort.Tensor("float32", new Float32Array(0), [d[0], 2, B, d[1], 0, d[2]]);
@@ -190,9 +127,7 @@ onmessage = ({ data: m }) => {
     const webgen = await ready;
     const progress = (stage, done, total, text) => postMessage({ type: "progress", id: m.id, stage, done, total, text });
     if (m.type === "analyse") {
-      fronts = [];
       const out = JSON.parse(await webgen.analyse(m.id, m.wav, m.rate, m.title ?? "", m.artist ?? "", m.music, run, progress));
-      fronts = [];                                             // only the analysis uses it
       postMessage({ type: "levels", id: m.id, ...out });
     } else if (m.type === "tags") {
       postMessage({ type: "tags", id: m.id, ...JSON.parse(webgen.tags(m.file)) });

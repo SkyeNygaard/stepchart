@@ -1,6 +1,6 @@
 """Write runs/meta.json: which models the generator uses and the level table it aims for.
 
-  python src/calibrate.py <timing model> <arrow model> [rhythm chooser file]
+  python src/calibrate.py <arrow model>
 
 No model is run here; everything is counted from the charts of the arcade DDR releases that use the modern 1-19 scale
 (training and validation songs only):
@@ -24,33 +24,24 @@ MODERN = {6335, 9611, 901, 9777, 9778, 1112, 1185, 9609, 9604, 5208}     # arcad
 # Echo rules for the arrows (arrows.echo_plan), set 2026-11-14 on validation songs in the whole pipeline: a bar that
 # repeats a recent bar's rhythm mirrors it with chance 0.05 (0.10 overshot the judge's liking); a bar where the music
 # returns repeats the earlier bar's arrows with chance 0.07 and mirrors them with chance 0.05.
-# 2026-11-18 (queue98): the arrow network is a5l (python src/calibrate.py <placer> a5l): a4's size and recipe trained twice as
+# 2026-11-18 (queue98): the arrow network is a5l (python src/calibrate.py a5l): a4's size and recipe trained twice as
 # long (24,000 rounds); validation 1.058 -> 1.042 nats, in the generator the judge on arrow measures 0.633 -> 0.612 and the
 # whole-chart critic 0.627 -> 0.614 (three seeds, 62 validation songs). The dials below were kept. Before: runs/meta_r24.json.
-# 2026-11-18 later (queue99): a6s (python src/calibrate.py <placer> a6s): width 192, 4 layers (2.0M weights against 5.1M),
+# 2026-11-18 later (queue99): a6s (python src/calibrate.py a6s): width 192, 4 layers (2.0M weights against 5.1M),
 # 48,000 rounds: validation 1.048, judge on arrow measures 0.589, critic 0.611 (a5l 1.042 / 0.612 / 0.614); its arrow
 # calls take 43% less time (1.49 s against 2.61 s on a 5-minute song, ONNX Runtime here); 3.9 MB at 16 bits. Before: meta_r25.json.
 EXTRA = {"echo_mirror": 0.05,                          # (was also "echo_copy": 0.0)  # copies of a returning bar's arrows: off (we made them twice as often as human charts)
-         "bars_asks": [-1, 0, 1, 3],                    # the rhythm drafts a level chooses among by step count: asked for these levels around it (four, not eight: 11-16)
          "beats": "small0",                             # the beat tracker: Beat This!'s small checkpoint (a tenth of "final0"; more songs at the human chart's tempo, 11-16)
-         # Rhythm one bar at a time (src/bars.py; README, Results 12, 13, 15). b3 is shown, bar by bar, the level written before it
-         # and learned from human chart sets how a harder chart builds on an easier one (90.6% of an easier chart's steps reappear;
-         # human sets 92.2%). b1 and b2 are instead rewarded per kept step ("bars_keep": 0.5, "bars_keep_fair"), which made hard
-         # charts either run on in sixteenths or come out square.
-         # b5 (Results 16) is b3 choosing two half-bar rhythms per bar from a stock of 719 instead of one of 6,049 whole bars:
-         # hard charts less samey (four favourite rhythms fill 46.9% of bars; human 46.5%, b3 52.4%) and their fast runs
-         # nearer human; about three times slower to write. "b3" brings the whole-bar model back.
-         "bars": "b5",
          # 2026-11-17 (Skye: "Yes, bring it over"): the rhythm writer f6 (src/writer.py; NOTEBOOK 11-17 "f5", "f6"): one network
-         # hears the song and writes every level's rhythm left to right; it replaces the bar network above and the rules around
-         # it (sound-start filter, loudness push, step-count dial and drafts, stamina budget). Levels are exactly those asked
-         # for, as in its tests and Skye's play sets (no renumbering by density). The settings before: runs/meta_r21.json.
+         # hears the song and writes every level's rhythm left to right; it replaced the bar network ("bars": "b5") and the rules
+         # around it (sound-start filter, loudness push, step-count dial and drafts, stamina budget). Levels are exactly those
+         # asked for, as in its tests and Skye's play sets (no renumbering by density). The settings before: runs/meta_r21.json.
+         # (The code for the bar network, the timing network and the step-by-step chooser in the generator went on 11-19.)
          # 2026-11-18 (Skye: "Adopt the finer grid"; NOTEBOOK "Plan 6", "Results of queue100"): f9t - f6's recipe on 48 positions a
          # half bar (24 a beat: 32nds, 48ths) and told the song's tempo. It failed the pre-set slow-song rule (a cross-song measure,
          # found weak) and passed the rest: judge 0.758 (f6 0.747, limit 0.767), critic 0.603 (0.611), 32nds 0.7% of hard
          # charts' steps in 100-130 BPM songs. Writer files 16.4 MB at 16 bits (f6 12.3). Before: runs/meta_r26.json.
          "fill": "f9t",
-         "relabel": False,
          # 2026-11-17 10:15 pm (Skye: "Drop it now"): where charts start and end comes from the writer's own listening layers
          # (50% sure of a step at the hardest level) instead of the timing network, which is then never run or shipped. Its
          # test (NOTEBOOK "Result: the timing network keeps its one job") was level on 62 validation songs and failed one
@@ -68,13 +59,14 @@ EXTRA = {"echo_mirror": 0.05,                          # (was also "echo_copy": 
          # settings kept in runs/meta_r15.json to meta_r17.json.
          "hold_model": "h1",
          # Stamina: per level 1-19, the longest run of steps under 0.17 s apart and the most steps in any 8 s that 95% of official
-         # human charts of the level stay within. The bar model may not exceed them (and a chart that does is labelled a level up).
+         # human charts of the level stay within. No longer a rule (the bar model's budget went with it); a yardstick that
+         # research/scratch/stamina_ends.py measures charts against.
          "stamina": {"run": [2, 2, 2, 2, 2, 3, 5, 10, 13, 18, 18, 25, 39, 68, 95, 139, 161, 216, 216],
                      "per8": [17, 17, 19, 23, 27, 32, 37, 44, 49, 51, 51, 51, 54, 61, 70, 76, 87, 97, 97]}}
 
+
 if __name__ == "__main__":
-    placer, arrows = sys.argv[1], sys.argv[2]
-    chooser = sys.argv[3] if len(sys.argv) > 3 else "runs/rhythm.pkl"
+    arrows = sys.argv[1]
     S = [s for s in pickle.load(open("data/index.pkl", "rb")) if s["split"] != "test" and usable(s) and s["pack"] in MODERN]
     slots, dens, sty = {}, {}, {k: [] for k in range(5)}
     for s in S:
@@ -83,7 +75,7 @@ if __name__ == "__main__":
                 a = chart_arrays(c); sty[c["slot"]].append((a["jump_share"], a["hold_share"]))
                 if 1 <= c["meter"] <= 19:
                     slots.setdefault(c["meter"], []).append(c["slot"]); dens.setdefault(c["meter"], []).append(c["nps"])
-    meta = {"placer": placer, "rhythm": chooser, "arrows": arrows,
+    meta = {"arrows": arrows,
             "pack": 9604,                                          # default style: DDR A3, the largest arcade release on the modern scale
             "levels": list(range(1, 20)),
             "level_slots": {str(lv): int(np.bincount(slots[lv], minlength=5).argmax()) for lv in range(1, 20)},

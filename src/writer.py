@@ -3,7 +3,7 @@ generator"). One network HEARS the song - its sound read straight from the spect
 to 256 half bars in which every half bar hears every other - and WRITES each chart's rhythm half bar by half bar, left
 to right (four layers that look back only), each level on the chart one level easier. It takes the place of the timing
 network's per-level opinion, the sound-start filter, the loudness push, the step-count dial with its drafts and the
-stamina budget; the timing network is asked once, for where the charts start and end (generate.timing_steps).
+stamina budget, and (meta "fill_ends") its own listening layers say where the charts start and end.
 
 Its network requests (src/nets.py), answered by PyTorch here (torch_answers) or by ONNX Runtime in the browser:
   fill_hear  mel [N, 104, 40]: the sound of N half bars (96 slices each, 4 either side; 40 bands, bytes 0-255 as
@@ -28,8 +28,7 @@ _DATA, _NETS = {}, {}
 
 def data(name):
     if name not in _DATA:
-        d = dict(np.load(f"runs/{name}/writer.npz")); d["vp"] = np.maximum(d["vocab"], 0).astype(np.int64)
-        d["n"] = np.array([bin(int(v)).count("1") for v in d["vp"]], np.float64); _DATA[name] = d    # steps in each rhythm
+        d = dict(np.load(f"runs/{name}/writer.npz")); d["vp"] = np.maximum(d["vocab"], 0).astype(np.int64); _DATA[name] = d
     return _DATA[name]
 
 
@@ -72,28 +71,26 @@ def write(c, table, seed, d):
             s[0] = -1e9                                            # the stock's "other" rhythm (bars.OTHER) is never written
             lp = s - s.max(); lp -= np.log(np.exp(lp).sum())
             lp[(d["vp"] & ~c["allowed"][j]) != 0] = -np.inf         # positions this difficulty may not use
-            if c.get("push") is not None:                             # writer_push (11-19): loud half bars lean to busier rhythms, quiet ones to sparser
-                lp = lp + c["push"][j] * d["n"]
             toks[j] = int((lp + g.gumbel(size=V)).argmax())
     c["E"] = np.concatenate(es) if es else np.zeros((0, 256), np.float32)
     return d["vp"][toks]
 
 
-def rhythms(meta, wanted, grid, mel, seed, title, pack, sure, style):
-    """Generator (generate.timing_steps): every level's steps -> ([(slot, level, ticks, None)], the style code of the last
-    level). sure: frames where the timing network is sure of a step at the hardest level - the charts start and end there.
-    Each level in turn, easiest first, on the chart of the level before; each chart's style drawn for its level."""
+def rhythms(meta, wanted, grid, mel, seed, title, pack, style):
+    """Generator (generate.timing_steps): every level's steps -> ([(slot, level, ticks, kept)], the style code of the last
+    level). The charts start and end at the first and last frame where the listening layers are 50% sure of a step at the
+    hardest level (meta "fill_ends": "song" = the whole song instead, the rule's off switch). Each level in turn, easiest
+    first, on the chart of the level before; each chart's style drawn for its level."""
     import bars
-    from generate import TICKS, FPS, STYLES, intensity
+    from generate import TICKS, FPS, STYLES
     d = data(meta["fill"]); crc = zlib.crc32(title.encode()); P = int(d.get("P", 24)); tk = 96 // P     # positions per half bar, ticks per position
     code = int(meta.get("style_code") or np.random.default_rng([seed, crc]).choice(len(d["share"]), p=d["share"]) + 1)
     T = len(mel); out = []                                        # the song as the training data stores it (prep_fine.py): 40 bands, bytes; cut(u0, nu): half bars u0.. of the grid, 96 slices each and 4 either side
     m40 = np.clip(np.round((np.asarray(mel, np.float32)[:T].reshape(T, 40, 2).mean(2) + 6.0) * (255 / 12.0)), 0, 255).astype(np.uint8)
     cut = lambda u0, nu: m40[np.clip(np.round(np.asarray(grid.time_at(2.0 * u0 + np.arange(-M, nu * S + M) * (2.0 / S)), float) * FPS).astype(int), 0, T - 1)[np.arange(nu)[:, None] * S + np.arange(S + 2 * M)[None]]]
-    ends = meta.get("fill_ends")                                  # 11-17 test (NOTEBOOK "Plan: let f6 decide where charts start and end"): no timing network
-    if ends == "song":                                            # the whole song; the writer alone leaves half bars empty
+    if meta.get("fill_ends") == "song":                           # the whole song; the writer alone leaves half bars empty
         sure = np.arange(T)
-    elif ends == "hearing":                                       # where the writer's own listening layers are 50% sure of a step at the hardest level
+    else:                                                         # where the writer's own listening layers are 50% sure of a step at the hardest level (11-17)
         na = 2 * (int(np.floor(float(grid.beat_at((T - 1) / FPS)) / 4)) + 1); heard = yield from hear(cut(0, na))
         z = (yield "fill_sure", {"heard": heard[1:], "meter": np.array([max(lv for _, lv in wanted)], np.int64)})[0]
         f = np.round(grid.time_at(tk * np.arange(na * P) / TICKS) * FPS).astype(int)   # each position's frame
@@ -108,13 +105,11 @@ def rhythms(meta, wanted, grid, mel, seed, title, pack, sure, style):
     table = yield from hear(cut(u0, nu))
     lt = np.log2(max(60 * (grid.b[-1] - grid.b[0]) / max(grid.t[-1] - grid.t[0], 1e-3), 20.0) / 150.0)   # the grid's tempo, as fill.bpm_of reads a human chart's
     twin, alike = bars.sound_twins(mel, grid.time_at(2.0 * (u0 + np.arange(nu + 1))), u0); prev = None
-    loud = intensity(mel)[fr].reshape(nu, P).mean(1)              # NOTEBOOK 11-19 plan B: each half bar's intensity, less the chart's average,
-    push = meta["writer_push"] * (loud - loud.mean()) if meta.get("writer_push") else None   # so steps move from quiet to loud parts, not in or out
     for slot, level in sorted(wanted, key=lambda x: x[1]):
         if not meta.get("style_code"):
             code = style_for(d, STYLES[style], slot, level, np.random.default_rng([seed, crc, level, 1]))
         ok = (fr >= first) & (fr <= last)     # inside the chart (Beginner quarter notes and Easy eighths only went on 11-19: off, ours were nearer human charts)
-        c = dict(twin=twin, alike=alike, allowed=bits(ok), slot=slot, meter=level, pack=pack, fam=STYLES[style], code=code, b0=u0, tempo=lt, push=push,
+        c = dict(twin=twin, alike=alike, allowed=bits(ok), slot=slot, meter=level, pack=pack, fam=STYLES[style], code=code, b0=u0, tempo=lt,
                  dens=np.log2(meta["level_nps"][str(level)] / 3.0),      # f10d: the level's typical steps a second (human arcade median), whatever the tempo
                  below=np.zeros((nu, P + 3), np.float32) if prev is None else bars.below_feats(prev[0], u0, prev[1], nu, u0, P))
         on = lambda pat: tick[((pat[:, None] >> np.arange(P)) & 1).astype(bool).ravel()]

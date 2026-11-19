@@ -497,22 +497,23 @@ never-drawn bucket, the 2 s lead-in, echo's fixed parts, the redraw guard).
 
 **Found during this pass: things that look live and are not, or the reverse**
 
-1. **The local app's rhythm menu still runs the oldest pipeline.** "steady: step by step" and "both" call
-   `rhythm="steps"`: the timing network v3e, the step chooser, the sound-start filter, the loudness push and the
-   density dial - about 20 of the old rules, alive behind a menu. The "varied: one bar at a time" label describes the
-   bar network, which no longer runs; that choice now means the writer.
-2. **Three options do nothing on the writer path.** `--follow` still separates the song into instruments (Demucs)
-   and appends "(vocals)" to the title, but the instrument reaches only the reported share of steps on a sound,
-   never the chart. `--density` and `honest` are never passed to the writer.
+1. ~~**The local app's rhythm menu still runs the oldest pipeline.**~~ **Deleted 11-19 evening** (Skye: "clean up old
+   code"; NOTEBOOK "Old pipeline deleted"): the menu, the step chooser and everything only it used. "steady: step by
+   step" and "both" called `rhythm="steps"`: the timing network v3e, the step chooser, the sound-start filter, the
+   loudness push and the density dial - about 20 of the old rules, alive behind a menu.
+2. ~~**Three options do nothing on the writer path.**~~ **Deleted 11-19 evening:** `--follow` (it separated the song into
+   instruments but reached only the reported share of steps on a sound, never the chart), `--density`, `honest`.
 3. **Stale settings** in `runs/meta.json` and the site's copy, read by nothing on the shipped path: `bars`,
    `bars_asks`, `bars_own`, `bars_guide`, `rhythm`, `jump_bias` 0.1 (its rule was deleted in cleanup 5),
-   `jack_bias`, `echo_copy`, `inst_bias`; `placer` is only named in the info file.
+   `jack_bias`, `echo_copy`, `inst_bias`; `placer` is only named in the info file. After 11-19's deletion nothing
+   reads them (nor `relabel`); they go from `runs/meta.json` when that code is merged.
 4. **The site downloads the arrow network's unused freeze-length output** (`dur`, 170 KB): with h1 set it is never
    asked.
-5. **Code only those old paths use**, roughly 1,500 lines: `rhythm.py`, the timing network's generation side
-   (`place3.predict_steps`), `bars.py`'s rhythm decoding (its `sound_twins` and `below_feats` are the writer's and
-   stay), `halfbar.py`, and in `generate.py` `with_memory`, `bar_rhythms`, `pick`, the density and stamina labelling,
-   `intensity` (only the parked writer push reads it). Not deleted in this pass: the app menu in 1 depends on them.
+5. ~~**Code only those old paths use**~~ **Deleted 11-19 evening** (src/*.py 7,434 -> 5,651 lines; charts unchanged
+   byte for byte): `rhythm.py`, the timing network (`place.py`/`place3.py` keep only shared helpers), its research
+   tools, the bar network's generation path, and in `generate.py` `with_memory`, `bar_rhythms`, `pick`, the density
+   and stamina labelling, the writer push. Kept: `bars.py`'s training and drafting code and `halfbar.py` (the writer's
+   training uses them), `intensity` and `stamina` (measures the tests read).
 
 **Engineered inputs the writer is given** (each is information, not a rule on its output): the sound as 40 bands
 clipped to a byte (0.999 agreement with the full spectrogram's loudness curve), the earlier half bar that sounds most

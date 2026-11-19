@@ -11,8 +11,8 @@ cd "$(dirname "$0")/.."
 # Two sessions work in this folder. One that has the generator or the worker half-changed leaves DEPLOY_HOLD.txt here,
 # saying why; nothing is published while it exists (delete the file to lift it).
 if [ -f DEPLOY_HOLD.txt ]; then echo "not deploying - DEPLOY_HOLD.txt says:"; cat DEPLOY_HOLD.txt; exit 1; fi
-.venv/bin/python -W ignore src/export_onnx.py --without-bars --half   # 16-bit weights since 11-18 (queue98); the networks -> web/models (checks they match PyTorch;
-                                                     # stops if not). Without the bar-rhythm network: 5x faster here
+.venv/bin/python -W ignore src/export_onnx.py --half   # 16-bit weights since 11-18 (queue98); the networks -> web/models (checks they match PyTorch;
+                                                     # stops if not)
 .venv/bin/python -B -W ignore src/vendor_web.py      # runtime, wheels, Python copies, LICENSES.txt -> web/
 P="web functions wrangler.toml"                      # the page, its one server function (/rate) and the project's settings
 if ! git diff --quiet HEAD -- $P || [ -n "$(git ls-files --others --exclude-standard $P)" ]; then

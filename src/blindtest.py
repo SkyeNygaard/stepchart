@@ -34,11 +34,11 @@ def make_tests(n, levels):
     from simfile.timing.engine import TimingEngine
     from place import usable
     from chart import notes_block
-    from generate import make, load_placer
+    from generate import make
     from arrows import load_model as load_arrows
     import preview, library
     meta = dict(json.load(open("runs/meta.json")), ddr_intro=True); dev = torch.device("mps" if torch.backends.mps.is_available() else "cpu")
-    models = (load_placer(meta["placer"], dev)[0], load_arrows(meta["arrows"], dev)); rng = np.random.default_rng(2026)
+    arrow = load_arrows(meta["arrows"], dev); rng = np.random.default_rng(2026)
     songs = [s for s in pickle.load(open("data/index.pkl", "rb")) if s["split"] == "test" and usable(s) and s["style"] == "ddr_ac"
              and all(c["n_bpm_changes"] == 0 and c["n_stops"] == 0 for c in s["charts"])]
     picks = []
@@ -49,7 +49,7 @@ def make_tests(n, levels):
     key = json.load(open(KEY)) if KEY.exists() else {}
     for k, (s, lv) in enumerate(picks, len(key) + 1):
         title = f"Blind {k:02d}"; c = next(c for c in s["charts"] if c["meter"] == lv and c["slot"] < 5)
-        info = make(s["audio"], title=title, artist="which chart is more fun?", out="songs", style=s["style"], meta=meta, models=models, dev=dev, levels=[lv], honest=False)
+        info = make(s["audio"], title=title, artist="which chart is more fun?", out="songs", style=s["style"], meta=meta, arrow=arrow, dev=dev, levels=[lv])
         folder = pathlib.Path(info["folder"]); sm_path = next(folder.glob("*.sm")); sf = simfile.open(str(sm_path))
         if not sf.charts:
             print(title, "skipped: no chart written at level", lv); continue

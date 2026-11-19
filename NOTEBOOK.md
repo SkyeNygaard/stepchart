@@ -5114,6 +5114,20 @@ freeze lengths from h1) is not on the site.
   (one thread in the pane had no such penalty: 3.1 / 5.2 s). Not looked into yet - likely ONNX Runtime planning each
   new input shape once (the kept work grows by one item per call) across 8 threads; first-time visitors meet it on
   every first song. The test songs were removed from Skye's Chrome library afterwards (28 songs left, untouched).
+- **Skye: "Yes, fix it" (the slow first song). Not fixed: the browser timings could not be trusted tonight (11-18,
+  about 9 pm).** What was tried, Skye's Chrome, 8 threads, the local site: (1) a stand-alone test of the rhythm
+  writer's step network (256 calls, kept work growing to 255): 2.3-5.6 s a pass with 8 threads, 1.0-1.9 s with 1, no
+  speed-up over 10 passes in one session; running the network single-threaded inside the 8-thread runtime
+  (`intraOpNumThreads: 1`) 2.7-3.6 s; running the beat tracker first 2.7-3.8 s. Every one of these is 4-20 times slower
+  per call than the site's own second song (0.6 ms a call), so the test did not reproduce the site. (2) The site
+  itself, page reloaded: a 30-second clip first took 39.6 s (beat tracker 13.2 s), then the full song 182.6 s (beat
+  tracker 38.4 s against 3.2 s an hour earlier, the same files). Chrome was using about 2 of 8 cores; Skye was working
+  over Remote Control, so the screen was most likely locked or Chrome hidden, and macOS slows apps nobody is looking
+  at; Skye's own library also grew by two songs during the test, so the site may have been busy in another tab.
+  *Reading.* A tenfold swing with nothing changed means tonight's browser numbers - including the first-song 52.6 s
+  that started this - cannot separate a first-song cost from throttling. *Needed to settle it:* the same two-song
+  run in Chrome with the Mac in use and Chrome in front, nothing else running. The test songs were removed from
+  Skye's Chrome library each time; the temporary test files are deleted.
 - **Not queued, and why.** (B) telling f6 the tempo and (C) a finer grid (48 or 96 positions a half bar) with a
   retrain: C needs a new rhythm stock, data preparation, writer, export and site code (several hours of work), and
   its gain is 32nds and 64ths. Plan 1 gives slow songs 32nds and 48ths with no retraining, and outside slow songs human

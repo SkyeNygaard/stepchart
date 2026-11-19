@@ -257,7 +257,7 @@ def main(a):
         export(Wrap(bar_net, bars_out), xb, list(bars.BARS_IN) + ["kv"], ["scores", "kv_out"], {**{k: bl if k in BARS_SEQ else b for k in bars.BARS_IN}, "scores": b, **kept_dyn}, out / "bars.onnx")
     if fill_net is not None:                                     # the rhythm writer: hearing (once a song), the window (once per window and level), one new half bar
         export(Wrap(fill_net, lambda m, mel: m.feat.hear(mel)), ex("fill_hear"), ["mel"], ["heard"], {"mel": b, "heard": b}, out / "fill_hear.onnx")
-        enc_in = ["heard", "below", "pos", "phase", "slot", "meter", "pack", "fam", "code", "pad"] + (["tempo"] if hasattr(fill_net, "tempo") else [])
+        enc_in = ["heard", "below", "pos", "phase", "slot", "meter", "pack", "fam", "code", "pad"] + [k for k in ("tempo", "dens") if hasattr(fill_net, k)]
         export(Wrap(fill_net, writer.enc), ex("fill_enc"), enc_in, ["e"], {}, out / "fill_enc.onnx")
         xf, fill_kv = kept_example(ex("fill_step"), writer.FILL_SEQ, fill_net)
         export(Wrap(fill_net, fill_step_out), xf, list(writer.FILL_SEQ) + ["kv"], ["scores", "kv_out"], {**{k: bl for k in writer.FILL_SEQ}, "scores": b, **kept_dyn}, out / "fill_step.onnx")

@@ -37,7 +37,8 @@ LTR = bool(os.environ.get("LTR"))               # f5: the whole song HEARD at on
 POINT = bool(os.environ.get("POINT"))     # f4: each half bar is also handed the bar before, the bar after and its later sound-alike (set by load() from the saved network)
 LIKE = bool(os.environ.get("LIKE"))       # f7: how alike the earlier sound-alike is, also as one of 11 ranges (below 0, then tenths) with its own learned input (set by load())
 TEMPO = bool(os.environ.get("TEMPO"))   # f8 (11-18): told the song's tempo, log2(BPM / 150), one number per chart (set by load())
-_BPM = {}
+DENS = bool(os.environ.get("DENS"))     # f10d (11-19): told the chart's steps a second, log2(nps / 3), one number per chart; needs TEMPO (set by load())
+_BPM, _NPS = {}, {}
 def bpm_of(song):
     """A song's tempo as its human charts state it: beats over seconds between the first and last step of its first chart."""
     if not _BPM:
@@ -47,6 +48,14 @@ def bpm_of(song):
                 b, t = np.asarray(c["beat"], np.float64)[c["is_step"]], np.asarray(c["t"], np.float64)[c["is_step"]]
                 _BPM[s["id"]] = 60 * (b[-1] - b[0]) / max(t[-1] - t[0], 1e-3)
     return _BPM.get(song, 150.0)
+def nps_of(r):
+    """The human chart's steps a second, first step to last (data/index.pkl, as level_nps is counted)."""
+    if not _NPS:
+        for s in pickle.load(open("data/index.pkl", "rb")):
+            for c in s["charts"]:
+                _NPS.setdefault((s["id"], int(c["slot"]), int(c["meter"])), c["nps"])
+    k = (r["song"], int(r["slot"]), int(r["meter"]))      # (37 of 23,106 rows have no index chart of that level: estimated from the row and the tempo)
+    return _NPS[k] if k in _NPS else sum(bin(int(x)).count("1") for x in r["pat"] if x > 0) / (2.0 * len(r["pat"])) * bpm_of(r["song"]) / 60
 like_in = lambda m, s: m.likebin(((s[..., 0] * 10).floor().clamp(-1, 9) + 2).long() * (s[..., 1] > 0).long()) if LIKE else 0     # s: pack_rows' refsim (likeness, has one)
 
 
@@ -63,6 +72,7 @@ def prepare(rows):
         r["tok"] = np.array([tok_of.get(int(x), 0) if x >= 0 else 0 for x in r["pat"]], np.int64); r["code"] = bars.style_code(r.get("pat24", r["pat"]), r["slot"], st, 24)
         r["twin"], r["alike"] = twins[key(r)]; r["idx"] = r["feats"][:, 0, 0].astype(np.float32); r["twin2"], r["alike2"] = later_twin(r["twin"], r["alike"])
         r["lt"] = np.float32(np.log2(max(bpm_of(r["song"]), 20.0) / 150.0))
+        if DENS: r["ld"] = np.float32(np.log2(max(nps_of(r), 0.05) / 3.0))
 
 
 def level_styles():
@@ -88,13 +98,15 @@ def net():
         m.likebin = torch.nn.Embedding(12, 256)
     if TEMPO:
         m.tempo = torch.nn.Linear(1, 256)
+    if DENS:
+        assert TEMPO; m.dens = torch.nn.Linear(1, 256)
     return m.to(dev)
 
 
 def load(name):
     """The trained network `name`, ready to write; with the extra pointers if it was trained with them."""
-    global POINT, LTR, LIKE, TEMPO
-    ck = torch.load(f"runs/{name}/best.pt", map_location="cpu", weights_only=False)["model"]; POINT = any(k.startswith("more.") for k in ck); LTR = any(k.startswith("enc.") for k in ck); LIKE = any(k.startswith("likebin.") for k in ck); TEMPO = "tempo.weight" in ck
+    global POINT, LTR, LIKE, TEMPO, DENS
+    ck = torch.load(f"runs/{name}/best.pt", map_location="cpu", weights_only=False)["model"]; POINT = any(k.startswith("more.") for k in ck); LTR = any(k.startswith("enc.") for k in ck); LIKE = any(k.startswith("likebin.") for k in ck); TEMPO = "tempo.weight" in ck; DENS = "dens.weight" in ck
     m = net(); m.load_state_dict(ck); m.eval(); return m
 
 
@@ -102,7 +114,7 @@ def run(m, x):
     """bars.Bars with nothing hidden from view: every half bar sees every other. x: pack_rows' list."""
     m.feat.meter = x[7]
     if LTR:                                                         # heard both ways, written looking backwards only; x[1] is then the half bar BEFORE (pack_rows)
-        meta = (m.slot(x[6]) + m.meter(x[7]) + m.pack(x[8]) + m.fam(x[9]) + m.code(x[10]) + (m.tempo(x[-1][:, None]) if TEMPO else 0)).unsqueeze(1)
+        meta = (m.slot(x[6]) + m.meter(x[7]) + m.pack(x[8]) + m.fam(x[9]) + m.code(x[10]) + (m.tempo(x[-1 - DENS][:, None]) if TEMPO else 0) + (m.dens(x[-1][:, None]) if DENS else 0)).unsqueeze(1)
         h = m.enc(m.feat(x[0]) + m.pos(x[4]) + m.phase(x[5]) + meta, src_key_padding_mask=x[11]) + m.prev(x[1]) + m.ref(x[2]) + m.refsim(x[3]) + like_in(m, x[3])
         if POINT: h = h + m.more[0](x[12])
         L = h.shape[1]; return m.out(m.norm(m.tf(h, mask=torch.triu(torch.full((L, L), float("-inf"), device=h.device), 1))))    # (padding lies after the chart: never looked at)
@@ -134,7 +146,7 @@ def pack_rows(rows, toks, a0s, drop=None, code=None):
         meta[:, i] = [r["slot"], r["meter"], 0 if (drop is not None and drop[i, 1]) else r["pack"], r["style"], 0 if (drop is not None and drop[i, 2]) else r["code"] if code is None else code[i]]
     ten = lambda z: torch.from_numpy(z).to(dev)
     return [ten(feat), ten(tok), ten(ref), ten(refsim), ten(pos), ten(phase)] + [ten(z) for z in meta] + [ten(pad)] + ([ten(bef), ten(aft), ten(ref2), ten(sim2)] if POINT else []) + \
-        ([ten(np.array([r["lt"] for r in rows], np.float32))] if TEMPO else [])
+        ([ten(np.array([r["lt"] for r in rows], np.float32))] if TEMPO else []) + ([ten(np.array([r["ld"] for r in rows], np.float32))] if DENS else [])
 
 
 def train(name, steps):

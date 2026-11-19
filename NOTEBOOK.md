@@ -5143,6 +5143,65 @@ freeze lengths from h1) is not on the site.
   arcade DDR uses 32nds on 0.18% of steps. If plan 1 fails its rule, B is next; C after B only if Skye wants the fan
   packs' Challenge style (5.3% 32nds and 3.7% 64ths under 110 BPM).
 
+### 2026-11-19: Skye's list - the same level at different tempos, and quiet parts too busy (queue101)
+
+- **Skye (11-19, morning, after playing f9t):** "Need to feed BPM as input so it knows how fast to make things ... no
+  way keys per second at 13 should include both 3 and 5.2. Really need to even out so similar difficulties across
+  BPMs. Are we getting output of beat tracker into the rhythm writer? ... Need things scaled appropriately. Are we
+  getting the same thing when we run the model as when we are testing. What are the latest stats on all the human vs
+  model evaluations? Longest strip of 8th notes? Generally other than difficulty it is the problem I have where
+  intensity doesn't seem to be followed as much as I would like, and quiet parts can have too many notes. But overall
+  it is good. It is the best it has been."
+- **Measured first (no new runs; f9t's slow-songs run of 11-18 against human arcade charts).** *What:* steps a second
+  (first step to last) of every chart at levels 8, 13, 17. Ours: `runs/slow_f9t.json` (186 charts a level: the
+  validation songs at a steady tempo, every slow one and every 4th faster one, full songs). Human: every arcade chart
+  (calibrate.MODERN packs, not the test split, steady tempo) of that level - the charts `level_nps` is the median of.
+  | level 13, steps a second | 10th / 25th / 50th / 75th / 90th percentile | median by tempo: under 100 / 100-130 / 130-160 / 160 up |
+  |---|---|---|
+  | human (169 charts) | 3.77 / 4.04 / 4.28 / 4.57 / 4.81 | 3.76 / 3.95 / 4.17 / 4.40 |
+  | f9t (186) | 3.59 / 4.01 / 4.51 / 5.07 / 5.95 | 4.03 / 4.33 / 4.79 / 5.07 |
+  Level 8: human 2.16-2.85 (10th-90th), ours 1.96-3.49; level 17: human 5.58-6.90, ours 4.66-7.59. As a share of the
+  level's typical density (levels 13-19): human 0.96 / 0.97 / 1.02 from 100 BPM up; f9t 0.80 / 0.95 / 0.99 / 1.19.
+  **Skye is right: a level means about twice as wide a range of steps a second in our charts as in human ones, and
+  fast songs get the busiest charts.** The tempo input (f9t) did not close it: f9t writes the level the way the
+  training charts of that level look in BEATS, and nothing tells it how many steps a second the level should have.
+  The intensity complaint is in the last score table too (queue100, cut songs, f9t three seeds): "steps per 10 s follow
+  the song's intensity" 0.57-0.59 up to Medium and 0.58-0.63 from Hard (human 0.705 / 0.734); spread of steps per
+  10 s 0.26-0.27 (human 0.33). Our charts change less between quiet and loud parts than human charts do.
+- **Plan A: tell the writer how many steps a second the chart has (f10d).** *What:* f9t's recipe exactly (finer
+  grid, tempo, `LTR=1 POINT=1 WIDE=1`, 12,000 rounds), plus one number per chart, the human chart's own steps a second
+  (data/index.pkl "nps", as log2(nps / 3)). When writing, it is told the level's typical value (`level_nps`, the human
+  arcade median: level 13 = 4.28) whatever the tempo. *Why:* the level number alone means different densities in
+  different packs and at different tempos; the network has to be told the density to keep it even. *Why it may fail:*
+  on 11-15 the bar network ignored a told target (queue59c) - but that network only chose among the timing
+  network's candidates; this one hears the song and writes every position itself. *Rules (judged on the slow-songs run
+  and three seeds of the 62 cut songs):* (a) level 13's 10th-90th percentile spread of steps a second no wider than
+  1.35 steps a second (human 1.04; f9t 2.36); (b) the median per tempo band within 10% of the level's typical value at
+  levels 8, 13 and 17 (bands with 10+ charts); (c) overlap at least 0.694 (f9t 0.700 - 0.006); judge not above 0.79
+  (f9t's three seeds 0.733-0.781); whole-chart critic not above 0.62 (f9t 0.577-0.604). *Outcomes:* all pass -> f10d
+  replaces f9t (with Skye's play). (a, b) fail -> the network ignores the number as the bar network did; next is a
+  dial (write again at a nearer level when a chart's density is off, ~1.5x the writer's time). (c) fails alone ->
+  even density costs quality; Skye's call. *Cost:* 75 min training + 30 min tests, GPU.
+- **Plan B: lean each half bar's choice toward the song's intensity (writer_push, no training).** *What:* when the
+  writer draws a half bar's rhythm, every candidate rhythm's score gets `push x intensity x its number of steps` added
+  (intensity: generate.intensity, the song's loudness in standard units, averaged over the half bar). Loud half bars
+  then lean to busier rhythms, quiet ones to sparser. push 0.15 and 0.3, on f9t, three seeds of the 62 cut songs.
+  *Why:* the old pipeline's loudness push did this job (DYNAMICS 2.0) and the writer replaced it with nothing; this
+  is its one-line equivalent. *Known risk (mistake 26):* the spread measure rewards empty stretches, so the rule leads
+  with the link to intensity, and the measure it moves was built on the same intensity curve - so the judge, the
+  critic and the texture counts are the guards, and Skye's ears the last word. *Rules:* (a) "follow the song's
+  intensity" at least 0.65 up to Medium and 0.68 from Hard (human 0.705 / 0.734); (b) spread of steps per 10 s not
+  above the human 0.33; (c) judge, critic and overlap as in plan A; longest run of 16ths from Hard not further from
+  the human's 8.1 than f9t's 15.0 (seed mean). The largest push that passes is kept; none -> no push. *Cost:* 15
+  min, GPU. Then the kept push (if any) is run on f10d too, so the two fixes are seen together.
+- **Answers that needed no run.** *Beat tracker into the writer:* yes - its beats make the grid every half bar is cut
+  on (each half bar's sound is read between two of its beats) and its tempo is the tempo input. Not passed in: its
+  per-moment confidence. *Same in the site as in the tests:* the same Python code and the same networks; the site runs
+  them at 16 bits in ONNX Runtime, the tests in PyTorch at full size. Every export checks that the writer from ONNX
+  Runtime gives identical levels and steps on a test song; with every network at 16 bits a chart can differ (the
+  check allows a quarter of levels to differ, step counts within 10%), and on 11-18 16 bits measured the same quality
+  on the 62 songs. Tests use cut songs and the human's levels; the site full songs and all 19.
+
 
 ## Measuring mistakes made, so they are not repeated
 

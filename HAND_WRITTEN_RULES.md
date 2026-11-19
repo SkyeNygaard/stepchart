@@ -452,3 +452,67 @@ while that is tested. See the notebook entries "FRONTIER: a chart shaped togethe
 **Still to do, in order:** the two arrow dials (queued); the settings file brought up to the notebook (mismatch
 8.5); the site's copy rebuilt from `src/` (mismatch 8.4); then, depending on the model work, either the timing and
 rhythm networks retrained on what they are actually given (mismatch 8.1) or their replacement.
+
+---
+
+## 11. Where things stand on 2026-11-19 (Skye: "what is the current state of added rules beyond the audio file
+decomposed in and expected output?")
+
+Read from the code as it runs today (`runs/meta.json`: writer f9t, `fill_ends` "hearing", arrows a6s, freezes h1,
+beat tracker small0, relabel off) and checked against the git history of each file since this document was written.
+
+**The big change since 11-17.** The rhythm writer replaced the timing network and the bar network. With
+`fill_ends` "hearing" the timing network is never asked (`generate.timing_steps`, `timed` is false), so every rule
+in sections 2, 3 and 5 except two is gone from the shipped path: the place-in-song overwrite (15), the sound-start
+filter (20), the loudness push (24), the density dial and its drafts (37), the stamina budget (32), the relabelling
+(65, off). **73 rules then; 33 on the shipped path now, 14 of them the tempo grid.**
+
+**What runs between the audio and the .sm file**
+
+| stage | rule | status |
+|---|---|---|
+| Tempo grid | rules 1-14, unchanged since 11-17 | never audited by switching off (needs a different test); 4 earn their place on old evidence |
+| Writer | where a chart starts and ends: the first and last position the writer's own "step here" head is 50% sure of at the hardest level, +-40 ms | replaces 19; 50% never varied |
+| Writer | Beginner quarter notes only, Easy quarters and 8ths (22) | never measured |
+| Writer | the rare-rhythm bucket ("other", 0.5% of half bars) is never drawn (31) | never measured |
+| Writer | at least 8 steps, or the chart is dropped (40) | plumbing |
+| Writer | no arrow in the first 2 s (64) | never measured |
+| Writer, candidate f10d only | one re-write if the chart is over 5% off its level's typical steps a second | added 11-19, measured (level 13 spread across songs 2.36 -> 0.67) |
+| Arrows | each chart's own share of jumps and freezes, from the human spread; a song's levels share it at 0.45 / 0.65 (45) | earns its place |
+| Arrows | mirror a repeated bar 5% (48); repeat a bar's jump-and-freeze shape 12% / 50% (50) | earn their place |
+| Arrows | their fixed parts: look 1, 2, 4, 8 bars back, likeness 0.7, pull 4.0 (51) | never measured |
+| Arrows | a jump on a bar's first beat, hard levels, 0.3 (52) | kept on jump-rate evidence |
+| Arrows | run-away redraw: over 20% jumps or 15% freezes, or under 97% of steps written; up to 3 redraws at jumps -0.3, freezes -0.6 each (55) | never measured how often it fires |
+| Arrows | look back 96 steps | the 11-17 speed setting |
+| Arrows | never a held panel, never three feet (54) | plumbing |
+| Freezes | lengths from h1, which hears nothing (58) | earns its place |
+| Freezes | at most 0/2/3/4/4 steps inside a freeze by difficulty (59) | from 46,563 human freezes |
+| Freezes | end a 16th before the next note on the panel (63); a beat before the audio ends, under a quarter beat becomes a tap (62) | bug fixes |
+
+So, of the 19 after the grid: 5 earned their place when switched off, 4 are plumbing or bug fixes, 2 come straight
+from human data, 1 is today's, and 6 were never measured (start/end at 50%, note values per difficulty, the
+never-drawn bucket, the 2 s lead-in, echo's fixed parts, the redraw guard).
+
+**Found during this pass: things that look live and are not, or the reverse**
+
+1. **The local app's rhythm menu still runs the oldest pipeline.** "steady: step by step" and "both" call
+   `rhythm="steps"`: the timing network v3e, the step chooser, the sound-start filter, the loudness push and the
+   density dial - about 20 of the old rules, alive behind a menu. The "varied: one bar at a time" label describes the
+   bar network, which no longer runs; that choice now means the writer.
+2. **Three options do nothing on the writer path.** `--follow` still separates the song into instruments (Demucs)
+   and appends "(vocals)" to the title, but the instrument reaches only the reported share of steps on a sound,
+   never the chart. `--density` and `honest` are never passed to the writer.
+3. **Stale settings** in `runs/meta.json` and the site's copy, read by nothing on the shipped path: `bars`,
+   `bars_asks`, `bars_own`, `bars_guide`, `rhythm`, `jump_bias` 0.1 (its rule was deleted in cleanup 5),
+   `jack_bias`, `echo_copy`, `inst_bias`; `placer` is only named in the info file.
+4. **The site downloads the arrow network's unused freeze-length output** (`dur`, 170 KB): with h1 set it is never
+   asked.
+5. **Code only those old paths use**, roughly 1,500 lines: `rhythm.py`, the timing network's generation side
+   (`place3.predict_steps`), `bars.py`'s rhythm decoding (its `sound_twins` and `below_feats` are the writer's and
+   stay), `halfbar.py`, and in `generate.py` `with_memory`, `bar_rhythms`, `pick`, the density and stamina labelling,
+   `intensity` (only the parked writer push reads it). Not deleted in this pass: the app menu in 1 depends on them.
+
+**Engineered inputs the writer is given** (each is information, not a rule on its output): the sound as 40 bands
+clipped to a byte (0.999 agreement with the full spectrogram's loudness curve), the earlier half bar that sounds most
+alike and how alike, the easier chart, place in an 8-half-bar cycle, tempo, the level's typical steps a second
+(f10d), level, difficulty, release, family, style code 1-8.

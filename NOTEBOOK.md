@@ -5374,6 +5374,45 @@ freeze lengths from h1) is not on the site.
   (each half bar is chosen given the writer's own earlier half bars, never the human's), not in what it hears. Its
   charts also vary less in density across a song than human ones (spread 0.25-0.27 against 0.33) - the same shape
   as Skye's "quiet parts can have too many notes".
+- **Skye (11-19, afternoon):** "Is there any way I can consolidate my current models and reduce different steps?
+  Combining the rhythm model with the steps and the freeze model? ... Ideally I want designs that scale with more data
+  and can learn from people's preferences around the model output. Like right now I don't think an rl reward model
+  would improve the training because the model is relatively saturated and seems to be losing info between steps?"
+  **FRONTIER (no run yet).** *Known:*
+  - (a) Rules on the shipped path: 33, of them 14 for the tempo grid (HAND_WRITTEN_RULES section 11; 73 on 11-17).
+  - (b) The writer is not short of information about loudness (plans D and E). Its training is limited by data, not
+    by size: in every recent training (f9t, f10d, f10e) the held-out fit is best at round 5,000 of 12,000 and worse
+    after. f10e: 2.60 equally likely rhythms per half bar at round 5,000, 2.82 at 12,000, while on its own training
+    charts it falls to 1.8.
+  - (c) What crosses between the stages: the arrow network gets step times, beat position, a 10-band summary of
+    each step's sound, its own earlier arrows and the matching steps of the most alike earlier bar. The freeze
+    network gets gaps, beat position, tempo, difficulty and the two previous freeze lengths - **no sound at all**.
+    In a4's day, giving the arrow network the sound bought nothing (57.7% exact without, 57.6% with).
+  - (d) In the chain, each stage sees the audio and everything chosen before it, which is in principle no loss: a
+    chart's chance factors exactly into rhythm, then arrows given rhythm, then lengths given both. Loss comes only
+    from what a stage is not shown, from training on human charts and running on ours, and from rules in between.
+
+  *Options, genuinely different:*
+  - (A) One network: the writer gets an arrow-and-freeze head, and a freeze's end becomes a moment on the writer's
+    grid, chosen while hearing the song.
+  - (B) Keep the stages; hand the writer's understanding of the song to the arrow and freeze networks. This is the
+    cheap test of whether the hand-offs lose anything.
+  - (C) Change what training asks for: "the human chart is preferred over the writer's own chart for the same song"
+    (self-play preference training, published as SPIN). It needs no hand-made reward model, and the same machinery
+    later takes people's ratings.
+  - (D) More data. The rounds-5,000 finding says data is the limit. Fan packs need Skye's permission.
+  - (E) Attack the framing: our measures, not Skye's ears, decide what "better" is. There are only 9 ratings so far
+    (8 local, 1 from the site).
+
+  *Proposed order, not started:*
+  - T1, freeze lengths with sound (cheap; it tests (c)'s clearest gap).
+  - T2, arrows given the writer's 256 song-wide numbers for each step's half bar (about 85 min GPU, plus building
+    the inputs).
+  - Then (A) if T1 or T2 shows a gain; (C) either way, since it targets "has the information, does not act on it".
+  - For T1 and T2 the rule is: information was lost if the version with the extra input fits held-out human charts
+    better than a same-recipe retrain without it, by more than two seeds of that recipe differ from each other.
+
+  *Waiting on Skye's choice of order.*
 
 
 ## Measuring mistakes made, so they are not repeated

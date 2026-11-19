@@ -5262,6 +5262,36 @@ freeze lengths from h1) is not on the site.
   network's response to the number is too weak at fast and slow tempos, and the next step is training (density
   sampled more widely than the training charts give it), not more dials. *Cost:* about 70 minutes, GPU; on the site up
   to twice the writer's time for charts that miss (measured here as the cut-song runs' minutes).
+- **Skye (11-19, late morning):** "I don't want to nudge too much, I just want to make sure I am giving the relevant
+  info. When I pass in the audio I am giving enough info for the model to learn instruments, volume, density, etc
+  right?" *Measured, no network:* loudness reaches the writer intact - on 99 songs spread across the packs, the
+  loudness curve (generate.intensity) worked out from exactly the bytes the writer hears (40 bands, clipped to the
+  byte range) agrees with the one from the full 80-band spectrogram at 0.999 (median; worst 0.992); 1.07% of values are
+  clipped, all at the silent end, 0.0001% at the loud end. Songs are not levelled for volume, so "loud" means
+  something only against the rest of the same song. Steps a second cannot be heard (each half bar is stretched to 96
+  slices whatever the tempo) - hence f10d. So the loudness shortfall (0.56-0.62 against human 0.71-0.73) is in how the
+  writer uses what it hears, or in whether it works out loud-against-this-song at all.
+- **Plan D: does the writer work out "louder than this song's average"? (a readout check, no training).** *What:* 379
+  validation songs at a steady tempo (all of them; their human charts give the beat grid, a straight line from the
+  first step to the last - no beat tracker), f10d, on the CPU as the writer always runs. For every half bar from the
+  first step to the last: (1) its hearing (fill_hear, 768 numbers, this half bar's sound alone) and (2) the song-wide
+  listening layers' output (fill_enc, 256 numbers, after every half bar has heard every other), told Easy level 3 and,
+  separately, Hard level 10, typical tempo input from the grid, the level's typical density, the easier chart left
+  empty (so the easier chart's own step counts cannot give loudness away). Target: the half bar's loudness against
+  its own song (generate.intensity averaged over the half bar - the curve the "follows intensity" score uses). A
+  straight-line readout (scikit-learn RidgeCV) is fitted on four fifths of the songs and scored on the other fifth,
+  five times round (songs never split). Score: the share of the loudness differences between half bars it predicts
+  on unseen songs (1 = all, 0 = none). Compared with two yardsticks that read the spectrogram directly: (a) the half
+  bar's own average loudness, one number, no song context; (b) that plus the song's average and spread (what full
+  song context gives). *Why:* tells whether to give the writer song-relative loudness as an input (Skye's framing:
+  information, not nudges) or to fix how it is trained to use what it already has. *Rules (before running):* the
+  listening layers' readout at 0.80 or more (either told level) -> the writer works it out; the shortfall is in
+  writing, and the next step is in training (e.g. score whole-chart shape), not a new input. At most yardstick (a) +
+  0.05, or under 0.60 -> it does not; next is the input (each half bar's loudness against the song, in training and
+  writing alike). In between -> unclear; report and do neither on this evidence. *Not answered:* whether the four
+  writing layers then act on it - the charts' 0.56-0.62 says they act on it less than humans; this says only whether
+  they could. *Cost:* about 10 minutes of CPU, after queue102 (the writer runs on the CPU, but queue102's timings
+  must not be disturbed).
 
 
 ## Measuring mistakes made, so they are not repeated

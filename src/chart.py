@@ -209,14 +209,10 @@ def tempo_map(beats, downbeats, steady_share=0.6, tol=0.035, shift=GRID_SHIFT, d
     coarse = float(normal.mean()) if len(normal) else med      # average of the normal-looking gaps: finer than one frame
     # steady tempo? scan periods near the coarse one for the grid the beats agree with best
     cands = coarse * np.linspace(0.97, 1.03, 1201)
-    score = np.array([comb_fit(beats, p)[0] for p in cands])
-    best = int(score.argmax())
-    period = float(cands[best])
-    for round_to in (1.0, 0.5):                               # prefer a round BPM when the beats agree with it just as well
-        cand = round(60 / period / round_to) * round_to
-        if abs(cand - 60 / period) < 0.25 and comb_fit(beats, 60 / cand)[0] >= score[best] - 0.01:
-            period = 60 / cand
-            break
+    period = float(cands[int(np.argmax([comb_fit(beats, p)[0] for p in cands]))])
+    # (Preferring a round BPM, centring the grid on its beats before the slide onto the audio, and running the grid 12
+    # beats past the last one went 11-19: switched off on 542 validation songs they changed no grid, or harmed no more
+    # songs than they helped - NOTEBOOK "Tempo-grid rule tests". A BPM now shows as e.g. 127.97 instead of 128.)
     doubled = 60 / period < double_below
     if doubled:
         period /= 2
@@ -224,7 +220,6 @@ def tempo_map(beats, downbeats, steady_share=0.6, tol=0.035, shift=GRID_SHIFT, d
     k = np.round((beats - t_line) / period)                    # beat number of every tracked beat on that grid
     on_grid = np.abs(beats - (t_line + k * period)) < tol
     if on_grid.mean() >= steady_share:
-        t_line += float(np.mean((beats - (t_line + k * period))[on_grid]))
         k0 = k.min()
         if onset is not None:
             o = np.asarray(onset, dtype=np.float32)
@@ -236,7 +231,7 @@ def tempo_map(beats, downbeats, steady_share=0.6, tol=0.035, shift=GRID_SHIFT, d
         else:
             phase = 0
         t0 = t_line + (k0 - (4 - phase) % 4) * period           # time of chart beat 0 (a bar start at or before the first beat)
-        last = float(k.max() - k0) + 12
+        last = float(k.max() - k0)
         g, info = Grid([0.0, last], [t0, t0 + last * period]), {"steady": True, "bpm": round(60 / period, 3), "on_grid_share": float(on_grid.mean()), "bar_phase": phase, "doubled": doubled}
         return (g, info) if onset is None else jumped(g, (o - o.mean()) / (o.std() + 1e-6), t0, period, info)
     # unsteady tempo: number the beats as tracked and pin the grid to the tracked beat at every bar start
@@ -270,7 +265,7 @@ def tempo_map(beats, downbeats, steady_share=0.6, tol=0.035, shift=GRID_SHIFT, d
             if on_sixteenths(z, Grid([0.0, 4.0], [t_line, t_line + 4 * period])) >= on_sixteenths(z, g) + margin:
                 kk = np.round((beats - t_line) / period); k0 = kk.min()
                 ph = int(np.bincount((np.round((downbeats - t_line) / period) - k0).astype(int) % 4, minlength=4).argmax()) if len(downbeats) else 0
-                t0 = t_line + (k0 - (4 - ph) % 4) * period; last = float(kk.max() - k0) + 12
+                t0 = t_line + (k0 - (4 - ph) % 4) * period; last = float(kk.max() - k0)
                 return jumped(Grid([0.0, last], [t0, t0 + last * period]), z, t0, period,
                               {"steady": True, "bpm": round(60 / period, 3), "on_grid_share": float(on_grid.mean()), "bar_phase": ph, "steady_from": "audio", "doubled": d_audio})
     return g, {"steady": False, "bpm": round(60 / coarse, 3), "on_grid_share": float(on_grid.mean()), "bar_phase": phase, "tempo_changes": len(g.bpms) - 1, "doubled": doubled}
@@ -362,10 +357,10 @@ def demo():
     # steady song at 128 BPM starting 0.31 s in; bar starts on tracked beat 1
     beats = 0.31 + np.arange(200) * 60 / 128 + rng.normal(0, 0.006, 200)
     g, info = tempo_map(beats, beats[1::4], shift=0.0, double_below=0.0)
-    assert info["steady"] and abs(info["bpm"] - 128) < 1e-9 and info["bar_phase"] == 1, info
+    assert info["steady"] and abs(info["bpm"] - 128) < 0.01 and info["bar_phase"] == 1, info
     slipped = beats.copy(); slipped[60:90] += 60 / 128 / 2; slipped = np.delete(slipped, [20, 21, 22, 150])   # off-beat stretch + lost beats
     gs, infos = tempo_map(slipped, beats[1::4], shift=0.0, double_below=0.0)
-    assert infos["steady"] and abs(infos["bpm"] - 128) < 1e-9 and abs(float(gs.time_at(3.0)) - 0.31) < 0.004, infos
+    assert infos["steady"] and abs(infos["bpm"] - 128) < 0.01 and abs(float(gs.time_at(3.0)) - 0.31) < 0.004, infos
     assert abs(float(g.time_at(3.0)) - 0.31) < 0.004, g.time_at(3.0)        # tracked beat 0 is chart beat 3
     # a steady song whose beat jumps 40 ms late at beat 121 and stays there; and one that does not
     def clicks(late_from=None, n=240, period=60 / 128, t0=0.31, late=0.04, early=0.0):

@@ -40,10 +40,8 @@ def track_steps(wav):
                     out.append(p)
                 p, c = float(q), 1
         return np.array(out + ([p] if p is not None else [])) / 50
-    beats, downs = times(logits[:, 0]), times(logits[:, 1])
-    if len(beats):                                              # bar starts move to the nearest beat
-        downs = np.unique(beats[np.abs(beats[None, :] - downs[:, None]).argmin(1)]) if len(downs) else downs
-    return logits.astype(np.float16), beats, downs
+    return logits.astype(np.float16), times(logits[:, 0]), times(logits[:, 1])     # (bar marks are no longer moved to the nearest
+                                                                # beat: the grid's bar vote rounds them anyway; no grid changed, 11-19)
 
 
 def track(wav, device="mps"):

@@ -58,24 +58,26 @@ turn, on the same songs and seeds, so that every rule has a current number next 
 ## 1. Tempo grid (`src/beats.py`, `src/chart.py`)
 
 The beat tracker is a published, pre-trained network; nothing here is learned by us. Everything after it is
-hand-written. All 14 rules are active everywhere.
+hand-written. 11-19: each switched off in turn on 542 validation songs against human charts (NOTEBOOK "Tempo-grid
+rule tests"): 4 deleted (2, 6, 9, and 11's 12-beat tail), 1 and 4 plumbing, 6 earn their place, 5 and 14 Skye's call,
+12 held for Skye. 11 live.
 
 | # | Rule | What it does | Recorded evidence | Verdict |
 |---|---|---|---|---|
 | 1 | Beat picking | A beat is a local high point of the tracker's score | none; copied from the tracker's own library | plumbing |
-| 2 | Bar marks moved to the nearest beat | | none | never measured |
-| 3 | **Fixed shift of 10.6 ms** | Every beat is moved 10.6 ms earlier | **none: the script its comment cites no longer exists** | never measured; re-measure |
+| 2 | ~~Bar marks moved to the nearest beat~~ | | 11-19: changes no grid on 542 validation songs | **deleted 11-19** |
+| 3 | **Fixed shift of 10.6 ms** | Every beat is moved 10.6 ms earlier | 11-19, off: 20 songs worse, 5 better; steps on our 16ths 90.5% -> 90.1% (its size never re-measured for this tracker) | earns its place |
 | 4 | No-beat fallback | Under 8 beats: a plain 120 BPM grid | none | plumbing |
-| 5 | One steady tempo | Tries 1,201 tempos near the typical beat gap, keeps the best | same tempo as the human chart on 91% of 117 songs; the earlier fit gave 57% | earns its place |
-| 6 | Prefer a round tempo | Takes a whole or half BPM if nearly as good | no number of its own | never measured |
-| 7 | Double slow songs | Under 80 BPM the chart runs at twice the tempo | a trade: official songs 0.6 to 2 points worse, pop 4.8 better | mixed |
-| 8 | Steady or wandering? | Steady if 60% of beats sit within 35 ms of the grid | "no test at the time"; it flagged 317 of 5,096 songs, 103 of them wrongly | mixed |
-| 9 | Centre the grid on its beats | | none | never measured |
-| 10 | Slide the grid onto the audio | Up to 40 ms, in 2 ms steps | beat lines within 10 ms of the human's: 75% to 95% | earns its place |
-| 11 | Bar start by vote; grid runs 12 beats past the end | | bars start where the human's do 97%; the 12 beats: none | earns its place |
-| 12 | One beat-jump per song | If the sound sits differently before and after a point, one beat is stretched | fires on 20 of 5,096 songs; 16 better, 3 slightly worse | earns its place, rarely fires |
-| 13 | Wandering songs: pin the grid to the tracker at every bar | | "no test at the time" | never measured |
-| 14 | Second opinion for "wandering" songs | Searches a steady grid in 24 s sections | 63 songs made steady; human steps on our lines 61% to 95% | earns its place |
+| 5 | One steady tempo | Tries 1,201 tempos near the typical beat gap, keeps the best | 11-19, off: bars right 74.5% -> 72.0%, steps on our lines +0.3 points; 17 worse, 12 better | mixed: Skye's call |
+| 6 | ~~Prefer a round tempo~~ | | 11-19, off: 2 songs worse, 3 better, only the BPM shown changes | **deleted 11-19** |
+| 7 | Double slow songs | Under 80 BPM the chart runs at twice the tempo | 11-19, off: tempo the human's 88.0% -> 86.0%; 8 songs worse, 0 better | earns its place |
+| 8 | Steady or wandering? | Steady if 60% of beats sit within 35 ms of the grid | 11-19, off (every song steady): steps on our 16ths 90.5% -> 89.1%; 31 worse, 5 better | earns its place |
+| 9 | ~~Centre the grid on its beats~~ | | 11-19: redone by rule 10 straight after; 1 worse, 2 better | **deleted 11-19** |
+| 10 | Slide the grid onto the audio | Up to 40 ms, in 2 ms steps | 11-19, off: steps on our 16ths 90.5% -> 86.0%; 56 worse, 11 better | earns its place |
+| 11 | Bar start by vote; ~~grid runs 12 beats past the end~~ | | 11-19, vote off: bars right 74.5% -> 52.0%; the 12 beats changed no grid and went | vote earns its place |
+| 12 | One beat-jump per song | If the sound sits differently before and after a point, one beat is stretched | 11-19: fires on 4 of 542; fixes 2, ruins 2 (to 40% and 77%); still fixes Skye's Jay-Z song (43 ms) | held: Skye's call |
+| 13 | Wandering songs: pin the grid to the tracker at every bar | | 11-19, with 8 off: 31 songs worse, 5 better | earns its place |
+| 14 | Second opinion for "wandering" songs | Searches a steady grid in 24 s sections | 11-19, off: 10 songs worse, 4 better (some badly each way) | mixed: Skye's call |
 
 **Found tonight, not a rule but the consequence of rules 5-14:** one grid per song loses the music wherever it
 leaves that grid: about 11% of 5-second windows in 17 of your songs. A grid that follows such a stretch was tried and
@@ -471,7 +473,7 @@ filter (20), the loudness push (24), the density dial and its drafts (37), the s
 
 | stage | rule | status |
 |---|---|---|
-| Tempo grid | rules 1-14, unchanged since 11-17 | never audited by switching off (needs a different test); 4 earn their place on old evidence |
+| Tempo grid | rules 1-14; 2, 6, 9 and the 12-beat tail deleted 11-19 | audited 11-19 against human step times (section 1): 6 earn their place, 2 plumbing, 2 mixed, beat-jump held |
 | Writer | where a chart starts and ends: the first and last position the writer's own "step here" head is 50% sure of at the hardest level, +-40 ms | replaces 19; 50% never varied |
 | Writer | ~~Beginner quarter notes only, Easy quarters and 8ths (22)~~ | **deleted 11-19** (switched off: nearer human, judges flat) |
 | Writer | the rare-rhythm bucket ("other", 0.5% of half bars) is never drawn (31) | never measured |
@@ -525,3 +527,6 @@ extra custom rule"). Open: h1 freeze network (j1 has its own freeze part).
 lead-in, shares, mirror, mirror's fixed parts), open 1 (h1), playability 5 (at least 8 steps; never a held panel or three
 feet; freeze ends a 16th early; freezes end before the audio, short ones become taps; the never-drawn bucket), speed 1
 (look-back 96) - plus the tempo grid's 14: 26 live. The f10d re-write is a 27th once f10d ships (live writer: f9t).
+After the grid's own test the same evening the grid has 11 (1 beat picking, 3 shift, 4 no-beat fallback, 5 tempo scan,
+7 doubling, 8 steady or wandering, 10 slide onto the audio, 11 bar vote, 12 beat-jump, 13 wandering grid, 14 second
+opinion): **23 live** (12 + 11). Two of the grid's (5, 14) are Skye's call and one (12) is held for Skye.

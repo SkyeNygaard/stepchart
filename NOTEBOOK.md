@@ -5566,6 +5566,87 @@ freeze lengths from h1) is not on the site.
     chart's training row.
   - *Rules (to be fixed in its note before it runs):* "follows intensity" and the stamina share (M1) must move
     towards human, beyond the seed range, without the variety measures leaving the human band.
+- **Tempo-grid rule tests (11-19 evening; Skye: "I want to test the tempo grid's rules as well"). Written before
+  running.**
+  - *What:* the 14 rules that turn the beat tracker's beats into the chart's beat lines (`chart.tempo_map`,
+    `beats.track_steps`; HAND_WRITTEN_RULES section 1), each switched off in turn, measured against human charts.
+    No chart is written: the grid alone decides where every step can go, so the test is the grid against the human
+    steps. Songs: the 542 validation songs whose human chart's sync was measured confidently (|lag| <= 70 ms, lag_z
+    >= 2.5); 358 of them have one human tempo. Beats from the shipped tracker (small0; 256 stored, the other 286
+    tracked first, about 10 minutes of GPU). Test songs are not used.
+  - *Arms (one rule off each, `tempo_map(off=...)`; unset = today's grid, checked identical on all 542 songs):*
+    2 bar marks not moved to the nearest beat; 3 no 10.6 ms shift; 5 no tempo scan (the typical beat gap as is);
+    6 no round tempo; 7 no doubling of slow songs; 8+13 no "wandering" grid (every song gets the steady treatment:
+    one decision, since 13 is what 8 switches to); 9 no centring on the beats; 10 no slide onto the audio; 11a bar
+    start not voted (the first tracked beat starts a bar); 11b no 12 beats past the end; 12 no beat-jump;
+    14 no second opinion for wandering songs. Rules 1 (beat picking) and 4 (no-beat fallback) are plumbing with no
+    alternative to test.
+  - *Measures, per song, with the rule on and off:* (a) the share of the busiest human chart's steps within 20 ms of
+    one of our 16th-note lines ("would our steps land where the human's do"); (b) the easiest chart's steps within
+    20 ms of our 8th-note lines (catches a grid moved by a 16th, which (a) cannot see); (c) bars right: the human's
+    bar-start steps land on our bar starts; (d) on one-tempo songs, our tempo the same as the human's (within 2%).
+    Also: on how many songs the rule changes the grid at all.
+  - *Rules:* a song is *harmed* by switching the rule off if (a) or (b) drops by 5 points or more, bars go from right
+    to wrong, or the tempo goes from the human's to another; *helped* is the reverse.
+    - **Delete:** it changes no grid, or switching it off harms no more songs than it helps and neither (a) nor (b)
+      drops on average by more than 0.5 points.
+    - **Keep:** switching it off harms more songs than it helps by more than chance (harmed > helped +
+      2 x sqrt(harmed + helped): a split that lopsided comes about 1 time in 40 if the rule did nothing), or (a) or
+      (b) drops on average by more than 1 point.
+    - **Mixed** (Skye's call): anything else.
+    - Also reported, not part of the verdict: the same on the 287 songs whose human chart needed no sync correction,
+      since that correction was found from the same audio the grid is slid onto (rule 10) and the 10.6 ms shift
+      was set from those corrections (rule 3).
+  - *What each outcome means:* kept rules now have a measured reason; deleted ones shorten `chart.py` and change the
+    grid only where they did no good. The boring outcome, all 12 kept, still converts "never measured" into
+    evidence and closes the grid's part of the rule count. A rule that HELPS when removed is deleted by the same
+    test. Not tuned here: no setting (shift size, thresholds) is chosen from these songs.
+  - *Not covered:* how a grid change plays. A grid that matches human step times better is assumed to feel better.
+  - *Cost:* about 10 min of GPU (tracking), then about 20-40 min of CPU.
+  - **Result (`research/scratch/grid_rules.py`, `runs/grid_rules.log`, `runs/grid_rules.json`; 6 min in all): 4 rules
+    deleted, 6 kept with a measured reason, 2 mixed, and the beat-jump held for Skye.** Today's grids: 516 steady, 15
+    made steady by the second opinion, 4 with a beat-jump, 11 doubled. Copy with nothing off = `chart.tempo_map` on
+    542 of 542 songs. All 542 songs, (a) 16ths 90.5%, (b) easiest on 8ths 84.7%, bars right 74.5%, tempo the human's
+    88.0% with every rule on:
+
+    | rule switched off | grids changed | (a) | (b) | bars right | tempo same | harmed / helped | verdict |
+    |---|---|---|---|---|---|---|---|
+    | 2 bar marks not moved to nearest beat | 0 | = | = | = | = | 0 / 0 | **delete** |
+    | 3 no 10.6 ms shift | 497 | 90.1 | 84.5 | 74.2 | = | 20 / 5 | keep |
+    | 5 no tempo scan | 126 | 90.8 | 85.1 | **72.0** | 88.3 | 17 / 12 | mixed |
+    | 6 no round tempo | 385 | = | 84.8 | = | 88.3 | 2 / 3 | **delete** |
+    | 7 no doubling of slow songs | 11 | 90.2 | 84.5 | 73.8 | **86.0** | 8 / 0 | keep |
+    | 8+13 no wandering grid | 40 | **89.1** | **83.1** | 73.4 | 88.5 | 31 / 5 | keep |
+    | 9 no centring on the beats | 191 | 90.6 | 84.8 | = | = | 1 / 2 | **delete** |
+    | 10 no slide onto the audio | 456 | **86.0** | **80.5** | = | = | 56 / 11 | keep |
+    | 11a bar start not voted | 232 | 90.4 | = | **52.0** | = | 156 / 34 | keep |
+    | 11b no 12 beats past the end | 0 | = | = | = | = | 0 / 0 | **delete** |
+    | 12 no beat-jump | 4 | = | 84.8 | = | = | 2 / 2 | delete by the letter; **held** |
+    | 14 no second opinion | 15 | 90.1 | 84.2 | 74.0 | 87.2 | 10 / 4 | mixed |
+
+    The 287 songs needing no sync correction agree, except 6 and 7 come out "mixed" (one or three songs) and 14
+    "keep" (7 harmed / 1 helped).
+  - *Read:* 2 and 11b change no grid at all (the bar vote rounds the bar marks anyway; a steady grid already runs on
+    past its anchors). 9 is redone by the slide onto the audio (rule 10) right after it. 6 only rounds the BPM shown.
+    The slide onto the audio (10) and the bar vote (11a) are the two that matter most; the 10.6 ms shift (3) now has
+    evidence (20 songs worse without it, 5 better), though its size was never re-measured for this tracker.
+  - *Beat-jump (12), held:* it fires on 4 validation songs and is a coin flip with high stakes - with it, 2 songs go
+    from 64% and 61% of steps on our lines to 99% and 100%; 2 others drop from 100% and 100% to 40% and 77%. By the
+    rule it goes. But the rule exists for Skye's Jay-Z song, which is not in this set, and it still fires there
+    with the shipped tracker (from 2:45 on, every beat line 43 ms later; without it that stretch sits 43 ms early, the
+    fault Skye reported). See [[rules-must-cover-each-complaint]]: the test set lacked the case the rule was made for.
+    Skye's call.
+  - *Mixed, Skye's call:* the tempo scan (5): without it steps land a little better (+0.3, +0.4 points) but bars
+    right drops 2.5 points (about 14 songs get bars a beat off). The second opinion (14): without it 10 songs get
+    worse and 4 better, some badly each way (100% -> 69%; 58% -> 84%); on the no-correction songs it is "keep".
+  - *Done:* 2, 6, 9, 11b deleted (`chart.tempo_map`, `beats.track_steps`). Checked: the edited `tempo_map` equals the
+    test's copy with those three off on 542 of 542 songs; all four together against today's grid (`grid_after.py`):
+    427 grids move slightly, 2 songs harmed, 4 helped, (a) 90.5 -> 90.7, (b) 84.8 -> 84.9, bars 74.5 = 74.5, tempo
+    88.0 -> 88.3. `chart.py`'s self-check now accepts 128.003 BPM for its 128 BPM test song (it relied on rounding).
+    BPMs now show unrounded (e.g. 127.97). The site is not rebuilt.
+  - *How the numbers differ from earlier grid figures* ("bars start where the human's do 97%"): those were on steady
+    test songs at the same tempo, with the large tracker. Here (c) counts every song, including those at another
+    tempo or with tempo changes or stops in the human chart, so it is lower. Same yardstick on both sides of each arm.
 
 
 ## Measuring mistakes made, so they are not repeated

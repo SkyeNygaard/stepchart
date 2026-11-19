@@ -56,11 +56,12 @@ def write(c, table, seed, d):
     told = {k: np.array([c[k]], np.int64) for k in ("slot", "meter", "pack", "fam", "code")}
     told["tempo"] = np.array([c["tempo"]], np.float32)             # f8: log2(BPM / 150); networks without the input never read it
     told["dens"] = np.array([c["dens"]], np.float32)               # f10d (11-19): log2(steps a second / 3); likewise
+    es = []                                                        # the listening layers' output per half bar (c["E"]: the combined model's arrows read it)
     for a in range(0, n, CTX):
         w = min(n - a, CTX); idx = np.zeros(CTX + 1, np.int64); idx[:w] = np.arange(a + 1, a + w + 1); idx[CTX] = a + CTX + 1 if a + CTX < n else 0
         below, pos, phase, pad = np.zeros((1, CTX, c["below"].shape[1]), np.float32), np.zeros((1, CTX), np.int64), np.zeros((1, CTX), np.int64), np.ones((1, CTX), np.float32)
         below[0, :w] = c["below"][a:a + w]; pos[0, :w] = np.minimum(np.arange(a, a + w), 255); phase[0, :w] = (c["b0"] + np.arange(a, a + w)) % 8; pad[0, :w] = 0
-        e = (yield "fill_enc", dict(told, heard=table[idx][None], below=below, pos=pos, phase=phase, pad=pad))[0]
+        e = (yield "fill_enc", dict(told, heard=table[idx][None], below=below, pos=pos, phase=phase, pad=pad))[0]; es.append(e[0, :w])
         prev, ref, bef = (np.full((1, w), NONE, np.int64) for _ in range(3)); refsim = np.zeros((1, w, 2), np.float32)
         for k in range(w):                                         # a half bar's inputs: only half bars written before it
             j = a + k; tw = int(c["twin"][j]); has = tw >= a
@@ -74,6 +75,7 @@ def write(c, table, seed, d):
             if c.get("push") is not None:                             # writer_push (11-19): loud half bars lean to busier rhythms, quiet ones to sparser
                 lp = lp + c["push"][j] * d["n"]
             toks[j] = int((lp + g.gumbel(size=V)).argmax())
+    c["E"] = np.concatenate(es) if es else np.zeros((0, 256), np.float32)
     return d["vp"][toks]
 
 
@@ -123,7 +125,7 @@ def rhythms(meta, wanted, grid, mel, seed, title, pack, sure, style):
                 c["dens"] += np.log2(want / got); pat = yield from write(c, table, [seed, crc, level], d)
         prev = (pat, level); ticks = on(pat)
         if len(ticks) >= 8:
-            out.append((slot, level, ticks, None))
+            out.append((slot, level, ticks, dict(E=c["E"], u0=u0)))
     return out, code
 
 
@@ -170,8 +172,13 @@ def load(name):
         import torch
         from place3 import PACK_INDEX
         ck = torch.load(f"runs/{name}/best.pt", map_location="cpu", weights_only=False)["model"]
+        arr = {k[4:]: v for k, v in ck.items() if k.startswith("arr.")}; ck = {k: v for k, v in ck.items() if not k.startswith("arr.")}   # a combined model's arrow part
         m = build(ck["out.weight"].shape[0], len(PACK_INDEX), any(k.startswith("more.") for k in ck), any(k.startswith("likebin.") for k in ck), "tempo.weight" in ck, ck["feat.where.weight"].shape[0], "dens.weight" in ck)
-        m.load_state_dict(ck); _NETS[name] = m.eval()
+        m.load_state_dict(ck)
+        if arr:
+            from arrows import ArrowPart
+            m.arr = ArrowPart(); m.arr.load_state_dict(arr)
+        _NETS[name] = m.eval()
     return _NETS[name]
 
 

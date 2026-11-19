@@ -247,6 +247,8 @@ def fast_runner(meta, dev, placer, arrow):
     if meta.get("fill"):                                          # the rhythm writer (src/writer.py), on the CPU, its work kept
         import writer
         fast.update(writer.torch_answers(writer.load(meta["fill"])))
+        if meta.get("joint"):                                     # ... and, for a combined model, its arrow part
+            fast["arrows"], fast["jdur"] = arrows.cached_joint(writer.load(meta["fill"]).arr)
     elif meta.get("bars"):
         import bars
         fast["bars"] = bars.cached(bars_model(meta, "cpu"))
@@ -394,16 +396,20 @@ def timing_steps(mel, wav22, title, artist, music, meta, style="ddr_ac", seed=0,
                 kept.append((slot, real, ticks, sm)); last = real       # the difficulty name stays: it says which note values the chart uses
         picked = kept
     todo = []
-    for slot, level, ticks, _ in picked:
+    for slot, level, ticks, w in picked:
         b = ticks / TICKS
         t = grid.time_at(b)
+        near = None
+        if meta.get("joint") and isinstance(w, dict):             # the combined model (NOTEBOOK 11-19): each step's half bar and the 4 after it, as the writer heard them
+            E = np.concatenate([w["E"], np.zeros((5, w["E"].shape[1]), np.float32)]); j = np.floor(b / 2 + 1e-6).astype(int) - w["u0"]
+            near = np.stack([E[np.clip(j + k, 0, len(E) - 1)] for k in range(5)], 1).astype(np.float32)
         js, hs = style_shares(meta, slot, level, seed, title)
         fr = np.clip(np.round(t * FPS).astype(int), 0, len(events) - 1)
         todo.append(dict(t=t, beat=b, slot=slot, style=STYLES[style], nps=len(t) / max(float(t[-1] - t[0]), 1.0), level=level,     # (steps a second, first step to last: as the arrow network was trained, index.py)
                          on_sound=float(events[fr].mean()),
                          audio=step_audio(mel, np.round(t * FPS).astype(int)), pack=pack, meter=level, seed=[seed, zlib.crc32(title.encode()), level],   # (its own random draws: until 2026-11-16
                          # every chart of every song drew its arrows from one and the same sequence - 87% of charts began on Right, a third with Right Down Left)
-                         sty=(10 * js, 10 * hs, 1) if js or hs else None))
+                         sty=(10 * js, 10 * hs, 1) if js or hs else None, near=near))
     # name the charts. A .sm file has five named difficulties; with one chart per level, the level in the middle of each
     # difficulty's range takes the name and the others are stored as "Edit" charts.
     named = {}
@@ -427,7 +433,9 @@ def arrow_charts(song, which):
     off = lambda c, steps: (share(steps, lambda st: sum(v > 0 for v in st) > 1) > max(0.2, asked(c, 0) + 0.08) or share(steps, lambda st: 2 in st) > max(0.15, asked(c, 1) + 0.06)
                             or len(steps) < 0.97 * len(c["t"]))
     echo = dict(mirror=meta.get("echo_mirror", 0.0), down_jump=meta.get("down_jump", 0.0), shape=tuple(meta.get("echo_shape", (0.0, 0.0))))   # bars that mirror a recent bar or take its shape (arrows.echo_plan); jumps on bar starts
-    if meta.get("hold_model"):                                    # freeze lengths from their own small network (src/holdlen.py)
+    if meta.get("joint"):                                         # the combined model writes arrows and freeze lengths itself
+        echo["joint"] = True
+    elif meta.get("hold_model"):                                  # freeze lengths from their own small network (src/holdlen.py)
         echo["hold_model"] = dict(np.load(f"runs/{meta['hold_model']}.npz"))
     if meta.get("arrows_look"):                                   # a shorter look-back (11-17 test): a step looks back look/2 to look steps instead of 96 to 192
         echo["look"] = int(meta["arrows_look"])

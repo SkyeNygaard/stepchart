@@ -25,31 +25,10 @@ if os.environ.get("TRIAL"):
 sys.path[:0] = ["src", "research/scratch"]
 import numpy as np, torch, torch.nn as nn, torch.nn.functional as F
 import fill, fine_lib, holdlen
-from arrows import chart_arrays, timing_features, step_audio, reference_steps, NTOK, NDUR, NF, NAUD, POW3, PERMS, STYLES
+from arrows import chart_arrays, timing_features, step_audio, reference_steps, ArrowPart, NTOK, NDUR, NF, NAUD, POW3, PERMS, STYLES
 from place3 import PACK_INDEX, meter_index
 dev, CTX, SMAX, NH = fill.dev, fill.CTX, 192, holdlen.NIN
 TRIAL = bool(os.environ.get("TRIAL"))
-
-
-class ArrowPart(nn.Module):
-    def __init__(s, d=256, layers=4, heads=4):
-        super().__init__()
-        s.feat, s.sub, s.bar, s.prev, s.posn = nn.Linear(NF, d), nn.Embedding(48, d), nn.Embedding(4, d), nn.Embedding(NTOK + 1, d), nn.Embedding(SMAX, d)
-        s.ref, s.refsim, s.aud, s.sty = nn.Embedding(NTOK + 1, d), nn.Linear(2, d), nn.Linear(NAUD, d), nn.Linear(3, d)
-        s.here, s.next = nn.Linear(256, d), nn.Linear(256, d)                # the listening layers at the step's half bar and the next
-        s.tf = nn.TransformerEncoder(nn.TransformerEncoderLayer(d, heads, 4 * d, 0.1, "gelu", batch_first=True, norm_first=True), layers)
-        s.norm, s.tok, s.cur = nn.LayerNorm(d), nn.Linear(d, NTOK), nn.Embedding(NTOK, d)
-        s.hx, s.ahead = nn.Linear(NH, d), nn.Linear(5 * 256, d)               # freeze lengths: h1's inputs; the listening layers over 5 half bars
-        s.dur = nn.Sequential(nn.Dropout(0.3), nn.Linear(d, d), nn.GELU(), nn.Linear(d, 4 * NDUR))
-
-    def forward(s, A, eh, en):
-        L = A["f"].shape[1]
-        x = (s.feat(A["f"]) + s.sub(A["sub"]) + s.bar(A["bar"]) + s.prev(A["prev"]) + s.posn(torch.arange(L, device=eh.device)) + s.ref(A["ref"]) + s.refsim(A["refsim"])
-             + s.aud(A["aud"]) + s.sty(A["sty"])[:, None] + s.here(eh) + s.next(en))
-        return s.norm(s.tf(x, mask=torch.triu(torch.full((L, L), float("-inf"), device=x.device), 1)))
-
-    def dur_logits(s, h, tok, hx, ahead):
-        return s.dur(h.detach() + s.cur(tok) + s.hx(hx) + s.ahead(ahead.detach())).unflatten(-1, (4, NDUR))
 
 
 def trunk(m, x):
@@ -133,7 +112,7 @@ def losses(m, rows, g, train):
     job = (F.binary_cross_entropy_with_logits(z, fill.BITS.to(dev)[tgt], reduction="none").sum(-1) * known).sum() / known.sum().clamp(min=1)
     rce = (ce * live).sum() / live.sum(); racc = ((lg.argmax(-1) == tgt).float() * live).sum() / live.sum()
     A = pack_arrows(rows, a0, [min(len(r["tok"]) - a, L) for r, a in zip(rows, a0)], g, train)
-    near = gather(e, A["jr"], 5); h = m.arr(A, near[0], near[1]); w = A["w"]; tl = m.arr.tok(h)
+    near = gather(e, A["jr"], 5); A["eh"], A["en"] = near[0], near[1]; h = m.arr(A); w = A["w"]; tl = m.arr.tok(h)
     ace = (F.cross_entropy(tl.transpose(1, 2), A["tok"], reduction="none") * w).sum() / w.sum().clamp(min=1)
     aacc = ((tl.argmax(-1) == A["tok"]).float() * w).sum() / w.sum().clamp(min=1)
     dl = m.arr.dur_logits(h, A["tok"], A["hx"], torch.cat(near, -1))

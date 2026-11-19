@@ -173,6 +173,58 @@ class Arrows(nn.Module):
         return self.dur((h.detach() if self.n_packs else h) + self.cur(tok)).unflatten(-1, (4, NDUR))
 
 
+class ArrowPart(nn.Module):
+    """The combined model's arrow-and-freeze part (NOTEBOOK 11-19, "Combined model j1"; trained inside the rhythm writer by
+    research/scratch/joint.py, its weights the writer's "arr."). a6s's per-step inputs, without what the writer's
+    listening layers already carry (difficulty, level, release, family, density), plus those layers' output at the step's
+    half bar (eh) and the next (en). Freeze lengths: h1's inputs (holdlen.inputs), this part's state and the listening
+    layers over the freeze's half bar and the four after it (ahead)."""
+    SEQ = ("f", "sub", "bar", "prev", "aud", "ref", "refsim", "eh", "en")
+
+    def __init__(s, d=256, layers=4, heads=4):
+        super().__init__()
+        s.feat, s.sub, s.bar, s.prev, s.posn = nn.Linear(NF, d), nn.Embedding(48, d), nn.Embedding(4, d), nn.Embedding(NTOK + 1, d), nn.Embedding(CTX, d)
+        s.ref, s.refsim, s.aud, s.sty = nn.Embedding(NTOK + 1, d), nn.Linear(2, d), nn.Linear(NAUD, d), nn.Linear(3, d)
+        s.here, s.next = nn.Linear(256, d), nn.Linear(256, d)
+        s.tf = nn.TransformerEncoder(nn.TransformerEncoderLayer(d, heads, 4 * d, 0.1, "gelu", batch_first=True, norm_first=True), layers)
+        s.norm, s.tok, s.cur = nn.LayerNorm(d), nn.Linear(d, NTOK), nn.Embedding(NTOK, d)
+        s.hx, s.ahead = nn.Linear(holdlen.NIN, d), nn.Linear(5 * 256, d)
+        s.dur = nn.Sequential(nn.Dropout(0.3), nn.Linear(d, d), nn.GELU(), nn.Linear(d, 4 * NDUR))
+
+    def embed(s, A, lo=0):
+        L = A["f"].shape[1]
+        return (s.feat(A["f"]) + s.sub(A["sub"]) + s.bar(A["bar"]) + s.prev(A["prev"]) + s.posn(torch.arange(lo, lo + L, device=A["f"].device)) + s.ref(A["ref"])
+                + s.refsim(A["refsim"]) + s.aud(A["aud"]) + s.sty(A["sty"])[:, None] + s.here(A["eh"]) + s.next(A["en"]))
+
+    def forward(s, A):
+        x = s.embed(A); L = x.shape[1]
+        return s.norm(s.tf(x, mask=torch.triu(torch.full((L, L), float("-inf"), device=x.device), 1)))
+
+    def dur_logits(s, h, tok, hx, ahead):
+        return s.dur(h.detach() + s.cur(tok) + s.hx(hx) + s.ahead(ahead.detach())).unflatten(-1, (4, NDUR))
+
+
+def cached_joint(part):
+    """As cached(), for the combined model's arrow part: run(x) -> [tok, h] for the newest step, and dur(x) -> its freeze
+    lengths' scores [B, 4, NDUR] (the "jdur" request of arrow_steps)."""
+    from nets import unread, step_through
+    st, kv = {}, [None] * len(part.tf.layers)
+
+    def run(x):
+        lo, n = unread(st, x, ArrowPart.SEQ)
+        if not n:
+            kv[:] = [None] * len(kv)
+        t = {k: torch.from_numpy(np.ascontiguousarray(x[k][:, lo:] if k in ArrowPart.SEQ else x[k])) for k in ArrowPart.SEQ + ("sty",)}
+        with torch.no_grad():
+            h = part.norm(step_through(part.tf.layers, part.embed(t, lo), kv, n)[:, -1])
+            return [part.tok(h).float().numpy(), h.float().numpy()]
+
+    def dur(x):
+        with torch.no_grad():
+            return [part.dur_logits(*(torch.from_numpy(np.ascontiguousarray(x[k])) for k in ("h", "tok", "hx", "ahead"))).float().numpy()]
+    return run, dur
+
+
 # ---------------------------------------------------------------- data
 class Charts(torch.utils.data.Dataset):
     def __init__(self, split, n=None, augment=True):
@@ -341,7 +393,7 @@ def write_arrows_many(model, charts, dev, **kw):
     return drive(arrow_steps(charts, **kw), torch_runner(dev, arrow=model))
 
 
-def arrow_steps(charts, temperature=1.0, max_feet=2, jump_bias=0.0, hold_bias=0.0, mirror=0.0, down_jump=0.0, shape=(0.0, 0.0), hold_model=None, look=CTX, inside=None):
+def arrow_steps(charts, temperature=1.0, max_feet=2, jump_bias=0.0, hold_bias=0.0, mirror=0.0, down_jump=0.0, shape=(0.0, 0.0), hold_model=None, look=CTX, inside=None, joint=False):
     """Generator (nets.drive): write arrows for several charts of one song at once (one network pass per step position
     instead of per chart).
     charts: list of dicts with t, beat (arrays over the chart's steps), slot, style, nps, and optionally audio
@@ -399,6 +451,8 @@ def arrow_steps(charts, temperature=1.0, max_feet=2, jump_bias=0.0, hold_bias=0.
                  pack=each("pack", 0, np.int64), meter=each("meter", 0, np.int64),
                  sty=np.array([list(charts[j].get("sty") or (0, 0, 0)) for j in act], np.float32),
                  ref=np.stack([r[0] for r in ri]), refsim=np.stack([r[1] for r in ri]))
+        if joint:                                                   # the combined model: its listening layers at each step's half bar and the next
+            x["eh"], x["en"] = (np.stack([charts[j]["near"][a:i + 1, k] for j in act]) for k in (0, 1))
         tok, h = yield "arrows", x
         logits = tok / temperature + jump_bias * JUMP + hold_bias * HOLD
         picked = {}
@@ -421,15 +475,25 @@ def arrow_steps(charts, temperature=1.0, max_feet=2, jump_bias=0.0, hold_bias=0.
             if (state[j][i] == 2).any():
                 picked[r] = (j, k)
         if picked:
-            rows = list(picked)
-            dl = None if hold_model is not None else (yield "dur", {"h": h[rows], "tok": np.array([picked[r][1] for r in rows], np.int64)})[0] / temperature
+            rows = list(picked); tk = np.array([picked[r][1] for r in rows], np.int64)
+            if joint:                                             # the combined model's freeze part: h1's view (its first freezing panel's), its state, what it heard ahead
+                hx = np.stack([holdlen.inputs(charts[j]["beat"], charts[j]["t"], i, charts[j]["slot"], charts[j].get("meter", 0), charts[j]["style"], (state[j][i] > 0).sum() > 1, lasts[j])
+                               for j, _ in (picked[r] for r in rows)])
+                dl = (yield "jdur", {"h": h[rows], "tok": tk, "hx": hx, "ahead": np.stack([charts[picked[r][0]]["near"][i].reshape(-1) for r in rows])})[0]
+            else:
+                dl = None if hold_model is not None else (yield "dur", {"h": h[rows], "tok": tk})[0] / temperature
             for q, r in enumerate(rows):
                 j = picked[r][0]
                 bj = charts[j]["beat"]
                 cap = HOLD_INSIDE[charts[j]["slot"]] if inside is None else inside      # inside: 11-19 rule test (no cap)
                 room = bj[i + 1 + cap] - bj[i] if i + 1 + cap < n[j] else 1e9
                 for p in np.flatnonzero(state[j][i] == 2):       # sampled length, cut back to the cap on steps inside a hold
-                    if hold_model is not None:                    # lengths over the cap are ruled out, not cut back to it
+                    if joint:                                     # lengths over the cap ruled out, as for h1
+                        z = dl[q, p].astype(np.float64); z[DUR_BEATS > room + 1e-3] = -1e9
+                        if z.max() < -1e8:
+                            z[0] = 0
+                        pr = softmax(z)
+                    elif hold_model is not None:                  # lengths over the cap are ruled out, not cut back to it
                         pr = holdlen.chances(hold_model, holdlen.inputs(bj, charts[j]["t"], i, charts[j]["slot"], charts[j].get("meter", 0), charts[j]["style"], (state[j][i] > 0).sum() > 1, lasts[j]), room)
                     else:
                         pr = softmax(dl[q, p].astype(np.float64))

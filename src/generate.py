@@ -424,15 +424,10 @@ def timing_steps(mel, wav22, title, artist, music, meta, style="ddr_ac", seed=0,
 def arrow_charts(song, which):
     """Generator (nets.drive): arrows for the charts song["todo"][i], i in which -> {i: steps}. Each chart's arrows depend
     only on its own steps and seed, so writing one chart now and the rest later gives the same charts as writing them all
-    at once. Arrows are sampled, and now and then a sample runs away into wall-to-wall jumps or holds (humans exceed 20%
-    jumps in about 1 chart in 25, and 15% holds in about 1 in 12), or leaves out steps because both feet were held. Such
-    charts are written again with jumps and holds made less likely."""
-    todo, meta, seed, idx = song["todo"], song["meta"], song["seed"], list(which)
-    share = lambda steps, f: sum(1 for _, st, _ in steps if f(st)) / max(len(steps), 1)
-    asked = lambda c, k: (c.get("sty") or (0, 0))[k] / 10             # (a chart asked to be jumpy or freeze-heavy has not run away by being so)
-    off = lambda c, steps: (share(steps, lambda st: sum(v > 0 for v in st) > 1) > max(0.2, asked(c, 0) + 0.08) or share(steps, lambda st: 2 in st) > max(0.15, asked(c, 1) + 0.06)
-                            or len(steps) < 0.97 * len(c["t"]))
-    echo = dict(mirror=meta.get("echo_mirror", 0.0), down_jump=meta.get("down_jump", 0.0), shape=tuple(meta.get("echo_shape", (0.0, 0.0))))   # bars that mirror a recent bar or take its shape (arrows.echo_plan); jumps on bar starts
+    at once. (Charts that ran away into many jumps or freezes were written again until 11-19; switched off, such charts
+    were still rarer than in human charts - 7% against 9% - and the judge and critic did not move.)"""
+    todo, meta, idx = song["todo"], song["meta"], list(which)
+    echo = dict(mirror=meta.get("echo_mirror", 0.0))   # bars that mirror a recent bar (arrows.echo_plan)
     if meta.get("joint"):                                         # the combined model writes arrows and freeze lengths itself
         echo["joint"] = True
     elif meta.get("hold_model"):                                  # freeze lengths from their own small network (src/holdlen.py)
@@ -440,18 +435,7 @@ def arrow_charts(song, which):
     if meta.get("arrows_look"):                                   # a shorter look-back (11-17 test): a step looks back look/2 to look steps instead of 96 to 192
         echo["look"] = int(meta["arrows_look"])
     echo["temperature"] = meta.get("arrow_temp", 1.0)             # below 1: the arrow model keeps to its likeliest choices; above: bolder
-    off_rules = set(meta.get("rules_off", ()))                    # 11-19 rule tests (HAND_WRITTEN_RULES section 11)
-    if "freeze_cap" in off_rules:
-        echo["inside"] = 10 ** 6
     out = yield from arrow_steps([todo[i] for i in idx], **echo)
-    for attempt in (1, 2, 3) if "redraw" not in off_rules else ():
-        redo = [k for k, st in enumerate(out) if off(todo[idx[k]], st)]
-        if not redo:
-            break
-        again = yield from arrow_steps([dict(todo[idx[k]], seed=[*np.atleast_1d(todo[idx[k]].get("seed", seed)).tolist(), attempt]) for k in redo],
-                                       jump_bias=-0.3 * attempt, hold_bias=-0.6 * attempt, **echo)
-        for k, st in zip(redo, again):
-            out[k] = st
     last = float(np.floor(song["grid"].beat_at(len(song["mel"]) / FPS))) - 1.0      # a whole beat before the music's last beat
     return {i: end_holds(st, last) for i, st in zip(idx, out)}
 

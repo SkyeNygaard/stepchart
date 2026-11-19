@@ -288,7 +288,6 @@ if __name__ == "__main__":
         from arrows import Charts, write_arrows_many, step_audio, load_model
         meta = __import__("json").load(open("runs/meta.json")); dev = torch.device(sys.argv[2] if len(sys.argv) > 2 else "cpu")
         opt = dict(zip(("split", "jack", "jump", "model", "ref", "mirror", "copy"), sys.argv[3:]))   # defaults: test charts, the generator's own settings; ref=off blanks the "last time" input
-        jump = float(opt.get("jump", 0.0))      # ("jack" and "copy" keep their places on the command line; both dials are gone)
         gold = {s["id"] for s in pickle.load(open("data/index.pkl", "rb")) if s.get("gold")}
         te = Charts(opt.get("split", "test"), augment=False); model = load_model(opt.get("model", meta["arrows"]), dev)
         items = [x for x in te.items if x[0]["song"] in gold and x[1] >= 1 and len(x[0]["t"]) >= 60]
@@ -296,8 +295,8 @@ if __name__ == "__main__":
         auds = [step_audio(np.load(f"data/feat/{arr['song']}.npy", mmap_mode="r"), np.round(arr["t"] * 100).astype(int) + arr["lag"]) for arr, *_ in pick]
         outs = write_arrows_many(model, [dict(t=arr["t"], beat=arr["beat"], slot=slot, style=style, nps=math.exp(lognps), audio=aud, pack=arr["pack"], meter=arr["meter"],
                                               seed=j, sty=(10 * arr["jump_share"], 10 * arr["hold_share"], 1), no_ref=opt.get("ref") == "off") for j, ((arr, slot, style, lognps), aud) in enumerate(zip(pick, auds))],
-                                 dev, jump_bias=jump, mirror=float(opt.get("mirror", meta.get("echo_mirror", 0.0))))
-        print(f"arrow model {opt.get('model', meta['arrows'])}, {opt.get('split', 'test')} charts, jump bias {jump}, mirror {opt.get('mirror', meta.get('echo_mirror', 0.0))}" + (", 'last time' input blanked" if opt.get("ref") == "off" else ""))
+                                 dev, mirror=float(opt.get("mirror", meta.get("echo_mirror", 0.0))))
+        print(f"arrow model {opt.get('model', meta['arrows'])}, {opt.get('split', 'test')} charts, mirror {opt.get('mirror', meta.get('echo_mirror', 0.0))}" + (", 'last time' input blanked" if opt.get("ref") == "off" else ""))
         for (arr, slot, style, lognps), aud, out in zip(pick, auds, outs):
             group = "Easy-Medium" if slot < 3 else "Hard-Challenge"
             h = critique(arr["t"], arr["beat"], arr["state"], aud); h["jumps, % of steps"] = 100 * arr["jump_share"]

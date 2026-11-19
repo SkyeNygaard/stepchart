@@ -31,10 +31,6 @@ MODERN = {6335, 9611, 901, 9777, 9778, 1112, 1185, 9609, 9604, 5208}     # arcad
 # 48,000 rounds: validation 1.048, judge on arrow measures 0.589, critic 0.611 (a5l 1.042 / 0.612 / 0.614); its arrow
 # calls take 43% less time (1.49 s against 2.61 s on a 5-minute song, ONNX Runtime here); 3.9 MB at 16 bits. Before: meta_r25.json.
 EXTRA = {"echo_mirror": 0.05,                          # (was also "echo_copy": 0.0)  # copies of a returning bar's arrows: off (we made them twice as often as human charts)
-         # Round of 2026-11-14 evening (README, Results 14). Each moves one habit of human charts to the human rate on validation and
-         # test songs; a judge of the whole chart is neutral on them (better on 100 validation songs, slightly worse on 62 test songs).
-         "echo_shape": [0.12, 0.5],        # chance (up to Medium, from Hard) that a repeated rhythm brings its jumps and freezes back
-         "down_jump": 0.3,                 # jumps on the first beat of a bar, Hard and Challenge (0.4 until freezes got their own model)
          "bars_asks": [-1, 0, 1, 3],                    # the rhythm drafts a level chooses among by step count: asked for these levels around it (four, not eight: 11-16)
          "beats": "small0",                             # the beat tracker: Beat This!'s small checkpoint (a tenth of "final0"; more songs at the human chart's tempo, 11-16)
          # Rhythm one bar at a time (src/bars.py; README, Results 12, 13, 15). b3 is shown, bar by bar, the level written before it

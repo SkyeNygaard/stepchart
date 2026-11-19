@@ -5467,6 +5467,37 @@ freeze lengths from h1) is not on the site.
   *Cost:* about 70 min of runs (GPU for the beat tracker; writer and arrows on the CPU), about 60 min of scoring,
   about 15 min for the whole-song slow run. src/ stays untouched while it runs; the combined model is built in
   research/scratch meanwhile.
+- **Rule tests (queue105): verdicts** (judged 11-19 ~4:15 pm against the rules above; seed range judge 0.026, critic 0.040;
+  "worse" = arm minus candidate, seed means; log `runs/queue105.log`).
+  - **Removed (3):** note values per difficulty (judge -0.000, critic -0.002; off-grid Beginner/Easy steps 0.000 -> 0.003,
+    human 0.004); run-away redraw (judge +0.003, critic -0.001; run-away charts 0.050 -> 0.072, human 0.092); freeze cap
+    (judge -0.000, critic +0.010; freezes over the cap 0.000 -> 0.007, human 0.011). Deleted from src/ the same afternoon.
+  - **Kept (3):** start/end where the writer is 50% sure (judge +0.052; the last step a jump or freeze up to Medium 66.7% ->
+    42.1%, human 71.2%; charts end 2.6-3.8 s after the human one); shares of jumps and freezes (arrow judge +0.030; no chart
+    jump- or freeze-heavy at all, 0.000 against human 0.092); mirror (mirrored repeats 17.8% -> 14.5% up to Medium, human
+    18.0%; 11.0% -> 7.4% from Hard, human 14.2%).
+    *Mistake, caught 4:10 pm:* mirror was first counted as removed and deleted at ~3:56 pm with a note saying mirrored
+    repeats "did not move"; they moved away from human beyond the seed range in both bands. Restored; checked on one
+    validation song: restored code = committed code with mirror on (.sm identical), and = the earlier reference with
+    mirror off (identical).
+  - **Mixed, Skye's call (3):** echo of a bar's shape - **deleted 11-19 ~5 pm, Skye: "I don't think requiring more
+    repetition is worth an extra custom rule"**; six songs x six levels with `echo_shape=[0,0]` before = new code after,
+    identical .sm - (from Hard the same-step jump/freeze share moves away, 70.7 -> 57.2,
+    human 66.7; up to Medium it moves towards, 55.9 -> 50.6, human 49.0; judge and critic flat); first-beat jump from Hard
+    (its two measures move away - jumps on the first beat 24.4 -> 22.9%, human 25.4; bars opening with a jump 13.3 ->
+    12.1%, human 15.3 - but inside the seed range; judge, critic flat: by the letter "removed", called close because both
+    moved the wrong way - **deleted 11-19 ~4:40 pm, Skye: "I don't need extra jumps on the first beat of the bar"**; six
+    validation songs x six levels written with `down_jump=0` before and by the new code after: identical .sm); freeze-length network h1 (off: critic +0.035, just inside 0.040, judge +0.016; median length
+    2.0 -> 2.1 beats, towards human 2.3; fast same-panel repeats from Hard 3.3 -> 4.9 per 100, human 3.1). j1 has its
+    own freeze part, which may settle the last one.
+  - **Lead-in** (no arrow in the first 2 s; the arm switched it on): judge +0.026, exactly the seed range; first-2-s
+    steps 0.87 -> 0.00 (human 0.00). Skye 11-19: "Empty opening makes sense" - stays on in the product.
+  - **Look-back 96** is a speed setting: the trained 192 bought nothing (judge +0.015, critic 0.000).
+  - j1's first training run was killed at round 1,500 of 8,000 (16:04) when the Claude app restarted for an update;
+    restarted 16:12, detached (`runs/train_j1_killed_at_1500.log` is the partial log).
+  - Disk (Skye, 11-19): the 14,680 audio copies next to generated test charts in `runs/eval*` were deleted (29.6 GB; free
+    space 8.1 -> 39 GB). The 15,112 .sm files and every score stay; nothing that scores reads the audio (queue73 already
+    excluded it); the originals are in `data/raw`. Old test folders' play pages no longer have sound.
 - **Combined model j1 (`research/scratch/joint.py`; queue106, after queue105).**
   - *What:* one network writes rhythm, arrows and freeze lengths.
     - It is the writer f10d's recipe exactly (same data, settings, seed).
@@ -5502,6 +5533,16 @@ freeze lengths from h1) is not on the site.
     `src/arrows.py` arrow_steps, fed the writer's listening layers per step), then the rule-test harness (judge, critic,
     overlap, 39 measures, 3 seeds) against the candidate f10d + a6s + h1, then Skye's play.
   - *Cost:* about 10 min of data preparation, then about 80-100 min of GPU training once queue105 is done.
+  - **Result (11-19, 17:13; `runs/train_j1.log`, `runs/j1/best.pt`): rhythm kept, arrows worse, freeze lengths worse.**
+    Best round 8,000 (the last). Rhythm 2.55 equally likely choices (f10d 2.60; limit 2.65): kept. Arrows 1.102,
+    57.1% exact (a6s 1.024, 60.9%; "worse" above 1.044). Freeze lengths 0.938 (h1 0.859; "worse" above 0.889).
+    By the rules: no part of the separate networks is replaced; h1 stays.
+  - *Why arrows fell short, read from the log:* training and held-out arrow scores are equal (1.103 / 1.102), so it is
+    not memorising; it is short of training. The held-out arrow score moved only 1.110 -> 1.102 over the last 2,000
+    rounds as the learning rate ran down. The pre-set next step ("compare a 6-layer arrow part") inherited a wrong
+    assumption: a6s itself has 4 layers. What a6s had that j1 did not is length: 48,000 rounds against 8,000 (a5sl,
+    the same network at 24,000, was still improving). So the likelier shortfall is training length, and a longer
+    run (about 6 h at 48,000 rounds) would be the test, not 6 layers. Not run; Skye's call.
 - **SPIN (planned, not built).**
   - *What it is (Chen et al. 2024, "Self-Play Fine-Tuning"):* start from a network trained on human examples. For
     each training song and level, let it write its own chart. Then train it to make the human chart more likely

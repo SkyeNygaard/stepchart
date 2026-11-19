@@ -28,12 +28,6 @@ POW3 = np.array([1, 3, 9, 27])
 TOK_PANELS = np.array([[(k // 3 ** p) % 3 for p in range(4)] for k in range(NTOK)])
 
 
-JUMP = (((TOK_PANELS == 1).sum(1) == 2) & ((TOK_PANELS == 2).sum(1) == 0)).astype(np.float32)   # plain two-panel jumps (two taps)
-HOLD = (TOK_PANELS == 2).any(1).astype(np.float32)               # choices that start a hold
-# How many other steps may fall inside a hold, per difficulty (Beginner..Challenge, Edit). Measured on 46,563 holds in
-# official charts: 79% have none inside, and these are the 99th percentiles. Without this cap the sampler sometimes
-# started an 8-beat hold in a dense passage, which leaves a one-footed tap stream to play around it.
-HOLD_INSIDE = [0, 2, 3, 4, 4, 4]
 
 
 def dur_class(beats):
@@ -46,7 +40,6 @@ def dur_beats(cls):
     return (cls + 1) / 4 if cls < 32 else float(cls - 32 + 9)
 
 
-DUR_BEATS = np.array([dur_beats(c) for c in range(NDUR)])
 
 
 def timing_features(t, beat, held):
@@ -352,19 +345,19 @@ def cached(model):
     return run
 
 
-def echo_plan(beat, rng, mirror=0.0, far=None, shape=0.0):
+def echo_plan(beat, rng, mirror=0.0, far=None):
     """Decide bar by bar, before any arrow is written, which bars will echo an earlier one. For a bar (4 beats) with at
     least 3 steps one draw decides:
       - with chance `mirror` it becomes the left-right mirror image of the nearest bar 1, 2, 4 or 8 bars back that has
         exactly its rhythm (human charts: 14-18% of such bars; the arrow model, choosing step by step: 5-12%);
       - otherwise, if the music has been here before - far = reference_steps(...): the most alike-sounding earlier bar
         with this rhythm, likeness at least 0.7 - with chance `mirror` it mirrors that bar (exact copies were tried and
-        overshot: 8.2% of such bars against 6.6% in human charts);
-      - otherwise, with chance `shape`, it takes over only the shape of that nearest same-rhythm bar: a jump where that
-        bar has a jump, a freeze where it has a freeze, the panels free (human hard charts: 68% of such bars; ours 46%).
-    Returns (for every step the earlier step it echoes, or -1; 1 = mirror it, 3 = same shape, 0 = free)."""
+        overshot: 8.2% of such bars against 6.6% in human charts).
+    (Echoing only a bar's shape - its jumps and freezes on the same steps - went on 11-19 at Skye's word: switched off, it
+    moved hard charts away from human and easier ones towards; "requiring more repetition is not worth a rule".)
+    Returns (for every step the earlier step it echoes, or -1; 1 = mirror it, 0 = free)."""
     n = len(beat); target = np.full(n, -1, dtype=np.int64); mode = np.zeros(n, dtype=np.int64)
-    if n == 0 or mirror + shape <= 0:
+    if n == 0 or mirror <= 0:
         return target, mode
     pos = np.round(np.asarray(beat) * 48).astype(np.int64); bar = pos // 192
     starts = np.flatnonzero(np.diff(bar, prepend=bar[0] - 1)); span = {}
@@ -379,8 +372,6 @@ def echo_plan(beat, rng, mirror=0.0, far=None, shape=0.0):
             target[a:b] = near[0] + np.arange(b - a); mode[a:b] = 1
         elif far is not None and far[0][a] >= 0 and far[1][a] >= 0.7 and mirror <= u < 2 * mirror:
             target[a:b] = far[0][a:b]; mode[a:b] = 1
-        elif near and u >= 1 - shape:
-            target[a:b] = near[0] + np.arange(b - a); mode[a:b] = 3
     return target, mode
 
 
@@ -393,7 +384,7 @@ def write_arrows_many(model, charts, dev, **kw):
     return drive(arrow_steps(charts, **kw), torch_runner(dev, arrow=model))
 
 
-def arrow_steps(charts, temperature=1.0, max_feet=2, jump_bias=0.0, hold_bias=0.0, mirror=0.0, down_jump=0.0, shape=(0.0, 0.0), hold_model=None, look=CTX, inside=None, joint=False):
+def arrow_steps(charts, temperature=1.0, max_feet=2, mirror=0.0, hold_model=None, look=CTX, joint=False):
     """Generator (nets.drive): write arrows for several charts of one song at once (one network pass per step position
     instead of per chart).
     charts: list of dicts with t, beat (arrays over the chart's steps), slot, style, nps, and optionally audio
@@ -401,19 +392,14 @@ def arrow_steps(charts, temperature=1.0, max_feet=2, jump_bias=0.0, hold_bias=0.
     how jump- and hold-heavy the chart should be. Told that, the model no longer has to guess the chart's character
     from its own first few arrows, which is what let some samples run away into 40% jumps.
     Returns, per chart, a list of (beat, panel states[4], hold lengths in beats[4]).
-    jump_bias: added to the score of every plain jump (two taps); negative when a run-away chart is written again
-    (generate.arrow_charts). (A small positive value was used as a standing nudge until 2026-11-17: three seeds showed
-    the first-beat jump alone lands nearer the human rate.)
-    hold_bias: added to the score of every choice that starts a hold (negative = fewer holds).
     hold_model: the freeze-length network's weights (src/holdlen.py). Given, every freeze length comes from it; without
     it the arrow model's own length guess is drawn plainly (it ends a freeze exactly on the next step 25% of the time,
     human charts 51%; two patches on that guess were each recognised by a critic and are gone).
     mirror: chance that a bar repeating a recent bar's rhythm mirrors that bar's arrows (echo_plan).
-    down_jump: added to the score of a plain jump on the first beat of a bar, Hard and Challenge only (human hard charts
-    open 15% of bars with one). shape: echo_plan's chance of repeating a bar's jumps and freezes, as (Beginner to Medium,
-    Hard and Challenge).
     Hard rules applied while sampling: never step on a panel that is still held or being released; never need more than
-    two feet; a hold ends early enough that no more than HOLD_INSIDE[difficulty] other steps fall inside it.
+    two feet. (A push towards jumps on a bar's first beat, Hard and up, went on 11-19 at Skye's word: switched off, its
+    measures moved by less than seed noise.) (A cap on the steps inside a freeze went on 11-19: switched off, freezes over it were rarer than in human
+    charts and the judge and critic did not move.)
     Random choices come from numpy (seeded per chart), so a seed writes the same chart here and in the browser."""
     C = len(charts)
     n = [len(c["t"]) for c in charts]
@@ -428,7 +414,7 @@ def arrow_steps(charts, temperature=1.0, max_feet=2, jump_bias=0.0, hold_bias=0.
     feet = (TOK_PANELS > 0).sum(1)
     refs = [reference_steps(c["beat"], a) for c, a in zip(charts, aud)]
     refs = [(np.full_like(r[0], -1), r[1]) if c.get("no_ref") or c.get("audio") is None else r for r, c in zip(refs, charts)]    # no_ref: test what the model does without it
-    echo = [echo_plan(c["beat"], np.random.default_rng(np.r_[np.atleast_1d(c.get("seed", 0)), 1]), mirror, far=r, shape=shape[c["slot"] >= 3]) for c, r in zip(charts, refs)]
+    echo = [echo_plan(c["beat"], np.random.default_rng(np.r_[np.atleast_1d(c.get("seed", 0)), 1]), mirror, far=r) for c, r in zip(charts, refs)]
     softmax = lambda x: (lambda e: e / e.sum())(np.exp(x - x.max()))
     def ref_inputs(j, a, i):                                    # arrows written at each step's reference step, and how alike the bars sound
         r, sm = refs[j][0][a:i + 1], refs[j][1][a:i + 1]
@@ -454,7 +440,7 @@ def arrow_steps(charts, temperature=1.0, max_feet=2, jump_bias=0.0, hold_bias=0.
         if joint:                                                   # the combined model: its listening layers at each step's half bar and the next
             x["eh"], x["en"] = (np.stack([charts[j]["near"][a:i + 1, k] for j in act]) for k in (0, 1))
         tok, h = yield "arrows", x
-        logits = tok / temperature + jump_bias * JUMP + hold_bias * HOLD
+        logits = tok / temperature
         picked = {}
         for r, j in enumerate(act):
             busy = ends[j] > charts[j]["beat"][i] - 1e-6        # held now, or being released at this very step (that foot is not
@@ -462,12 +448,7 @@ def arrow_steps(charts, temperature=1.0, max_feet=2, jump_bias=0.0, hold_bias=0.
             if not ok.any():                                    # both feet are busy holding: leave this step out
                 continue
             lg = logits[r].astype(np.float64); lg[~ok] = -np.inf
-            if down_jump and charts[j]["slot"] >= 3 and charts[j]["beat"][i] % 4 < 1e-6:
-                lg += down_jump * JUMP
-            if echo[j][1][i] == 3 and state[j][echo[j][0][i]].any():   # ... or only towards its shape: as many panels, a freeze or not
-                was = state[j][echo[j][0][i]]
-                lg[(feet == (was > 0).sum()) & ((HOLD > 0) == bool((was == 2).any()))] += ECHO
-            elif echo[j][1][i] and state[j][echo[j][0][i]].any():  # this bar echoes an earlier one: pull towards its arrows
+            if echo[j][1][i] and state[j][echo[j][0][i]].any():  # this bar echoes an earlier one: pull towards its arrows
                 want = state[j][echo[j][0][i]][[3, 1, 2, 0]]      # (left and right swapped: its mirror image)
                 lg[int(want @ POW3)] += ECHO                    # (a choice the hard rules forbid stays forbidden: -inf + 4)
             k = int(rngs[j].choice(NTOK, p=softmax(lg)))
@@ -485,19 +466,12 @@ def arrow_steps(charts, temperature=1.0, max_feet=2, jump_bias=0.0, hold_bias=0.
             for q, r in enumerate(rows):
                 j = picked[r][0]
                 bj = charts[j]["beat"]
-                cap = HOLD_INSIDE[charts[j]["slot"]] if inside is None else inside      # inside: 11-19 rule test (no cap)
-                room = bj[i + 1 + cap] - bj[i] if i + 1 + cap < n[j] else 1e9
-                for p in np.flatnonzero(state[j][i] == 2):       # sampled length, cut back to the cap on steps inside a hold
-                    if joint:                                     # lengths over the cap ruled out, as for h1
-                        z = dl[q, p].astype(np.float64); z[DUR_BEATS > room + 1e-3] = -1e9
-                        if z.max() < -1e8:
-                            z[0] = 0
-                        pr = softmax(z)
-                    elif hold_model is not None:                  # lengths over the cap are ruled out, not cut back to it
-                        pr = holdlen.chances(hold_model, holdlen.inputs(bj, charts[j]["t"], i, charts[j]["slot"], charts[j].get("meter", 0), charts[j]["style"], (state[j][i] > 0).sum() > 1, lasts[j]), room)
+                for p in np.flatnonzero(state[j][i] == 2):
+                    if hold_model is not None:
+                        pr = holdlen.chances(hold_model, holdlen.inputs(bj, charts[j]["t"], i, charts[j]["slot"], charts[j].get("meter", 0), charts[j]["style"], (state[j][i] > 0).sum() > 1, lasts[j]))
                     else:
                         pr = softmax(dl[q, p].astype(np.float64))
-                    hold_len[j][i, p] = min(dur_beats(int(rngs[j].choice(NDUR, p=pr))), room)
+                    hold_len[j][i, p] = dur_beats(int(rngs[j].choice(NDUR, p=pr)))
                     lasts[j].insert(0, (hold_len[j][i, p], bj[i]))
                     ends[j][p] = bj[i] + hold_len[j][i, p]
     return [[(float(charts[j]["beat"][i]), state[j][i].tolist(), hold_len[j][i].tolist()) for i in range(n[j]) if state[j][i].any()] for j in range(C)]

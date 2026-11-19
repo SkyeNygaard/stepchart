@@ -39,6 +39,6 @@ if __name__ == "__main__":
     import numpy as np, generate, place, arrows, torch
     assert torch.__getattr__ is _attr, "the real PyTorch was already loaded"
     f = lambda: 1
-    assert torch.no_grad()(f) is f and issubclass(place.Placer, _Any) and arrows.JUMP.sum() > 0
+    assert torch.no_grad()(f) is f and issubclass(place.Placer, _Any) and arrows.TOK_PANELS.sum() > 0
     assert generate.pick(np.array([.9, .1]), np.array([True, False]), 1, 0).tolist() == [0]
     print("torch_stub.py self-check passed")

@@ -2,7 +2,7 @@
 Models to Strong Language Models"). Start from a trained writer. Each round: for N training charts, the writer writes
 its own chart from exactly the inputs of the human chart's training row (the human's easier chart, the level, the
 release, the tempo, the density - all told as in training), left to right, drawing every half bar as it would when
-generating (Beginner quarter notes, Easy eighths, the rare-rhythm bucket never). Then it is trained, one pass over those
+generating (the rare-rhythm bucket never). Then it is trained, one pass over those
 pairs, to make the human chart more likely and its own less likely, each against a frozen copy of the writer as it
 was at the start of the round (DPO's loss with "human over ours" as every preference):
     loss = -log sigmoid(beta * [(log p(human) - log p_frozen(human)) - (log p(ours) - log p_frozen(ours))])
@@ -37,22 +37,11 @@ def scores(m, e, x, upto=None):
     L = h.shape[1]; return m.out(m.norm(m.tf(h, mask=torch.triu(torch.full((L, L), float("-inf"), device=h.device), 1))))
 
 
-def allowed(r, V):
-    """Rhythms this row's difficulty may be written with (writer.write: Beginner quarter notes, Easy eighths; never the
-    rare-rhythm bucket, token 0)."""
-    vp = torch.from_numpy(fill.vp); P = fill.P
-    ok = torch.ones(V, dtype=torch.bool)
-    if r["slot"] < 2:
-        step = P // 2 if r["slot"] == 0 else P // 4              # 48 positions a half bar: quarters every 24, eighths every 12
-        keep = sum(1 << k for k in range(0, P, step)); ok &= (vp & ~keep) == 0
-    ok[0] = False; return ok.to(dev)
-
-
 def write_own(m, rows, g):
     """Each row's chart written by the writer itself, left to right, from the row's own inputs (first window only)."""
     V = fill.V; toks = [np.zeros(len(r["tok"]), np.int64) for r in rows]
     x = fill.pack_rows(rows, toks, [0] * len(rows)); n = [min(len(r["tok"]), CTX) for r in rows]
-    ok = torch.stack([allowed(r, V) for r in rows])
+    ok = torch.ones(V, dtype=torch.bool, device=dev); ok[0] = False      # never the rare-rhythm bucket (token 0), as writer.write
     with torch.no_grad():
         e = parts(m, x)
         for j in range(max(n)):

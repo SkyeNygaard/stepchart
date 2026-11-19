@@ -473,20 +473,20 @@ filter (20), the loudness push (24), the density dial and its drafts (37), the s
 |---|---|---|
 | Tempo grid | rules 1-14, unchanged since 11-17 | never audited by switching off (needs a different test); 4 earn their place on old evidence |
 | Writer | where a chart starts and ends: the first and last position the writer's own "step here" head is 50% sure of at the hardest level, +-40 ms | replaces 19; 50% never varied |
-| Writer | Beginner quarter notes only, Easy quarters and 8ths (22) | never measured |
+| Writer | ~~Beginner quarter notes only, Easy quarters and 8ths (22)~~ | **deleted 11-19** (switched off: nearer human, judges flat) |
 | Writer | the rare-rhythm bucket ("other", 0.5% of half bars) is never drawn (31) | never measured |
 | Writer | at least 8 steps, or the chart is dropped (40) | plumbing |
-| Writer | no arrow in the first 2 s (64) | never measured |
+| Writer | no arrow in the first 2 s (64) | 11-19: costs the judge exactly its noise; Skye: keep (empty opening, as arcade) |
 | Writer, candidate f10d only | one re-write if the chart is over 5% off its level's typical steps a second | added 11-19, measured (level 13 spread across songs 2.36 -> 0.67) |
 | Arrows | each chart's own share of jumps and freezes, from the human spread; a song's levels share it at 0.45 / 0.65 (45) | earns its place |
-| Arrows | mirror a repeated bar 5% (48); repeat a bar's jump-and-freeze shape 12% / 50% (50) | earn their place |
+| Arrows | mirror a repeated bar 5% (48); ~~repeat a bar's jump-and-freeze shape 12% / 50% (50)~~ | mirror earns its place again 11-19; **shape deleted 11-19** at Skye's word (mixed by band) |
 | Arrows | their fixed parts: look 1, 2, 4, 8 bars back, likeness 0.7, pull 4.0 (51) | never measured |
-| Arrows | a jump on a bar's first beat, hard levels, 0.3 (52) | kept on jump-rate evidence |
-| Arrows | run-away redraw: over 20% jumps or 15% freezes, or under 97% of steps written; up to 3 redraws at jumps -0.3, freezes -0.6 each (55) | never measured how often it fires |
+| Arrows | ~~a jump on a bar's first beat, hard levels, 0.3 (52)~~ | **deleted 11-19** at Skye's word (measures moved inside noise) |
+| Arrows | ~~run-away redraw: over 20% jumps or 15% freezes, or under 97% of steps written; up to 3 redraws at jumps -0.3, freezes -0.6 each (55)~~ | **deleted 11-19** (switched off: run-away charts 5% -> 7%, human 9%) |
 | Arrows | look back 96 steps | the 11-17 speed setting |
 | Arrows | never a held panel, never three feet (54) | plumbing |
 | Freezes | lengths from h1, which hears nothing (58) | earns its place |
-| Freezes | at most 0/2/3/4/4 steps inside a freeze by difficulty (59) | from 46,563 human freezes |
+| Freezes | ~~at most 0/2/3/4/4 steps inside a freeze by difficulty (59)~~ | **deleted 11-19** (switched off: over-cap freezes still rarer than human) |
 | Freezes | end a 16th before the next note on the panel (63); a beat before the audio ends, under a quarter beat becomes a tap (62) | bug fixes |
 
 So, of the 19 after the grid: 5 earned their place when switched off, 4 are plumbing or bug fixes, 2 come straight
@@ -516,3 +516,12 @@ never-drawn bucket, the 2 s lead-in, echo's fixed parts, the redraw guard).
 clipped to a byte (0.999 agreement with the full spectrogram's loudness curve), the earlier half bar that sounds most
 alike and how alike, the easier chart, place in an 8-half-bar cycle, tempo, the level's typical steps a second
 (f10d), level, difficulty, release, family, style code 1-8.
+
+**11-19 afternoon: the rule tests (NOTEBOOK, "Rule tests (queue105): verdicts").** Deleted: 22 note values, 55 run-away
+redraw, 59 freeze cap, 52 first-beat jump (Skye's call). Kept: start/end, 45 shares, 48 mirror, 64 lead-in (Skye's call).
+Also deleted at Skye's word the same afternoon: 50 shape echo ("I don't think requiring more repetition is worth an
+extra custom rule"). Open: h1 freeze network (j1 has its own freeze part).
+**Count after these (each line of this table that is still live, 62 and 63 as one):** 12 after the grid - style 5 (start/end,
+lead-in, shares, mirror, mirror's fixed parts), open 1 (h1), playability 5 (at least 8 steps; never a held panel or three
+feet; freeze ends a 16th early; freezes end before the audio, short ones become taps; the never-drawn bucket), speed 1
+(look-back 96) - plus the tempo grid's 14: 26 live. The f10d re-write is a 27th once f10d ships (live writer: f9t).

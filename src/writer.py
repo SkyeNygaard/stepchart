@@ -84,7 +84,7 @@ def rhythms(meta, wanted, grid, mel, seed, title, pack, sure, style):
     level). sure: frames where the timing network is sure of a step at the hardest level - the charts start and end there.
     Each level in turn, easiest first, on the chart of the level before; each chart's style drawn for its level."""
     import bars
-    from generate import TICKS, FPS, GRID_STEP, STYLES, intensity
+    from generate import TICKS, FPS, STYLES, intensity
     d = data(meta["fill"]); crc = zlib.crc32(title.encode()); P = int(d.get("P", 24)); tk = 96 // P     # positions per half bar, ticks per position
     code = int(meta.get("style_code") or np.random.default_rng([seed, crc]).choice(len(d["share"]), p=d["share"]) + 1)
     T = len(mel); out = []                                        # the song as the training data stores it (prep_fine.py): 40 bands, bytes; cut(u0, nu): half bars u0.. of the grid, 96 slices each and 4 either side
@@ -113,7 +113,7 @@ def rhythms(meta, wanted, grid, mel, seed, title, pack, sure, style):
     for slot, level in sorted(wanted, key=lambda x: x[1]):
         if not meta.get("style_code"):
             code = style_for(d, STYLES[style], slot, level, np.random.default_rng([seed, crc, level, 1]))
-        ok = (fr >= first) & (fr <= last) & ((tick % int(GRID_STEP[slot] * TICKS) == 0) | (slot >= 2) | ("note_values" in meta.get("rules_off", ())))     # inside the chart; Beginner quarters, Easy eighths
+        ok = (fr >= first) & (fr <= last)     # inside the chart (Beginner quarter notes and Easy eighths only went on 11-19: off, ours were nearer human charts)
         c = dict(twin=twin, alike=alike, allowed=bits(ok), slot=slot, meter=level, pack=pack, fam=STYLES[style], code=code, b0=u0, tempo=lt, push=push,
                  dens=np.log2(meta["level_nps"][str(level)] / 3.0),      # f10d: the level's typical steps a second (human arcade median), whatever the tempo
                  below=np.zeros((nu, P + 3), np.float32) if prev is None else bars.below_feats(prev[0], u0, prev[1], nu, u0, P))

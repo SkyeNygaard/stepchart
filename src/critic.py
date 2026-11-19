@@ -9,11 +9,12 @@ come from the packs. Fakes are of three kinds, so that it cannot get by on recog
   damage  the human chart wrecked on purpose (DAMAGE below)
   other   the human chart laid over another song's audio
   python src/critic.py grids                         human charts as pictures -> data/critic/<split>_human.pkl        CPU
-  python src/critic.py fakes <split> [charts] [dev]  our models' charts for the same songs -> <split>_fake.pkl        GPU
   python src/critic.py train --name c1 [--rhythm] [--kinds gen,arrows,...] [--steps 6000] [--device mps]
   python src/critic.py eval --name c1                how well it tells each kind of fake from human, validation songs
   python src/critic.py pipeline c1 <folder>          the same for a kept whole-pipeline test run (endtoend.py ... keep=true)
   python src/critic.py check                         self-check
+The "gen" fakes in data/critic/<split>_fake.pkl were written by the bar-rhythm networks b5 and b3 (critic.py fakes, deleted
+11-19 with the bar network's place in the generator; git history has it). Training still reads them as they are.
 """
 import sys, json, pickle, pathlib, argparse
 import numpy as np
@@ -52,7 +53,7 @@ def human_steps(c):
 
 
 def rows_charts(split):
-    """The prepared charts of a split (data/bars48, bars.prep) with the index records they were made from: (row, song, chart)."""
+    """The prepared charts of a split (data/bars48, made by bars.prep with the timing network; both went 11-19) with the index records they were made from: (row, song, chart)."""
     from place import index, usable
     from packs import FANMIX
     rows = pickle.load(open(f"data/bars48/{split}.pkl", "rb")); out = []; it = iter(rows); have = {r["song"] for r in rows}
@@ -266,110 +267,6 @@ def make_grids():
         pickle.dump(G, open(DATA / f"{split}_human.pkl", "wb")); print(split, len(G), "charts;", f"{same / n:.4f} of bars identical to the prepared rhythm", flush=True)
 
 
-def alone(name, rows, dev):
-    """A bar model set up to write alone on prepared charts' bar lines with the generator's settings (style strength, each
-    difficulty's own rhythms, Beginner and Easy on quarter and eighth notes) -> (model, checkpoint, the rows as the model
-    takes them - half bars for a half-bar model -, chart(i, style code, easier=(row number, its rhythm) or None, seed))."""
-    import halfbar
-    model, ck = bars.load_model(name, dev); P = ck["P"]; U = 2 if P == 24 else 1; meta = json.load(open("runs/meta.json"))
-    own = np.load(f"runs/{name}/stock.npz")["by_slot"].cumsum(1) >= meta["bars_own"]
-    R = [dict(r, b0=2 * r["b0"], feats=np.ascontiguousarray(r["feats"]).reshape(-1, 24, 3), pat=halfbar.halves(r["pat"])) if U == 2 else r for r in rows]
-    def chart(i, code, easier=None, seed=0):
-        r = R[i]; n = len(r["pat"])
-        coarse = None if r["slot"] > 1 else np.full(n, sum(1 << q for q in range(P) if q % (12 if r["slot"] == 0 else 6) == 0), np.int64)
-        return dict(r, code=code, guide=meta.get("bars_guide", 1.0), own=own[:, r["slot"]], allowed=coarse, ctx=U * bars.CTX, seed=[seed, i],
-                    below=np.zeros((n, P + 3), np.float32) if easier is None else bars.below_feats(easier[1], R[easier[0]]["b0"], R[easier[0]]["meter"], n, r["b0"], P))
-    return model, ck, R, chart
-
-
-def write_chain(name, rows, dev, seed=0, batch=160, human_below=False):
-    """Rhythms from a bar model alone on the human charts' bar lines: each song's levels in turn, every level shown the
-    model's own easier chart as in the generator (human_below: the human's instead, as in its training).
-    -> one array of whole-bar rhythms per row."""
-    import halfbar
-    model, ck, R, chart = alone(name, rows, dev); U = 2 if ck["P"] == 24 else 1
-    songs = {}
-    for i, r in enumerate(R):
-        songs.setdefault(r["song"], []).append(i)
-    rng = np.random.default_rng(seed); out = {}; order = {s: sorted(ix, key=lambda i: R[i]["meter"]) for s, ix in songs.items()}
-    code = {s: int(rng.choice(bars.NSTYLE, p=ck["styles"]["share"])) + 1 for s in songs}
-    for depth in range(max(len(v) for v in order.values())):
-        todo = [(s, ix[depth]) for s, ix in order.items() if len(ix) > depth]
-        for k in range(0, len(todo), batch):
-            prev = lambda s: None if not depth else (order[s][depth - 1], np.maximum(R[order[s][depth - 1]]["pat"], 0) if human_below else out[order[s][depth - 1]])
-            charts = [chart(i, code[s], prev(s), seed) for s, i in todo[k:k + batch]]
-            for (s, i), g in zip(todo[k:k + batch], bars.write_rhythms(model, ck, charts, dev, seed=seed)):
-                out[i] = g
-            print(f"  {name}: level {depth + 1} of each song, {min(k + batch, len(todo))} of {len(todo)} charts", flush=True)
-    return [halfbar.whole(out[i]) if U == 2 else out[i] for i in range(len(R))]
-
-
-def referee(model, ck, vocab, items, groups, unit=2, beta=2.0, seed=0):
-    """For bars.rhythm_steps(resample=(every, this)): several drafts of one chart (the same number in `groups`) are
-    compared on the critic's score of the 16 bars they wrote last, and each then carries on from a draft drawn with
-    chance proportional to exp(beta * score); the best of a group always survives. The critic steers while the chart
-    is written instead of choosing among finished charts (eight finished drafts are too few to choose from).
-    items[j]: (audio features [bars, 48, 4], first bar, level index, difficulty); unit: rhythm choices per bar."""
-    import torch
-    vp = np.maximum(np.asarray(vocab), 0).astype(np.int64); rng = np.random.default_rng(seed); groups = np.asarray(groups); last = {}
-    def fn(done, toks):
-        X = []
-        for t, (f, b0, meter, slot) in zip(toks, items):
-            nb = min(done, len(t)) // unit; u = vp[t[:nb * unit]]; pat = u if unit == 1 else u[0::2] | (u[1::2] << 24)
-            g = np.zeros((nb, 48, 4), np.uint8); g[..., 0] = (pat[:, None] >> np.arange(48)) & 1; X.append(window(g, f[:nb], b0, max(nb - W, 0), ck["arrows"]))
-        with torch.no_grad():
-            x, ph, real = (torch.from_numpy(np.stack([w[q] for w in X])) for q in range(3))
-            y = model(x, ph, torch.tensor([it[2] for it in items]), torch.tensor([it[3] for it in items]), real).float().numpy()
-        sc = np.array([(row * w[2]).sum() / max(w[2].sum(), 1) for row, w in zip(y, X)])
-        src = np.arange(len(toks)); last["scores"] = sc
-        for gid in np.unique(groups):
-            m = np.flatnonzero(groups == gid)
-            if len(m) > 1:
-                w = np.exp(beta * (sc[m] - sc[m].max())); pick = m[rng.choice(len(m), len(m), p=w / w.sum())]; pick[0] = m[sc[m].argmax()]; src[m] = pick
-        return src
-    fn.last = last
-    return fn
-
-
-def write_arrows(rc, pats, dev, seed=0, batch=96):
-    """Arrows from the arrow model, with the generator's settings, for rhythms on the human charts' bar lines.
-    rc: rows_charts(...); pats: a whole-bar rhythm array per row. -> a picture per row."""
-    from arrows import load_model as load_arrows, write_arrows_many, step_audio
-    from place3 import meter_index
-    from generate import style_shares
-    meta = json.load(open("runs/meta.json")); model = load_arrows(meta["arrows"], dev)
-    kw = dict(mirror=meta["echo_mirror"], hold_model=dict(np.load(f"runs/{meta['hold_model']}.npz")) if meta.get("hold_model") else None)
-    todo = []
-    for j, ((r, s, c), pat) in enumerate(zip(rc, pats)):
-        beat = 4.0 * r["b0"] + np.flatnonzero(((np.maximum(pat, 0)[:, None] >> np.arange(48)) & 1).ravel()) / 12.0
-        spb = 60 / c["bpm_max"]; rb, rt = c["beat"], c["t"]; t = np.interp(beat, rb, rt)       # the human chart's own clock (as bars.bar_view)
-        t = np.where(beat < rb[0], rt[0] - (rb[0] - beat) * spb, np.where(beat > rb[-1], rt[-1] + (beat - rb[-1]) * spb, t))
-        js, hs = style_shares(meta, r["slot"], int(c["meter"]), 0, s["id"])
-        todo.append(None if len(t) < 4 else dict(t=t, beat=beat, slot=r["slot"], style=r["style"], nps=len(t) / max(t[-1] - t[0], 1.0), pack=r["pack"],
-                    audio=step_audio(np.load(f"data/feat/{s['id']}.npy", mmap_mode="r"), np.round(t * 100).astype(int) + s["lag"]),
-                    meter=meter_index(c.get("level", c["meter"])), seed=seed + j, sty=(10 * js, 10 * hs, 1)))
-    out = [np.zeros((len(p), 48, 4), np.uint8) for p in pats]; order = sorted((j for j, x in enumerate(todo) if x is not None), key=lambda j: len(todo[j]["t"]))
-    for k in range(0, len(order), batch):
-        for j, st in zip(order[k:k + batch], write_arrows_many(model, [todo[j] for j in order[k:k + batch]], dev, **kw)):
-            out[j] = steps_grid(st, rc[j][0]["b0"], len(pats[j]))
-        print(f"  arrows: {min(k + batch, len(order))} of {len(order)} charts", flush=True)
-    return out
-
-
-def make_fakes(split, n, dev, models=("b5", "b3")):
-    """Our models' charts for (about n of) a split's charts, whole songs at a time -> data/critic/<split>_fake.pkl
-    {row number: {model name: picture, model name + "_pat": its rhythm per bar}}."""
-    import torch
-    rc = rows_charts(split); songs = list(dict.fromkeys(r["song"] for r, _, _ in rc)); keep = set(songs[:: max(round(len(rc) / max(n, 1)), 1)]) if n < len(rc) else set(songs)
-    idx = [i for i, (r, _, _) in enumerate(rc) if r["song"] in keep and np.mean(np.asarray(r["pat"]) >= 0) > 0.9 and len(r["pat"]) >= 8]
-    sub = [rc[i] for i in idx]; out = {i: {} for i in idx}; print(split, len(idx), "charts of", len(keep), "songs", flush=True)
-    for name in models:
-        pats = write_chain(name, [r for r, _, _ in sub], torch.device(dev))
-        for i, p, g in zip(idx, pats, write_arrows(sub, pats, torch.device(dev))):
-            out[i][name], out[i][name + "_pat"] = g, p
-        pickle.dump(out, open(DATA / f"{split}_fake.pkl", "wb"))
-
-
 def folder_charts(folder):
     """The charts a test run kept (endtoend.py ... keep=true: one folder per song) as the critic sees them: on OUR tempo
     grid, with the song's audio at our positions -> {(song, level): (picture, audio features, first bar, level index, difficulty)}."""
@@ -432,8 +329,6 @@ if __name__ == "__main__":
         make_grids()
     elif cmd == "pipeline":                                       # python src/critic.py pipeline <critic> <kept run's folder>
         print(json.dumps(pipeline(sys.argv[2], sys.argv[3]), indent=1))
-    elif cmd == "fakes":
-        make_fakes(sys.argv[2], int(sys.argv[3]) if len(sys.argv) > 3 else 1 << 30, sys.argv[4] if len(sys.argv) > 4 else "mps")
     else:
         ap = argparse.ArgumentParser(); ap.add_argument("cmd", choices=["train", "eval"]); ap.add_argument("--name", required=True)
         ap.add_argument("--rhythm", action="store_true", help="see the rhythm only, not the arrows")

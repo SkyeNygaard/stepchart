@@ -19,14 +19,13 @@ try:
 except ImportError:       # simfile needs fs, and fs imports pkg_resources, which setuptools 81+ (Pyodide 314) no longer has.
     sys.modules["pkg_resources"] = types.SimpleNamespace(                    # fs only uses it to declare its namespace and
         declare_namespace=lambda name: None, iter_entry_points=lambda *a: iter(()))   # to find plug-ins: neither matters here
-import prep, preview, rhythm
+import prep, preview
 from generate import timing_steps, arrow_charts, sm_of
 from chart import SLOT_NAMES
-from place import WIN
 
 SONG = {}            # the song analysed last: id, song (timing_steps' result), written ({index into song["todo"]: steps})
 # Python time between two requests belongs to the work done in between
-BETWEEN = {(None, "beats"): "beat spectrogram", ("beats", "placer"): "tempo grid", ("placer", None): "rhythm chooser"}
+BETWEEN = {(None, "beats"): "beat spectrogram"}
 
 
 def resample(x, sr_in, sr_out):
@@ -52,38 +51,6 @@ def resample(x, sr_in, sr_out):
     return y
 
 
-def js_trees(walk):
-    """Make rhythm.load hand the rhythm chooser a tree walk in the worker's JavaScript (walk: trees -> function(rows,
-    scores)) instead of numpy's: the chooser asks ~13,000 times per song about a handful of rows, and numpy's per-call
-    overhead under Pyodide made that 13 s of a 2-minute song (JavaScript: about 0.02 ms a call). It must give exactly
-    numpy's numbers - a decision sits on score + bias >= 0 - so it is checked against numpy here, on rows that sit on the
-    trees' own thresholds and on missing values; on any difference numpy's walk is kept."""
-    from pyodide.ffi import to_js
-    from js import Object
-    load = rhythm.load
-
-    def js_load(path):
-        net, info = load(path)
-        a = dict(np.load(path))
-        f = walk(to_js({k: a[k].astype(np.int32 if k in ("feat", "left", "right", "root") else np.uint8 if k == "nan_left" else np.float64)
-                        if a[k].ndim else a[k].item() for k in ("feat", "thr", "nan_left", "left", "right", "value", "root", "depth", "base", "width")},
-                       dict_converter=Object.fromEntries))
-
-        def js_net(x):
-            assert x.dtype == np.float32 and x.flags.c_contiguous and x.shape[1] == int(a["width"])
-            out = np.empty(len(x)); f(x, out)
-            return out
-        rng = np.random.default_rng(0); x = np.empty((256, int(a["width"])), np.float32)
-        for j in range(x.shape[1]):
-            t = a["thr"][a["feat"] == j]
-            x[:, j] = rng.choice(t, len(x)) if len(t) else 0.0
-        x[rng.random(x.shape) < 0.05] = np.nan
-        same = np.array_equal(js_net(x).view(np.int64), net(x).view(np.int64))
-        print("rhythm chooser: JavaScript trees" if same else "rhythm chooser: JavaScript trees differ from numpy's - using numpy")
-        return (js_net if same else net), info
-    rhythm.load = js_load
-
-
 KEPT = {}            # per network exported as "one new item": what it has read so far (nets.unread's notes; the kept work itself stays in the worker)
 STEPS = {k[:-3] for k in json.load(open("models/meta.json")) if k.endswith("_kv")} if pathlib.Path("models/meta.json").exists() else set()
 
@@ -92,7 +59,7 @@ def unread_part(name, x):
     """A request to such a network (the whole window so far) -> its unread part, with "keep": how many items of kept work
     the worker builds it on (0: afresh)."""
     from nets import unread, STEPWISE
-    seq, half = STEPWISE[name]; lo, n = unread(KEPT.setdefault(name, {}), x, seq, half)
+    seq = STEPWISE[name]; lo, n = unread(KEPT.setdefault(name, {}), x, seq)
     return {**{k: v[:, lo:] if k in seq else v for k, v in x.items()}, "keep": np.array([n], np.int64)}
 
 
@@ -128,8 +95,8 @@ async def drive(gen, run, clock, on_request=lambda name, x: None):
 async def analyse(id, wav, rate, title, artist, music, run, progress):
     """wav: Float32Array, the song in mono at `rate` Hz, mixed down as ffmpeg's -ac 1 does ((L+R)/sqrt 2) and not resampled
     by the browser (see resample); made into the 32 kHz and 22.05 kHz versions the models read here.
-    progress(stage, done, total, text): stages resample, spectrogram, beats, then steps (done/total = levels; with the bar
-    network) or placer (done/total = levels) and rhythm (the chooser); total 0 = not known. Returns JSON {"levels": [{level, slot, difficulty, steps, steps_per_second}], "info"}: the levels this
+    progress(stage, done, total, text): stages resample, spectrogram, beats, then steps (done/total = levels); total 0 =
+    not known. Returns JSON {"levels": [{level, slot, difficulty, steps, steps_per_second}], "info"}: the levels this
     song carries, easiest first (difficulty = the StepMania name of slot 0-4: Beginner ... Challenge)."""
     SONG.clear(); KEPT.clear()
     clock, t0 = {}, time.perf_counter()
@@ -143,12 +110,7 @@ async def analyse(id, wav, rate, title, artist, music, run, progress):
     meta = json.load(open("models/meta.json"))
     T, nlev = mel.shape[0], len(meta["levels"])
     nbeat = len(range(-6, len(w22) // 441 + 1 - 6, 1488))                          # beats.track_steps' chunks
-    s = list(range(0, max(T - WIN, 0) + 1, WIN // 2))
-    per_level, seen = -(-(len(s) + (s[-1] + WIN < T)) // 16), {}                    # place3.predict_steps' requests per level
-    # With the bar network each level's timing is asked just before its rhythm (generate.timing_steps), so the two are one
-    # stage, "steps", counted by levels whose timing has begun; reported as two they made the page's bar jump back and forth.
-    stage = "steps" if meta.get("bars") or meta.get("fill") else "placer"
-    levels_begun = set()
+    seen, levels_begun = {}, set()
 
     def on_request(name, x):
         seen[name] = seen.get(name, 0) + 1
@@ -156,16 +118,7 @@ async def analyse(id, wav, rate, title, artist, music, run, progress):
             progress("beats", seen[name] - 1, nbeat, "finding the beat")
         elif name == "fill_enc" and int(x["meter"][0]) not in levels_begun:      # the rhythm writer: one level after another
             levels_begun.add(int(x["meter"][0])); progress("steps", len(levels_begun) - 1, nlev, f"level {len(levels_begun)} of {nlev}")
-        elif name == "placer" and (seen[name] % per_level == 1 or per_level == 1):
-            done = (seen[name] - 1) // per_level
-            progress(stage, done, nlev, f"level {done + 1} of {nlev}")
-
-    async def run_(name, x):
-        out = await run(name, x)
-        if stage == "placer" and seen[name] == nlev * per_level:                   # the last timing request: next comes
-            progress("rhythm", 0, 0, "choosing steps")                              # the rhythm chooser, with no requests
-        return out
-    song = await drive(timing_steps(mel, w22, title, artist, music, meta), run_, clock, on_request)
+    song = await drive(timing_steps(mel, w22, title, artist, music, meta), run, clock, on_request)
     SONG.update(id=id, song=song, written={}, clock=clock)
     levels = [dict(level=c["level"], slot=c["slot"], difficulty=SLOT_NAMES[c["slot"]], steps=len(c["t"]), steps_per_second=round(float(c["nps"]), 2))
               for c in song["todo"]]

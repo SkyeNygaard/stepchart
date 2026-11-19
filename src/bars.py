@@ -9,8 +9,6 @@ sixteenth plus the triplet and swung positions between them; model b2). Style co
 told a chart's style in training, the model no longer has to average over every charter; at generation each song draws
 one style and keeps it.
 
-  python src/bars.py prep [device]      what the timing model thinks of every position of every bar of every chart -> data/bars48/
-                                        (only the parts not yet on disk, so an interrupted run can simply be started again)
   python src/bars.py train --name b2 --grid 48 --styles-from b1     model -> runs/b2/ (styles taken from b1, so the codes keep their meaning)
   python src/bars.py train --name b1 --grid 16                      sixteenths only; fits its own styles
   python src/bars.py train --name b3 --grid 48 --styles-from b1 --link     also shown, bar by bar, what the song's next
@@ -18,7 +16,10 @@ one style and keeps it.
                                         an easier one (91.6% of the easier chart's steps reappear), instead of being
                                         rewarded by hand for keeping them
   python src/bars.py eval --name b2     validation charts: agreement, human-likeness and variety of the rhythms it writes
-  python src/bars.py check              self-check of the grid helpers and of cached()
+  python src/bars.py check              self-check of the grid helpers
+The bar network no longer writes charts (the rhythm writer, src/writer.py, does; its training reuses this file's
+training and drafting code). What prepared data/bars48 with the deleted timing network (prep, level_below) and the
+generator's kept-work runner (cached) went on 11-19; git history has them.
 """
 import argparse, json, math, os, pathlib, pickle, sys, time
 os.environ.setdefault("PYTORCH_MPS_HIGH_WATERMARK_RATIO", "0.7")
@@ -70,16 +71,6 @@ def onset_z(mel, T):
     return np.concatenate([z, np.zeros(max(T - len(z), 0), np.float32)])[:T].astype(np.float32)
 
 
-def level_below(mel, T):
-    """How far below the song's typical level the mix is, per 10 ms frame, in dB-like units (mean log-mel, 0.5 s smoothed,
-    against its median; 0..30). The fourth input of a rhythm network with C = 4: onset_z is relative to the song, and in
-    near-silence it is noise (Wesley's Theory: 12 steps over a quiet intro; human charts put 0 of 72,272 validation steps
-    where the mix is 15 dB below the song's typical level)."""
-    m = np.asarray(mel, np.float32).mean(1); lv = np.convolve(np.pad(m, 25, "edge"), np.ones(50, np.float32) / 50, "valid")[:len(m)] * (10 / np.log(10))
-    d = np.clip(np.median(lv) - lv, 0, 30).astype(np.float32)
-    return np.concatenate([d, np.zeros(max(T - len(d), 0), np.float32)])[:T]
-
-
 SCALE = np.array([1 / 3, 1 / 2, 1, 1 / 10], np.float32)          # each input's scale on the way into the network (C = 3 uses the first three)
 
 
@@ -108,42 +99,6 @@ def bar_view(c, lag, prob, z, P=48, low=None):
         i = tk // 192 - b0
         pat[i] = -1 if (tk % step or pat[i] < 0) else pat[i] | (1 << ((tk % 192) // step))
     return position_feats(prob, z, fr, P, low), pat, b0
-
-
-def prep(dev, splits=("val", "test", "train"), loud=False, dd_splits=()):
-    """loud: feats with the fourth input (level_below). dd_splits: for the songs of these splits that have separated parts
-    (data/hear/stems), every chart a second time with the drums turned all the way down (drumdrop.without) - timing model,
-    loudness rise and level all from that version, the human chart unchanged as the answer; such rows carry dd=True."""
-    import torch
-    from place import index, usable, song_inputs, STYLES
-    from place3 import load_model, predict3, condition, PACK_INDEX, meter_index
-    from packs import FANMIX
-    meta = json.load(open("runs/meta.json")); dev = torch.device(dev)
-    model, ck = load_model(meta["placer"], dev); key = ck.get("level_key", "meter")
-    out = pathlib.Path(DATA); out.mkdir(parents=True, exist_ok=True)
-    S = [s for s in index() if usable(s) and s.get("q", 1) > 0 and s["pack"] not in FANMIX and pathlib.Path(f"data/beats/{s['id']}.npz").exists()]
-    for split in splits:
-        rows, t0 = [], time.time()
-        for n, s in enumerate([s for s in S if s["split"] == split]):
-            mel, beat = song_inputs(s); st = pathlib.Path(f"data/hear/stems/{s['id']}.npy")
-            versions = [(np.asarray(mel, np.float32), False)]
-            if split in dd_splits and st.exists():
-                from drumdrop import without
-                versions.append((without(mel, np.load(st, mmap_mode="r")), True))
-            for m, dd in versions:
-                z = onset_z(m, m.shape[0]); low = level_below(m, m.shape[0]) if loud else None
-                for c in s["charts"]:
-                    if c["slot"] > 4 or c["n_stops"] or c["is_step"].sum() < 16:
-                        continue
-                    pack, meter, _ = condition(s, c, "level", key)
-                    prob = predict3(model, m, beat, c["slot"], STYLES[s["style"]], dev, pack, meter)
-                    feats, pat, b0 = bar_view(c, s["lag"], prob, z, 48, low)
-                    rows.append(dict(song=s["id"], slot=c["slot"], meter=meter, pack=pack, style=STYLES[s["style"]], gold=bool(s.get("gold")),
-                                     q=float(s.get("q", 1.0)), feats=feats, feats16=bar_view(c, s["lag"], prob, z, 16, low)[0], pat=pat, b0=b0, dd=dd))
-            if n % 200 == 0:
-                print(split, n, "songs", len(rows), "charts", f"{time.time() - t0:.0f} s", flush=True)
-        pickle.dump(rows, open(out / f"{split}.pkl", "wb"))
-        print("wrote", split, len(rows), "charts", flush=True)
 
 
 def by_slot(rows, V):
@@ -491,33 +446,6 @@ def write_rhythms(model, ck, charts, dev, temp=1.0, bonus=None, seed=0, resample
     return drive(rhythm_steps(charts, ck["vocab"], temp, bonus, seed, resample), run)
 
 
-def cached(model):
-    """run(x) -> the scores for the newest bar [rows, V], as model(...)[:, -1] gives them - but only the newest bar goes
-    through the network. The model looks backwards only, so what each layer made of the earlier bars does not change
-    from one call to the next; it is kept (per layer, the "keys" and "values" the newest bar looks back at). The full
-    pass re-reads up to 128 half-bars for every half-bar written: 45 of the 62 s a 4-minute song took; this is about
-    2 ms a call on the CPU against 12 (so give it a model on the CPU: the calls are too small for a GPU to pay).
-    rhythm_steps sends the whole window every time, so nothing has to be told: if the rows are those of the call
-    before with one bar added, the kept work is used; if not (new charts, drafts swapped), it is made again.
-    One difference from the full pass: when the window is full and slides, the full pass re-reads all of it; this
-    starts again from its newer half, so a bar looks back between half a window and a whole one."""
-    import torch, torch.nn.functional as F
-    from nets import unread, step_through, BARS_SEQ
-    st, kv = {}, [None] * len(model.tf.layers)
-
-    def run(x):
-        lo, n = unread(st, x, BARS_SEQ, True)
-        if not n:
-            kv[:] = [None] * len(kv)
-        t = {k: torch.from_numpy(np.ascontiguousarray(x[k][:, lo:] if k in BARS_SEQ else x[k])) for k in BARS_IN}
-        with torch.no_grad():
-            h = model.feat(t["feat"]) + model.prev(t["prev"]) + model.ref(t["ref"]) + model.refsim(t["refsim"]) + model.pos(t["pos"]) + model.phase(t["phase"])
-            h = h + (model.slot(t["slot"]) + model.meter(t["meter"]) + model.pack(t["pack"]) + model.fam(t["fam"]) + model.code(t["code"])).unsqueeze(1)
-            out = model.out(model.norm(step_through(model.tf.layers, h, kv, n)[:, -1]))
-        return [out.float().numpy()]
-    return run
-
-
 def evaluate(a):
     import torch
     from sklearn.ensemble import HistGradientBoostingClassifier
@@ -602,14 +530,6 @@ def check():
     b = np.zeros((3, 16), bool); b[0, [0, 1, 2, 8]] = True; b[1, :] = True                  # three sixteenths then a lone step; a full bar; an empty bar
     first, last, lead, best, end, one = run_parts(b, 1)
     assert first.tolist() == [0, 0, -1] and last.tolist() == [8, 15, -1] and lead.tolist() == [3, 16, 0] and best.tolist() == [3, 16, 0] and end.tolist() == [1, 16, 0] and one.tolist() == [False, True, True]
-    import torch                                                                           # cached(): the same scores as the full pass while the window grows
-    torch.manual_seed(0); V, B, N = 20, 3, 12; net = build(V, 2, 16, 0, 32, 2).eval(); rng = np.random.default_rng(0); run = cached(net)
-    X = dict(feat=rng.normal(size=(B, N, 96)).astype(np.float32), prev=rng.integers(0, V, (B, N)), ref=rng.integers(0, V + 2, (B, N)), refsim=rng.random((B, N, 2)).astype(np.float32),
-             pos=np.tile(np.arange(N), (B, 1)), phase=np.tile(np.arange(N) % 8, (B, 1)), slot=rng.integers(0, 5, B), meter=rng.integers(1, 20, B), pack=rng.integers(0, 2, B), fam=rng.integers(0, 4, B), code=rng.integers(0, 9, B))
-    for i in range(N):
-        x = {k: v if v.ndim == 1 else v[:, :i + 1] for k, v in X.items()}
-        assert np.abs(run(x)[0] - net(*(torch.from_numpy(x[k]) for k in BARS_IN))[:, -1].detach().numpy()).max() < 1e-4
-    assert run(x)[0].shape == (B, V)                                                       # a window that did not grow is made afresh, from its newer half
     # rhythm_steps: requests from arrays made once (the usual path) against windows built again at every bar (the path taken
     # when drafts may be swapped): the same numbers in every request, so the same rhythms
     def told(swap):
@@ -625,11 +545,11 @@ def check():
 
 
 if __name__ == "__main__":
-    ap = argparse.ArgumentParser(); ap.add_argument("cmd", choices=["prep", "train", "eval", "check"]); ap.add_argument("device", nargs="?", default="mps")
+    ap = argparse.ArgumentParser(); ap.add_argument("cmd", choices=["train", "eval", "check"]); ap.add_argument("device", nargs="?", default="mps")
     ap.add_argument("--name", default="b2"); ap.add_argument("--steps", type=int, default=8000); ap.add_argument("--batch", type=int, default=64)
     ap.add_argument("--lr", type=float, default=5e-4); ap.add_argument("--split", default="val"); ap.add_argument("--limit", type=int, default=10 ** 9); ap.add_argument("--train-on", default="train")
     ap.add_argument("--temp", type=float, default=1.0, help="eval: below 1 the model keeps closer to the rhythms it finds most likely")
     ap.add_argument("--grid", type=int, default=48, choices=[16, 48], help="positions per bar the model writes on"); ap.add_argument("--styles-from", help="take the style groups from this model instead of fitting them")
     ap.add_argument("--link", action="store_true", help="train: also show the model what the song's next easier chart does in each bar")
     a = ap.parse_args()
-    {"prep": lambda: prep(a.device, [x for x in ("val", "test", "train") if not pathlib.Path(f"{DATA}/{x}.pkl").exists()]), "train": lambda: train(a), "eval": lambda: evaluate(a), "check": check}[a.cmd]()
+    {"train": lambda: train(a), "eval": lambda: evaluate(a), "check": check}[a.cmd]()

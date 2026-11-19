@@ -5543,6 +5543,41 @@ freeze lengths from h1) is not on the site.
     assumption: a6s itself has 4 layers. What a6s had that j1 did not is length: 48,000 rounds against 8,000 (a5sl,
     the same network at 24,000, was still improving). So the likelier shortfall is training length, and a longer
     run (about 6 h at 48,000 rounds) would be the test, not 6 layers. Not run; Skye's call.
+- **Old pipeline deleted (11-19 evening; Skye: "Feel free to commit current state then clean up old code").**
+  - *What went:* everything the shipped settings (writer f9t, `fill_ends` hearing, arrows a6s, h1, beats small0)
+    never reach. The step-by-step rhythm chooser (`src/rhythm.py`) and the local app's "steady / both" menu; the
+    timing network v3e (its model and training in `place.py` / `place3.py`, which keep only shared helpers, and its
+    research tools `bench.py`, `baselines.py`, `cache_probs.py`, `probe.py`, `drumdrop.py`); the bar network's
+    generation path (`generate.bar_rhythms`, `bars.cached`, its export, `bars.prep` - which needed the timing
+    network); in `generate.py` the relabelling of levels by density and stamina (`relabel` was off) and `pick`; the
+    rejected writer push (plan B); `make`'s `density`, `honest`, `relabel`, `rhythm`, `follow` (it changed only the
+    reported share of steps on a sound); the critic's old bar-network fake writers (training still reads the fakes on
+    disk); the site's chooser trees and timing-network handling (`web/worker.js`, `webgen.py`, `export_onnx.py`).
+    `make(..., models=(placer, arrows))` is now `make(..., arrow=arrows)`.
+  - *Size:* `src/*.py` 7,434 -> 5,651 lines; `web/worker.js` 68 lines fewer.
+  - *Kept on purpose:* the combined model's path (`joint`, open decision); the rule-test off switches
+    (`fill_ends` "song", `hold_model` null with the arrow network's own lengths, `echo_mirror` 0, `ddr_intro`);
+    `bars.py`'s training and drafting code and `halfbar.py` (the writer's training uses them); `intensity` and
+    `stamina` (measures the tests read).
+  - *Checks:* six validation songs x six levels on the CPU (the rule tests' songs), committed code c512bc9 against the
+    new code: identical .sm for all six; identical again with the 11 stale settings removed; with the mirror rule off
+    all six differ (the check can see a change). The site's export (`export_onnx.py --half`, into a scratch copy): all
+    19 parity checks pass. `vendor_web.py --working`: the Python copies import in the browser set-up and the manifest
+    is written, then its licence step stops on a 404 - ONNX Runtime 1.31.1's LICENSE and ThirdPartyNotices are no
+    longer at the GitHub address it fetches. Not caused by this; it will stop the next deploy until the address is
+    fixed. The local app made 19 charts from a 35 s clip with no rhythm menu. Self-checks pass (generate, torch_stub,
+    flow.demo, bars, critic, webgen).
+  - *Settings:* `runs/meta.json` still holds the 11 stale keys (`placer`, `rhythm`, `bars`, `bars_asks`, `bars_own`,
+    `bars_guide`, `jump_bias`, `jack_bias`, `echo_copy`, `inst_bias`, `relabel`): the code before this change reads
+    `meta["placer"]`, so removing them first would stop it. Remove them when this is merged. `stamina` stays (the
+    stamina measure reads it).
+  - *Research scripts:* 71 of the 237 in `research/scratch` use something deleted; left as they are (git history).
+    The ones the rule tests run (`slow_songs.py`, `stamina_ends.py`, `pipe_critic.py`) were updated or still work;
+    `rule_measures.py` was already broken before this (it imports `arrows.HOLD_INSIDE`, deleted earlier on 11-19).
+  - *Accident during the checks:* importing every `src` module to test it also ran `catalog.py` and `fetch.py`, which
+    do their work on import. `data/catalog/packs.json` was downloaded again from stepmaniaonline.net (9,600 packs;
+    the old copy is gone), and a download of pack 4073 started; it was stopped at 1.24 GB and the partial
+    file and its lock removed. Nothing else under `data/` changed.
 - **SPIN (planned, not built).**
   - *What it is (Chen et al. 2024, "Self-Play Fine-Tuning"):* start from a network trained on human examples. For
     each training song and level, let it write its own chart. Then train it to make the human chart more likely

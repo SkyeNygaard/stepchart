@@ -8,10 +8,7 @@ of the same difficulty.
 Reports, per difficulty: how many generated steps land within 20 ms / 50 ms of a human step (F1), and how the generated
 charts compare with the human ones in density, rhythm (quarter / 8th / 16th share), jumps and holds.
 
-What it runs (since 2026-11-17): the "only where a sound starts" filter ON, as the site has it (honest=false: off - the
-path of every number recorded before that date); the levels exactly as asked (relabel=true: renumbered and thinned the
-way the site shows them, so fewer charts meet a human chart of their number); and the arcade opening - the networks
-are told where the song starts, as in training, where the site tells them "mid-song" (meta ddr_intro).
+What it runs: the levels exactly as asked, with the 2 s lead-in switched off (meta ddr_intro), as every test run has had it.
 """
 import json, pathlib, pickle, shutil, sys
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
@@ -19,7 +16,7 @@ import numpy as np, torch
 from place import usable, prf, FPS
 from arrows import load_model as load_arrows, chart_arrays, step_audio
 from flow import critique, from_notes, music_fit
-from generate import make, load_placer, audible, intensity
+from generate import make, audible, intensity
 from preview import chart_json
 from chart import SLOT_NAMES
 
@@ -36,14 +33,14 @@ def shape(times, cols, ends, q):
 
 if __name__ == "__main__":
     meta = dict(json.load(open("runs/meta.json")), ddr_intro=True)    # human DDR charts leave the opening empty; compare like with like
-    for kv in sys.argv[3:]:                                       # try other settings without touching runs/meta.json, e.g. arrows=a4 jack_bias=1.0 rhythm=
+    for kv in sys.argv[3:]:                                       # try other settings without touching runs/meta.json, e.g. arrows=a5l seed=1
         k, v = kv.split("=", 1)
         try:
             meta[k] = json.loads(v)
         except ValueError:
             meta[k] = v
     dev = torch.device("mps")
-    models = (load_placer(meta["placer"], dev)[0], load_arrows(meta["arrows"], dev))
+    arrow = load_arrows(meta["arrows"], dev)
     split = sys.argv[2] if len(sys.argv) > 2 else "test"
     songs = [s for s in pickle.load(open("data/index.pkl", "rb")) if s["split"] == split and usable(s)]
     by_level = "level_slots" in meta
@@ -59,7 +56,7 @@ if __name__ == "__main__":
         if by_level and not want:
             continue
         info = make(s["audio"], title=s["id"], out=out, style=s["style"], meta=dict(meta, pack=s["pack"]) if meta.get("pack") == "own" else meta,   # pack=own: each
-                    models=models, dev=dev, levels=want, honest=bool(meta.get("honest", True)), relabel=bool(meta.get("relabel", False)), crop=0, seed=int(meta.get("seed", 0)))   # song in the style of its own release, as its human chart is (seed=N: other random draws)
+                    arrow=arrow, dev=dev, levels=want, crop=0, seed=int(meta.get("seed", 0)))   # song in the style of its own release, as its human chart is (seed=N: other random draws)
         grids.append({"id": s["id"], "steady": info["steady"], "bpm": info["bpm"]})
         written = chart_json(next(pathlib.Path(info["folder"]).glob("*.sm"))); made = written["charts"]
         mel = np.load(f"data/feat/{s['id']}.npy", mmap_mode="r")

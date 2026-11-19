@@ -4,43 +4,36 @@ the browser (web/worker.js, using the files src/export_onnx.py writes), and ort_
 on this computer. So one copy of the generator serves both.
 
   beats   spect [1, t, 128]                                    -> logits [1, t, 2]   (Beat This! final0: beat, bar start)
-  placer  mel [B, 2048, 80], beat [B, 2048, 11], slot, style, pack, meter [B] int64, lognps, told [B]  -> prob [B, 2048]
-          (exported in two halves: placer_front mel, beat -> front [B, 2048, 256], the part that does not depend on the
-          level, and placer_back front, slot, style, pack, meter, lognps, told -> prob; the browser runs the front once
-          per window for all levels)
   arrows  f, sub, bar, prev, slot, style, lognps, aud, pack, meter, sty, ref, refsim (see arrows.Arrows) -> tok [B, 81], h [B, 256]
-          (the whole window so far; PyTorch may answer through arrows.cached, and it is exported as "one new step" like bars below)
+          (the whole window so far; PyTorch may answer through arrows.cached. Exported as "one new step": the same inputs
+          for the unread part only, plus kv [layers, 2, B, heads, kept steps, width] -> tok, h, kv_out (unread says which
+          part is unread; the caller keeps kv between calls)
   dur     h [B, 256], tok [B] int64                            -> logits [B, 4, 40]  (hold lengths per panel)
-  bars    bars.BARS_IN: the whole window so far -> scores [B, V] for the newest bar. PyTorch answers through bars.cached;
-          exported as "one new bar": the same inputs for the unread part only, plus kv [layers, 2, B, heads, kept bars,
-          width] -> scores, kv_out (bars.unread says which part is unread; the caller keeps kv between calls)
+  fill_*  the rhythm writer's requests (src/writer.py); fill_step is exported as "one new half bar" like arrows
 Inputs and outputs are numpy arrays; outputs come back as a list in the order shown.
 """
 import numpy as np
 
-PLACER_IN = ("mel", "beat", "slot", "style", "pack", "meter", "lognps", "told")
 ARROWS_IN = ("f", "sub", "bar", "prev", "slot", "style", "lognps", "aud", "pack", "meter", "sty", "ref", "refsim")
 
 
-BARS_SEQ = ("feat", "prev", "ref", "refsim", "pos", "phase")      # the inputs with one row per item in view; the rest are one per chart
 ARROWS_SEQ = ("f", "sub", "bar", "prev", "aud", "ref", "refsim")
 FILL_SEQ = ("e", "prev", "ref", "refsim", "bef")                  # the rhythm writer's fill_step (src/writer.py, which lists fill_hear / fill_enc / fill_step)
-STEPWISE = {"bars": (BARS_SEQ, True), "arrows": (ARROWS_SEQ, False), "fill_step": (FILL_SEQ, False)}   # networks that can keep their earlier work: (per-item inputs, half - see unread)
+STEPWISE = {"arrows": ARROWS_SEQ, "fill_step": FILL_SEQ}         # networks that can keep their earlier work: their inputs with one row per item in view (the rest are one per chart)
 
 
-def unread(st, x, seq, half=False):
-    """Bookkeeping for a network that keeps its earlier work (bars.cached, arrows.cached; the exported "one new item"
-    networks in ort_runner and in the browser). x: a request, the whole window so far - one row per item in the inputs
-    named in seq, one value per chart in the others. -> (lo, n): the network still has to read x[k][:, lo:] of those, on
-    top of n kept items (0: start afresh). One item added to the rows of the call before: only that item. Anything else
-    (new charts, a window that moved, drafts swapped): all of it - or, for a network whose window slides by one (half:
-    the bar network), its newer half, so that it does not start over at every item. st: a dict kept between calls."""
+def unread(st, x, seq):
+    """Bookkeeping for a network that keeps its earlier work (arrows.cached, writer.torch_answers; the exported "one new
+    item" networks in ort_runner and in the browser). x: a request, the whole window so far - one row per item in the
+    inputs named in seq, one value per chart in the others. -> (lo, n): the network still has to read x[k][:, lo:] of
+    those, on top of n kept items (0: start afresh). One item added to the rows of the call before: only that item.
+    Anything else (new charts, a window that moved, drafts swapped): all of it. st: a dict kept between calls."""
     B, L = x["prev"].shape; n = st.get("n", -1); who = [x[k] for k in sorted(x) if k not in seq]
     same = st.get("B") == B and all(np.array_equal(a, b) for a, b in zip(who, st["who"]))
     if same and n < L and np.array_equal(x["prev"][:, L - 1 - n:L - 1], st["prev"]):
         lo = L - 1
     else:
-        n = 0; lo = L - max(L // 2, 1) if half and same and L > 1 else 0
+        n = 0; lo = 0
     st.update(B=B, who=[np.array(a) for a in who], n=n + L - lo, prev=x["prev"][:, lo - n:].copy())
     return lo, n
 
@@ -71,7 +64,7 @@ def drive(gen, run):
         return e.value
 
 
-def torch_runner(dev, placer=None, arrow=None, bars=None, beats="final0"):
+def torch_runner(dev, arrow=None, beats="final0"):
     """run(name, inputs) with the PyTorch models (the beat tracker is loaded on first use; beats: which Beat This!
     checkpoint - "final0" is the large one, "small0" a tenth of its size)."""
     import torch
@@ -86,11 +79,6 @@ def torch_runner(dev, placer=None, arrow=None, bars=None, beats="final0"):
                     nets["beats"] = load_model(beats, dev)
                 o = nets["beats"](ten("spect"))
                 out = [torch.stack([o["beat"], o["downbeat"]], -1)]
-            elif name == "placer":
-                out = [torch.sigmoid(placer(*map(ten, PLACER_IN))[:, 0])]
-            elif name == "bars":                               # the bar-rhythm model (src/bars.py): scores for the newest bar
-                from bars import BARS_IN
-                out = [bars(*map(ten, BARS_IN))[:, -1]]
             elif name == "arrows":
                 h = arrow(*map(ten, ARROWS_IN))[:, -1]
                 out = [arrow.tok(h), h]
@@ -118,11 +106,9 @@ def ort_runner(model_dir="web/models"):
         return s.run(None, {i.name: np.ascontiguousarray(x[i.name]) for i in s.get_inputs()})
 
     def run(name, x):
-        if name == "placer":
-            return call("placer_back", dict(x, front=call("placer_front", x)[0]))
         if name + "_kv" in meta:                               # exported as "one new item": what each layer made of the earlier
-            seq, half = STEPWISE[name]; st = kept.setdefault(name, {})   # items goes in with the unread part, and comes back grown
-            lo, n = unread(st, x, seq, half); layers, heads, width = meta[name + "_kv"]
+            seq = STEPWISE[name]; st = kept.setdefault(name, {})   # items goes in with the unread part, and comes back grown
+            lo, n = unread(st, x, seq); layers, heads, width = meta[name + "_kv"]
             if not n:
                 st["kv"] = np.zeros((layers, 2, len(x["prev"]), heads, 0, width), np.float32)
             *out, st["kv"] = call(name, {**{k: v[:, lo:] if k in seq else v for k, v in x.items()}, "kv": st["kv"]})

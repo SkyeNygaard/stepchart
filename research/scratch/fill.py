@@ -162,7 +162,7 @@ def net():
     if PEAK: m.peak = torch.nn.Linear(1, 256)
     if QUIET: m.quiet = torch.nn.Linear(1, 256)
     if BEAT: m.beat = torch.nn.Linear(4, 256)
-    m.feat.level = LEVEL
+    m.feat.levelled = LEVEL
     return m.to(dev)
 
 
@@ -241,7 +241,7 @@ def train(name, steps):
         hide = [np.ones(len(r["tok"]), bool) if LTR else g.random(len(r["tok"])) < s for r, s in zip(rows, share)]      # LTR: every half bar is guessed from those before it
         drop = np.stack([g.random(len(rows)) < 0.3, g.random(len(rows)) < 0.25, g.random(len(rows)) < 0.15, g.random(len(rows)) < 0.15], 1) if m.training else None      # as bars.train: the easier chart, the release, the style; and the beat finder's numbers
         x = pack_rows(rows, [r["tok"] if LTR else np.where(h, MASK, r["tok"]) for r, h in zip(rows, hide)], a0, drop); L = x[1].shape[1]
-        if m.training and SELF and LTR and now[0] > 1000:           # own-writing practice: a draw for every half bar given the human's chart before it, then the chart is continued from a mix
+        if m.training and SELF and LTR and now[0] > int(os.environ.get("SELF_FROM", 1000)):           # own-writing practice: a draw for every half bar given the human's chart before it, then the chart is continued from a mix
             with torch.no_grad():
                 lg0 = run(m, x); lg0[..., 0] = -1e9; draw = (lg0 - torch.log(-torch.log(torch.rand_like(lg0).clamp_min(1e-9)))).argmax(-1).cpu().numpy()
             mixed = []

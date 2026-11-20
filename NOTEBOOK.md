@@ -6276,6 +6276,51 @@ freeze lengths from h1) is not on the site.
   beat input dropped for some training charts, so one network can be read with and without it), then own-writing
   practice on top, then part credit. Writing a chart without the freeze-length model goes on the site's picker as a
   method, for Skye to judge by play.
+- **f13 and f14: levelled sound with the beat finder's sureness, then own-writing practice (11-20, ~2:35 pm; written
+  before they run).**
+  - *Built:*
+    - **Levelling** (`LEVEL=1`; `research/scratch/prep_level.py`, `writer.level_of`). A song's level = the 95th
+      percentile over its 10 ms frames of the mean log-mel band: its loud parts, not its single loudest instant, which
+      one click would set (my reading of Skye's "same highest volume"). Every song is moved, in the same log units, to
+      the training songs' median (3.133); the training songs span 2.56 to 3.50 (5th-95th percentile), so shifts of -3
+      to +5 dB. The shift is added where the network reads the stored sound, in training and in writing alike; a made
+      stretch without music moves with the song it is put into.
+    - **Beat sureness** (`BEAT=1`; `prep_beats_all.py`, `prep_beatfeat.py`, `writer.beat_feats`). The beat finder
+      (small0) run over all 6,982 training and validation songs (6,611 were missing) and over the 120 made scenes. Per
+      half bar, four numbers: the surest it is of a beat within 60 ms of each of the half bar's two beats, of a bar
+      start within 60 ms of the first, and "told". On training charts the first is 0.93 on average; in the made talk
+      and everyday-sound scenes its surest moment per 10 s averages 0.52-0.65, in near silence 0.01. Not told for 15%
+      of training charts, so the same network can be read with and without it.
+    - **Own-writing practice** (`SELF=0.3`). From round 1,000 on, each batch is first run with the human's chart in
+      view and a rhythm is drawn for every half bar; then 30% of the half bars the chart is continued from are those
+      draws instead of the human's, and the network is trained to give the human's next half bar all the same. One
+      more pass without learning per round.
+    - Writer, generator and export pass the two new inputs when the network has them; unset, nothing changes: one
+      video (mazie, 19 levels) written with today's settings before and after: the same .sm.
+    - *Trial:* 40 rounds on the processor with everything on (practice from round 10): runs, numbers sane.
+  - *What runs (queue111, after the lean runs):* **f13** = f11's recipe + `LEVEL=1 BEAT=1`; **f14** = f13 +
+    `SELF=0.3`. On the base that stands when they start: f11's full recipe unless the lean writer has passed its
+    marks by then (`runs/base_next.txt`).
+  - *Why:* Skye's videos are about 6.5 dB quieter than the training songs and the network was given raw loudness;
+    the beat finder's sureness is a number we already have that says "no beat here"; and every writer so far has run
+    16th notes on for 13-18 steps against the human 8, which is what a network that has only ever continued human
+    half bars would do after one busy half bar of its own.
+  - *Pass marks.* In the training log, each against f11 at its kept round: made stretches left empty at least 90%,
+    outside the human's chart at least 80%, the human's steps left empty by mistake no more than f11's + 0.5. For
+    f13 also no more than f11's choices + 0.05; for f14 that count is not a mark (it is taken with the human's chart
+    in view, which practice does not aim at). On written charts, scored with f11 in one sitting: detector not worse
+    by more than 0.030, overlap not lower by more than 0.006.
+    **f13, levelling:** one song written from the file as it is and from the same file 10 dB quieter: at level 13 at
+    least 95% of the steps the same (f11 on the same pair is the yardstick for "before").
+    **f13, beat sureness:** on Skye's videos, the same network told and not told: in the "no beat" stretches (Skye's
+    marks if they are in, else the candidates) the chart's pace lower when told, and steps outside them within 5%.
+    **f14, practice:** on the 62 test songs, Hard's longest run of 16ths at least 2 steps shorter than f13's (f10d
+    13.4, human 8.1); on Skye's videos the busiest 2 seconds at level 13 lower than f13's.
+  - *What each outcome means:* levelling passes -> it stays in every later run, and the site levels every upload.
+    The beat number changes nothing told against not told -> it is dropped again (less told). Practice shortens the
+    runs -> it becomes the standard recipe and the leaning draw matters less; it does not -> the bursts are not from
+    building on its own writing, and a ceiling on pace per level is the fallback.
+  - *Cost:* f13 about 80 minutes of GPU, f14 about 110; 37 MB each. Disk 41 GB free.
 ## Measuring mistakes made, so they are not repeated
 
 1. **The critic miscounted bar lines** (R8, 11-13). Positions read back from a written file were off by a hair, so

@@ -29,7 +29,7 @@ class Front(nn.Module):
         self.conv = nn.Sequential(*c(40, 64), *c(64, 64), *c(64, 64, 2), nn.Conv1d(64, E, KER, stride=ST))    # 96 slices -> P positions
         self.lin = nn.Linear(2 * P * E + extra, d)
         self.level, self.where, self.step = nn.Embedding(26, E), nn.Embedding(P, E), nn.Sequential(nn.Linear(E, 64), nn.GELU(), nn.Linear(64, 1))    # the second job's head
-        self.heard = self.meter = self.table = None; self.t0 = 1; self.level = False; self.beat_in = None
+        self.heard = self.meter = self.table = None; self.t0 = 1; self.levelled = False; self.beat_in = None
 
     def hear(self, idx, shift=None):
         """Store numbers [N] -> what the convolutions make of those half bars [N, P * E]."""
@@ -55,7 +55,7 @@ class Front(nn.Module):
 
     def forward(self, feat):                                     # feat [B, L, 24 numbers of this half bar, 24 of the next, the easier chart]
         B, L = feat.shape[:2]; idx = torch.cat([feat[..., 0], feat[:, -1:, P]], 1).round().long()      # the half bars in view, and the one after the last
-        shift = torch.cat([feat[..., 1], feat[:, -1:, 1]], 1).reshape(-1) if self.level else None      # the song's level shift rides in an unused slot (fill.pack_rows)
+        shift = torch.cat([feat[..., 1], feat[:, -1:, 1]], 1).reshape(-1) if self.levelled else None      # the song's level shift rides in an unused slot (fill.pack_rows)
         self.beat_in = feat[..., 2:6]                              # and the beat finder's sureness in four more (fill.py BEAT)
         h = self.hear(idx.reshape(-1), shift).reshape(B, L + 1, P * E); self.heard = h[:, :L].reshape(B, L, P, E)
         return self.lin(torch.cat([h[:, :L], h[:, 1:], feat[..., 2 * P:]], -1))

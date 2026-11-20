@@ -5587,6 +5587,25 @@ freeze lengths from h1) is not on the site.
     - *How broadly this closes it:* this recipe and size (13.3M weights, one training schedule). Not closed: the
       combined network with each part stopped at its own best round. Not worth running - even the arrows' best,
       1.054, misses a6s, so it could not replace any shipped part.
+- **Site rebuilt and deployed (11-19, ~11:45 pm; Skye: "Can you rebuild the website with the latest best code ... test
+  the in app browser and make sure everything runs in reasonable time").** Commit 8ee6691, live at stepchart.pages.dev.
+  - *What the live site ran until now:* commit 8482a32 of 11-14 (timing net v3, step-by-step rhythm, arrows a4).
+    `DEPLOY_HOLD.txt`, written by this session on 11-16 while the speed work was half done, had never been lifted.
+    Now: small0 + f9t (`fill_ends` hearing) + a6s + h1, the same settings as `runs/meta.json`; every parity check of
+    `export_onnx.py --half` passes (whole analysis identical with ONNX Runtime; arrows 0 of 484 / 437 steps differ).
+  - *Fixed on the way:* ONNX Runtime's LICENSE and ThirdPartyNotices (github.com/microsoft/onnxruntime answers 404,
+    the npm package has none) are kept in `src/notices/`, copied from the 11-18 build; `web/LICENSES.txt` came out
+    byte-identical. README and WEBSITE.md status lines updated.
+  - *Timed in the Claude app's built-in browser* (local site with Cloudflare's headers; 8 threads - the pane now runs
+    ONNX Runtime with threads, the 60 s one-thread fallback did not fire): 2-minute song (`runs/speedtest/dance.ogg`)
+    levels at 5.0 s, all 19 charts at **7.1 s**; 5-minute song (`killers.mp3`) levels 9.1 s, all charts **13.8 s**.
+    First visit with the cache emptied: worker ready under 3 s from this Mac's own server (a real visitor also
+    downloads 56.8 MB first). The player ran on auto: 63 of 63 arrows in the first 27 s hit. Live site: a 60 s
+    synthetic 128 BPM beat made in the page gave 19 levels in 3.4 s, `#BPMS:0.000=128.000`. Timed with nobody
+    confirmed at the Mac (see the 11-18 throttling note): these are lower bounds on speed, not upper.
+  - *Seen, not new:* levels within a difficulty out of order - dance.ogg level 19 has 291 steps against 616 at 18;
+    killers levels 1-3 have 244 / 174 / 168. Recorded for f5/f6 on 11-17 (level 19 lighter than 18 in 4-6 of 8
+    songs); never fixed. Across difficulties it is near human (2.1-3.1% of pairs against human 2.7%).
 - **Old pipeline deleted (11-19 evening; Skye: "Feel free to commit current state then clean up old code").**
   - *What went:* everything the shipped settings (writer f9t, `fill_ends` hearing, arrows a6s, h1, beats small0)
     never reach. The step-by-step rhythm chooser (`src/rhythm.py`) and the local app's "steady / both" menu; the

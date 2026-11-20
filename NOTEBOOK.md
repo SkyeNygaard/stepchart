@@ -5834,6 +5834,9 @@ freeze lengths from h1) is not on the site.
   fun. Like it is okay to have rests and stuff, and I don't want to fill every second. I want it to narrowly make
   sense and have patterns across songs, but idk. I want to step back and reconsider some of these decisions and
   architecture."
+  - **Corrected the same morning (see "Design review" below):** the next bullet's reading - "ours is too even, so quiet
+    stretches get more steps" - is wrong for the test songs. Inside the stretch the human charted, f10d follows loudness
+    and varies density like a human; the shortfall there is the unstepped intro our charts fill.
   - *What our own numbers already showed, and how we read them (observed):* two of the three complaints were in the
     measure table and were never the deciding number. Density follows loudness 0.54 / 0.60 against human 0.71 / 0.73,
     and varies less across the song (0.26 against 0.33): ours is too even, so quiet stretches get more steps than a
@@ -5861,6 +5864,110 @@ freeze lengths from h1) is not on the site.
   release, family, sound-alike, tempo or density target, no re-write - choosing the best-fitting rhythm instead of a
   random draw. Waiting on Skye's go-ahead.
 
+- **Design review (11-20, ~10:40-11:40 am; mode: Frontier). Skye: "I want to iterate more thinking about pros and cons of
+  different designs, not just blindly picking one. I feel like we should have learned things from all our experiments."**
+  Also from Skye just before: no re-sampling toward a desired outcome; less pure randomness, drawn more from the likely
+  choices but with some randomness left; the writer must know the BPM. Nothing was built. Everything below is read from
+  results already on disk (no chart written, no training); tools `research/scratch/span_fit.py`, `own_songs.py`.
+  - **1. Like for like, today's writer is not ahead of 11-17 on our own detector (observed).** `judge_fair.py`, the
+    same 62 validation cut songs, 239 charts, three draws each, every version scored in one sitting (each tag's judge
+    is fitted on its own; the old pipeline's three numbers came out identical in two sittings). Seed means:
+
+    | | old pipeline (dwn, 11-17) | timing network alone (tim) | f5 (g4, 11-17) | f6 (g6, 11-17) | f9t (11-18) | f9t today (now106) | f10d today (now107) | human |
+    |---|---|---|---|---|---|---|---|---|
+    | detector, 0.5 = cannot tell | 0.713 | 0.856 | 0.678 | 0.680 | 0.758 | 0.757 | 0.742 | |
+    | overlap with the human chart | 0.726 | 0.775 | 0.699 | 0.701 | 0.700 | 0.703 | 0.711 | two humans about 0.70 |
+    | steps per 10 s follow loudness, to Medium / from Hard | 0.701 / 0.753 | 0.706 / 0.771 | 0.661 / 0.706 | 0.677 / 0.709 | 0.558 / 0.624 | 0.543 / 0.602 | 0.560 / 0.619 | 0.705 / 0.734 |
+    | steps per 10 s, spread | 0.377 / 0.372 | 0.384 / 0.353 | 0.356 / 0.361 | 0.357 / 0.347 | 0.264 / 0.257 | 0.264 / 0.255 | 0.264 / 0.254 | 0.328 |
+    | longest 16th run, Hard up | 11.2 | 10.7 | 12.9 | 13.4 | 17.9 | 15.8 | 13.4 | 8.1 |
+    | longest rest, Hard up, beats | 6.1 | 5.2 | 4.9 | 4.9 | 4.6 | 4.8 | 4.7 | 6.2 |
+
+    f5 and f6 are the versions Skye rated (4.2 and 3.7 stars). Each later step was compared only with the version
+    just before it, on that day's scoring, and passed inside the wobble.
+  - **2. The loudness rows fell in one step, on the evening of 11-17, with the SAME network (observed).** f6 at 6:50 pm
+    (g6): 0.677 / 0.709, spread 0.357 / 0.347. f6 at 9:14 pm (e6a): 0.609 / 0.614, spread 0.262 / 0.258 - 6 to 12 times
+    what g6's three draws differ by. Identical since (id98, a5l98, a6s99, f8, f9, f9t, f10d: spread 0.26-0.29). What
+    differed between the two runs: where charts start. g6 ran the harness as every test until then (`ddr_intro` on:
+    the timing network was told its place in the song and had "learned from DDR cuts to leave the first seconds empty");
+    e6 ran the product's setting (off: on full-length songs the learned start made charts begin 10-30 s late), and an
+    hour later the timing network was dropped. First step against the human chart's, median: old pipeline 0.7 s
+    after, g6 0.9 s after, e6a 5.1 s BEFORE, f9t and f10d today 6.2 s before; steps before the human's first or after
+    its last: 0.4% -> 4.8% of all our steps. The e6 note recorded "66.9% of charts start 4 s+ before the human's" as
+    the baseline; that it had been near zero three hours earlier went unseen.
+  - **3. Inside the stretch the human charted, f10d is not flat (observed; `span_fit.py`, round trip exact: the stored
+    number is reproduced to 0.0000 on all 239 charts).** Counting only our steps between the human's first and last:
+
+    | seed 0 | follows loudness, whole chart | inside the human's span | spread, whole | inside |
+    |---|---|---|---|---|
+    | old pipeline | 0.714 / 0.753 | 0.702 / 0.741 | 0.377 / 0.366 | 0.373 / 0.363 |
+    | f6, 6:50 pm | 0.691 / 0.716 | 0.677 / 0.709 | 0.354 / 0.349 | 0.349 / 0.347 |
+    | f6, 9:14 pm | 0.609 / 0.614 | 0.659 / 0.692 | 0.262 / 0.258 | 0.312 / 0.311 |
+    | f9t today | 0.546 / 0.608 | 0.647 / 0.688 | 0.270 / 0.255 | 0.328 / 0.319 |
+    | f10d today | 0.566 / 0.634 | 0.675 / 0.726 | 0.272 / 0.254 | 0.328 / 0.318 |
+    | human | 0.705 / 0.734 | | 0.328 | |
+
+    So on these songs the "follows loudness" and "spread" gaps are almost wholly the intro our charts fill and the
+    human leaves empty. **My reading earlier this morning (the writer is too even throughout, from "hedging") was wrong
+    here.** Limit: these are arcade cuts; they have few long quiet passages inside the song, which Skye's full-length
+    songs have.
+  - **4. The writer has never been shown a stretch of song a human left without steps (observed).** Its training rows
+    begin at the human chart's first stepped half bar and end at its last (data/bars48hf, 400 validation charts: half
+    bars before the first stepped one, median 0, mean 0.10; after the last, median 1, mean 0.66). Inside a chart 10% of
+    half bars are empty, so it knows rests; it was never taught where a chart begins or ends, or that an intro stays
+    empty. A rule does that instead: the first and last position its hearing part is 50% sure of at level 19.
+  - **5. Skye's own songs, stored charts of every version, level 13 (observed; `own_songs.py`; "quiet fifth" = the
+    quietest fifth of the song's 5 s windows, the chart's steps a second there as a share of its own pace; "fast" =
+    steps under 0.1 s after the one before, i.e. over 10 a second).**
+
+    | level 13 | old pipeline (11-16) | f5 | f6 | f9t | f10d |
+    |---|---|---|---|---|---|
+    | No Role Modelz: steps / a second / quiet fifth / fast | 879 / 3.07 / **21%** / 0 | 748 / 2.61 / 60% / 5 | 966 / 3.38 / 38% / 80 | 1,155 / 4.04 / **73%** / 40 | 998 / 3.49 / 54% / 63 |
+    | King Kunta | 938 / 4.16 / 72% / 2 | 862 / 3.81 / 71% / 5 | 752 / 3.34 / 81% / 15 | 946 / 4.07 / 82% / 7 | 993 / 4.28 / 78% / 9 |
+    | HUMBLE. | 719 / 4.19 / 73% / 53 | 697 / 4.06 / 90% / 10 | 651 / 3.79 / 95% / 1 | - | - |
+    | Up The Wolves | 809 / 4.18 / 52% / 71 | 779 / 4.05 / 51% / 45 | 700 / 3.66 / 46% / 34 | - | - |
+
+    Quiet parts: on No Role Modelz (long quiet ending, a talking part) the old pipeline all but emptied them; the
+    writers do not - Skye's complaint, visible. King Kunta's last step: 6.4 s before the song's end until f6, 0.5 s
+    with f9t and f10d (the chart now runs to the very end). The old product had a hand-set loudness rule ("dynamics",
+    strength 2.0, added to the rhythm stage's scores); the writer has nothing in its place. Bursts: in every version
+    on some song (old pipeline 53 and 71 on two songs, none on No Role Modelz where f10d has 63) - not new. Pace: the
+    13s Skye rated ran 3.81 (King Kunta f5, 5 stars), 3.79 (HUMBLE. f6, 5 stars), 4.05 (Up The Wolves f5, 4 stars,
+    "difficulty was good"), 2.61 (No Role Modelz f5, 4 stars); f10d aims every 13 at 4.28. No Role Modelz at 13 has
+    33% more steps than the f5 chart Skye rated (998 against 748), f9t's 54% more. Five ratings: a pointer, not a rule.
+  - **6. Kept from earlier experiments.** Hearing more did not change the writer (f10e: loudness as an input, no
+    change; more data, longer training: best at round 5,000 every time). A learned plan of how busy each section is,
+    predicted from the sound, explained 20% of a human's section-to-section changes (11-15). Steering toward a number
+    moved that number and broke another (loudness push against the tempo fix; critics as steering; the density dial's
+    drafts). A cooler draw of 0.9 raised agreement 0.704 -> 0.714 and repeated bars 31% -> 37% (human 33%) on the
+    11-17 networks. Without the re-write, f10d's level-13 spread across songs is 1.19 steps a second, human 1.04; the
+    re-write took it to 0.67, tighter than human. The most local version we ran (timing network alone) had the highest
+    overlap (0.775) and was the easiest for the detector to spot (0.856), the same chart every time.
+  - **What this says about the designs (inferred).** None of the three complaints traces to "hears the whole song"
+    against "hears two bars". Each traces to a decision around the writer: (a) nothing tells it where NOT to step -
+    it was never shown unstepped music, and the old loudness rule went without a successor; (b) nothing discourages
+    bursts in any version, and every half bar is a plain random draw; (c) level 13's pace was set from arcade charts,
+    above the charts Skye rated best. The decisions, with what the record says for and against:
+    - *Where not to step:* train on whole songs with the unstepped intro, ending and gaps as empty half bars (learned
+      from human choices; removes the start/end rule; a retrain; arcade cuts teach intros and endings, mid-song breaks
+      only where full-length fan charts have them) / a loudness rule as before (its effect is on record, 21%; a
+      hand-set dial) / a two-bar writer alone (does not address it: quiet means quiet against the rest of the song,
+      and songs are not levelled for volume).
+    - *How it picks:* drop the re-write (costs 1.19 against 0.67, human 1.04) / a cooler draw (little room before
+      charts repeat more than human ones; never judged by play) / most likely only (the same chart every time).
+    - *What a level means:* a fixed pace per level (f10d; Skye asked for evenness 11-19) / by tempo as fan charts do
+      (level 13: 3.7 steps a second under 100 BPM to 5.2 over 160) / anchored to Skye's ratings (about 3.8 at 13) /
+      no top levels for slow songs (human charters write almost none).
+    - *How much it hears:* whole song (inside the charted span it already matches human loudness-following; knows an
+      intro from a verse) / two bars (simpler, easier to reason about, same sound gives the same rhythm; cannot know
+      song-relative loudness without being told; never built here).
+    If a retrain happens for "where not to step", a two-bar and a whole-song version on the same data would settle the
+    last one in the same night.
+  - **Process faults (observed).** Each version was scored against the one before it and never against a fixed older
+    one, so a baseline that had itself changed went unnoticed and 0.07 of detector was lost in steps that each "passed".
+    Three whole-chart averages hid a 6-second change in where charts start. Skye's own songs and ratings were on disk
+    and were not used as a test set.
+  - *What would change this reading:* stored charts of more of Skye's songs showing the old pipeline no sparser in
+    quiet parts than f10d; a whole-song-trained writer that still fills quiet passages.
 ## Measuring mistakes made, so they are not repeated
 
 1. **The critic miscounted bar lines** (R8, 11-13). Positions read back from a written file were off by a hair, so

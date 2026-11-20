@@ -5864,7 +5864,7 @@ freeze lengths from h1) is not on the site.
   release, family, sound-alike, tempo or density target, no re-write - choosing the best-fitting rhythm instead of a
   random draw. Waiting on Skye's go-ahead.
 
-- **Design review (11-20, ~10:40-11:40 am; mode: Frontier). Skye: "I want to iterate more thinking about pros and cons of
+- **Design review (11-20, ~10:15-11:00 am; mode: Frontier). Skye: "I want to iterate more thinking about pros and cons of
   different designs, not just blindly picking one. I feel like we should have learned things from all our experiments."**
   Also from Skye just before: no re-sampling toward a desired outcome; less pure randomness, drawn more from the likely
   choices but with some randomness left; the writer must know the BPM. Nothing was built. Everything below is read from
@@ -5968,7 +5968,7 @@ freeze lengths from h1) is not on the site.
     and were not used as a test set.
   - *What would change this reading:* stored charts of more of Skye's songs showing the old pipeline no sparser in
     quiet parts than f10d; a whole-song-trained writer that still fills quiet passages.
-  - **Added ~12:10 pm, after Skye asked what separates f5/f6 from f10d and whether arcade charts have a standard gap
+  - **Added ~11:05 am, after Skye asked what separates f5/f6 from f10d and whether arcade charts have a standard gap
     before the first step. All from stored results and `data/index.pkl`; nothing written or trained.**
     - *Which change moved the detector (observed; one sitting, same songs):* f6 at 6:50 pm on 11-17 (g6, three draws)
       0.680; f6 at 9:14 pm (e6a, one draw, the product's intro setting) **0.771**; f6 on 11-18 (id98) 0.762; f6 with
@@ -5998,7 +5998,7 @@ freeze lengths from h1) is not on the site.
     - *Not usable from this pass:* "steps under 0.1 s apart" in item 5 counts ordinary 16th notes at 150 BPM and up
       (53% of arcade 13s have some), so it is a count of bursts only on slow songs; "busiest 2 s" in steps a second is
       the tempo-free one. Three-panels-at-once and jump shares were not read (the index holds no panel states).
-- **The ideal costed (11-20, ~1 pm; Skye: "Yes, cost it"). Nothing built or trained; a plan and its price.**
+- **The ideal costed (11-20, ~11:20 am; Skye: "Yes, cost it"). Nothing built or trained; a plan and its price.**
   - *The ideal agreed in outline:* rules only for what makes a chart playable; the writer given what a charter has
     (the whole song, the tempo, difficulty as physical pace, what it has written, one style choice); a rhythm
     predicted for every half bar of the whole song, "nothing" included; picked toward the likely with a little

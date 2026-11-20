@@ -5809,9 +5809,51 @@ freeze lengths from h1) is not on the site.
     closed, so the page ran in the background - the same caveat as 11-19): first run with the new models downloading,
     2-minute song 9.3 s; warm, **2-minute song 8.5 s** (levels 6.0 s), **5-minute song 18.0 s** (levels 12.3 s), all 19
     levels with arrows. f9t on 11-19: 7.1 s and 13.8 s, so +19% and +30%, inside the 1.5x set above.
+  - *Committed 048b762, deployed:* the live site serves that commit with f10d and `fill_refit` 0.05; the 60 s test beat
+    gave 19 levels in 4.4 s (f9t 3.4 s), `128 BPM`. Pushed to GitHub (branch `snapshot-2026-11-17`) at Skye's word.
+  - **Result of queue107 (09:56-10:16; `runs/queue107.log`): f10d on today's code scores the same as f10d before
+    11-19's deletions.** Seed means, today / 11-19 (11-19's range): judge **0.742** / 0.735 (0.724-0.750); critic
+    **0.584** / 0.585 (0.560-0.600); overlap **0.711** / 0.708. Overlap by difficulty 0.677 / 0.740 / 0.711 / 0.714 /
+    0.709. Steps per human step 1.060 / 1.065 / 1.059 (Beginner-Easy / Medium / Hard-Challenge). 1 of 165 .sm files
+    identical, as expected. Flagged AWAY (6 of 78, all small): up to Medium, busiest bar against the average bar 1.70
+    (1.67, human 1.66), longest 16th run 1.63 (1.55, human 1.09), triplet or swung steps 0.30% (0.24, human 0.21),
+    likeness of a bar to the one 4 on 0.240 (0.229, human 0.207); from Hard, busiest bar 1.650 (1.673, human 1.698)
+    and the deleted shape echo 57.2% (70.7, human 66.7), as expected. Against f9t on today's code (now106): judge
+    0.742 / 0.757, critic 0.584 / 0.598, overlap 0.711 / 0.703; from Hard the longest 16th run 13.4 / 15.8 (human
+    8.1). Unchanged by either writer and still off human: density following intensity 0.56 / 0.62 (human 0.71 / 0.73),
+    density spread across the song 0.26 / 0.25 (0.33); from Hard, rests of 2+ beats 3.1 per 100 beats (human 4.0) and
+    the longest rest 4.7 beats (6.2). *Note:* these 62 songs are step-pack music, mostly 130+ BPM - not Skye's songs.
   - *Seen on the way:* the levels now climb in order on dance.ogg (steps 69 ... 717 / 752 / 754 for levels 17-19 on the
     first run, 720 / 765 / 856 on the second; f9t had 616 at 18 and 291 at 19). On killers.mp3 levels 1-3 climb
     (196 / 247 / 288; f9t 244 / 174 / 168), but 19 sits under 18 (1,896 against 2,030). Three draws, not a measure.
+
+- **Skye after playing (11-20, ~10:05 am), verbatim:** "I do feel like even though numbers have technically gotten
+  better across all these runs it isn't the clear the model as a whole is better. Really quiet sections have way more
+  notes than they used to. There are random sections where things are ridiculously fast in an inhuman way. 13 is too
+  hard for most of my songs. I almost feel like a more myopic what is the best rhythm for this section might be more
+  fun. Like it is okay to have rests and stuff, and I don't want to fill every second. I want it to narrowly make
+  sense and have patterns across songs, but idk. I want to step back and reconsider some of these decisions and
+  architecture."
+  - *What our own numbers already showed, and how we read them (observed):* two of the three complaints were in the
+    measure table and were never the deciding number. Density follows loudness 0.54 / 0.60 against human 0.71 / 0.73,
+    and varies less across the song (0.26 against 0.33): ours is too even, so quiet stretches get more steps than a
+    human gives them. Hard's longest 16th run 15.8 steps against 8.1: the bursts. Every adoption since 11-17 was
+    decided on the judge, the critic and overlap, which average over whole charts; local extremes (one silly burst,
+    one filled quiet bar) barely move them. "Better on the numbers" meant "more like the average human chart", not
+    "more fun to play".
+  - *Measured (data/index.pkl, charts with 20+ steps, tempo as `fill.bpm_of` reads it):* human charters almost never
+    write a level 13 for a slow song. Official charts (arcade, home, ITG) at level 13: 279, of which 2 under 100 BPM
+    and 21 at 100-130 BPM; 92% are 130 BPM or faster. All packs: 20 of 1,053 under 100 BPM. Level 9 is different:
+    19 official and 176 overall under 100 BPM. Skye's own songs are mostly hip-hop albums (`Music/`), often under
+    100 BPM (inferred from the genre, not measured). Level 13's target, 4.28 steps a second, is about 2.9 steps a
+    beat at 90 BPM, which needs many 16th notes; f10d holds it whatever the tempo. So a level 13 on Skye's songs is
+    written where there is almost no human example to learn from.
+  - *Also inferred:* the writer draws each half bar at random from what it thinks a human might write (no sharpening,
+    11-18), so across a hundred half bars some draws land on rare busy rhythms - a likely source of "random sections".
+    Sharpening was rejected on the judge (it lowers variety), not on play.
+  - *Charts still on disk for the same validation songs:* the old pipeline (`eval_pipe_val`, 11-16, timing network +
+    bar network), the timing network alone (`tim0-2`, 11-17), f9t (`f9t100`, `now106`), f10d (`r5f10d102`, `now107`).
+    Mode: **Reset** - revisit the assumptions under the whole line, starting from making the complaints measurable.
 
 ## Measuring mistakes made, so they are not repeated
 

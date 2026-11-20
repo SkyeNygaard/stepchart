@@ -35,8 +35,10 @@ PY_FILES = ["prep.py", "beats.py", "chart.py", "place.py", "place3.py", "packs.p
             "preview.py", "webgen.py", "torch_stub.py", "cuts.py", "bars.py", "holdlen.py", "writer.py"]
 # licence texts of what the site redistributes that come neither in a wheel nor in this Python environment
 NOTICES = {f"Pyodide {PYODIDE} (Mozilla Public License 2.0; source: https://github.com/pyodide/pyodide)": f"https://raw.githubusercontent.com/pyodide/pyodide/{PYODIDE}/LICENSE",
-           f"ONNX Runtime Web {ORT}": f"https://raw.githubusercontent.com/microsoft/onnxruntime/v{ORT}/LICENSE",
-           f"ONNX Runtime {ORT}: third-party notices": f"https://raw.githubusercontent.com/microsoft/onnxruntime/v{ORT}/ThirdPartyNotices.txt",
+           # (github.com/microsoft/onnxruntime answers 404 since 11-19 and the npm package carries no licence: these two are
+           # kept in src/notices/, copied from the site's LICENSES.txt as built 11-18 from that repository's v1.31.1 tag)
+           f"ONNX Runtime Web {ORT}": f"notices/onnxruntime-{ORT}-LICENSE.txt",
+           f"ONNX Runtime {ORT}: third-party notices": f"notices/onnxruntime-{ORT}-ThirdPartyNotices.txt",
            "libvorbis (inside wasm-media-encoders' ogg.wasm; source: https://github.com/xiph/vorbis)": "https://raw.githubusercontent.com/xiph/vorbis/v1.3.7/COPYING",
            "libogg (inside wasm-media-encoders' ogg.wasm; source: https://github.com/xiph/ogg)": "https://raw.githubusercontent.com/xiph/ogg/v1.3.5/COPYING"}
 WEB = pathlib.Path(__file__).resolve().parent.parent / "web"
@@ -141,7 +143,7 @@ def licences(wheels):
     beat = importlib.metadata.distribution("beat_this")
     parts = [(f"Beat This! {beat.version} - the beat-tracker weights in models/beats.* (source: https://github.com/CPJKU/beat_this)",
               next(f for f in beat.files if "LICENSE" in f.name.upper()).locate().read_text())]
-    parts += [(name, get(url).decode()) for name, url in NOTICES.items()]
+    parts += [(name, get(url).decode() if url.startswith("https:") else (SRC / url).read_text()) for name, url in NOTICES.items()]
     parts.append((f"MP4Box.js {MP4BOX} (vendor/mp4box-{MP4BOX}; source: https://github.com/gpac/mp4box.js)", (WEB / "vendor" / f"mp4box-{MP4BOX}" / "LICENSE").read_text()))
     parts.append((f"wasm-media-encoders {ENC} (vendor/wasm-media-encoders-{ENC}; source: https://github.com/arseneyr/wasm-media-encoders)",
                   (WEB / "vendor" / f"wasm-media-encoders-{ENC}" / "LICENSE").read_text()))

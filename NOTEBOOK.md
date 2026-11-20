@@ -5568,7 +5568,9 @@ freeze lengths from h1) is not on the site.
   - *Cost:* 0.45 s a round (j1's rate, checks included) x 48,000 = about 6 h of GPU; started ~6:30 pm, done ~0:30.
     No other GPU work until then. Disk: one 53 MB file.
   - *Result (checked 11:30 pm at round 42,000 of 48,000; the remaining rounds cannot change it, because the rhythm
-    part has been above its limit since round 8,000 and is still climbing - 6.15 choices at 42,000):* **longer
+    part has been above its limit since round 8,000 and is still climbing - 6.15 choices at 42,000; stopped at
+    round 42,500 at Skye's word, "You can kill the thing" - last check: rhythm 6.28, arrows 1.213, freeze lengths
+    0.943; the kept file `runs/j2/best.pt` is round 6,500 and is unaffected):* **longer
     training does not close the gap. The combined model is dropped; f10d + a6s + h1 stay.**
     - Kept round 6,500: rhythm 2.61 choices (kept), arrows 1.085 (worse: a6s 1.024, "the same" needed at most
       1.044), freeze lengths 0.981 (worse: h1 0.859). j1 at 8,000 rounds had 2.55 / 1.102 / 0.938.

@@ -6356,6 +6356,13 @@ freeze lengths from h1) is not on the site.
     (level 13's spread across songs: 0.67 steps a second with the second try, 1.19 without, human 1.04).
   - *Asked of Skye:* to rate on the site, where every rating now carries its method, and to make one video with
     "Today's", "18 Nov" and, when it appears, "New".
+- **f11 trained (13:33-15:01; `runs/train_f11.log`): pass marks 1-4 all hold.** Round kept 6,500. Inside the human's
+  chart 73.2% of half bars guessed exactly, 2.55 equally likely rhythms (mark: 2.65; f10d 2.60). Made stretches
+  without music left empty 100.0% (mark 90%). Outside the human's chart left empty 99.1% (mark 80%). The human's steps
+  left empty by mistake 2.25% (mark 2.7%; f10d 2.17%). Listening layers rank a stepped position above an unstepped one
+  0.9941 of the time (f10d 0.9941). Marks 5-8 (written charts, Skye's videos, the told numbers) are running on their
+  own (queue109); the export to the site's picker follows it (site_add.sh); then the lean runs (queue110) and f13, f14
+  (queue111). Not yet read: any of those.
 ## Measuring mistakes made, so they are not repeated
 
 1. **The critic miscounted bar lines** (R8, 11-13). Positions read back from a written file were off by a hair, so

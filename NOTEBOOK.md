@@ -6112,7 +6112,7 @@ freeze lengths from h1) is not on the site.
   rests in most confirmed stretches -> the complaint is narrower than thought (name the videos); it steps there at
   near its usual pace -> confirmed with numbers, and that number is the one any fix has to move.
   *Cost:* about 10 minutes of processor and GPU, about 150 MB in `runs/videos` (ignored by git). No training.
-  - **Result of the automatic pass (11:35-12:05; `runs/video_marks.log`, `runs/videos/candidates.json`). Guesses, not
+  - **Result of the automatic pass (11:31-11:37; `runs/video_marks.log`, `runs/videos/candidates.json`). Guesses, not
     yet checked by ear.** Cut-offs, by eye from three library tracks: a 10 s window is "no beat" when the beat finder's
     surest frames average under 0.85 AND it marks under 70% of the beats expected at the song's tempo; "quiet, with a
     beat" when loudness sits at -0.8 or lower with the beat present. 40 candidate stretches in 22 of 23 videos: 30 "no
@@ -6135,7 +6135,7 @@ freeze lengths from h1) is not on the site.
     "video-marks", http://localhost:8825/marks.html): each video's sound, the candidates as blocks, times and kinds
     editable, "Copy marks" gives the result. Checked in the built-in browser: 23 videos, 40 rows, sound loads and
     plays from a stretch's start, no console errors.
-  - **Skye (~11:40 am): "I would lean towards A as the best solution"** - stretches without music taught with made
+  - **Skye (~11:33 am): "I would lean towards A as the best solution"** - stretches without music taught with made
     examples (speech, everyday sounds, silence spliced into training songs, chart empty there). Asked of Skye, not
     yet answered: downloading LibriSpeech dev-clean (read speech, about 340 MB) and ESC-50 (everyday sounds, about
     600 MB, non-commercial licence) as the source; the 23 videos stay test-only.

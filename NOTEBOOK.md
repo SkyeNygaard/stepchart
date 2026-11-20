@@ -6096,6 +6096,22 @@ freeze lengths from h1) is not on the site.
     quiet music with a beat; (D) a loudness rule for quiet music, as the old pipeline had - a hand-set strength;
     (E) cutting the video by hand with the site's cut tool - no model change, but not "unedited".
     Any of them needs a test set of Skye's real videos with the non-music stretches marked; none exists yet.
+- **A test set from Skye's own videos (11-20, ~11:45 am; written before running). Skye: "Moved into the folder".**
+  `DDRVideos/` at the project root: 24 files, 23 different music videos of 2-4.6 minutes (pop, rock, indie, rap; one
+  duplicate), 400 MB, added to `.gitignore` (never committed).
+  *What:* (1) every video's sound through the beat finder (small0) and the loudness curve; per 5 s: beats marked
+  against those expected at the song's tempo, how sure the beat finder is, loudness against the song. From these,
+  candidate stretches of two kinds: "no beat" and "quiet, with a beat" (`research/scratch/video_marks.py`). (2) Today's
+  site settings (f10d with the second try, a6s, h1) write each video at levels 9 and 13; steps a second inside each
+  candidate stretch against the chart's own pace. (3) The candidates go to Skye to confirm or correct; the confirmed
+  marks are the test set.
+  *Why:* no test of stretches without music exists, and every option for them (made training examples, the beat
+  finder's sureness as an input, a rule, a loudness rule, cutting by hand) needs one.
+  *What each outcome means:* candidates mostly match Skye's marks -> the beat finder with loudness can find such
+  stretches, as information for the writer or as a rule; they do not -> finding them has to be learned. f10d already
+  rests in most confirmed stretches -> the complaint is narrower than thought (name the videos); it steps there at
+  near its usual pace -> confirmed with numbers, and that number is the one any fix has to move.
+  *Cost:* about 10 minutes of processor and GPU, about 150 MB in `runs/videos` (ignored by git). No training.
 ## Measuring mistakes made, so they are not repeated
 
 1. **The critic miscounted bar lines** (R8, 11-13). Positions read back from a written file were off by a hair, so

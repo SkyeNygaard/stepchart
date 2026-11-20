@@ -18,8 +18,12 @@ METHODS = [   # id, name, meta, set, about
     ("f11-fan", "New, fan style", "meta.f11.json", {"style": "community", "pack": None}, "New, in fan-chart style instead of arcade style."),
     ("f11-likely", "New, likelier", "meta.f11.json", {"fill_cool": 0.7}, "New, picking the likelier rhythm more often."),
     ("f11-lighter", "New, lighter", "meta.f11.json", {"pace_scale": 0.9}, "New, a tenth fewer steps at every level."),
+    ("f11-nofreeze", "New, no freeze model", "meta.f11.json", {"hold_model": None}, "New, with freeze lengths from the arrow writer instead of the separate freeze model."),
     ("lean", "Simpler", "meta.lean.json", {}, "Simpler: told only tempo, pace and style."),
     ("lean2", "Simpler, two bars", "meta.lean2.json", {}, "Simpler, hearing two bars at a time."),
+    ("f13", "Levelled", "meta.f13.json", {}, "Hears every song at the same loudness, and is told how sure the beat finder is."),
+    ("f13-nobeat", "Levelled, beat not told", "meta.f13.json", {"fill_beat": False}, "The same, without the beat finder's sureness."),
+    ("f14", "Practised", "meta.f14.json", {}, "Levelled, and practised continuing its own writing (aimed at the fast bursts)."),
 ]
 
 if __name__ == "__main__":

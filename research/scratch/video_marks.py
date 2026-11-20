@@ -3,14 +3,15 @@
 settings write there. Kept per video in runs/videos/_feat/<name>.npz; charts in runs/videos/<name>/.
   python research/scratch/video_marks.py            the strips and the candidate stretches
   python research/scratch/video_marks.py charts     first write every video with runs/meta.json (all levels), then the same with steps"""
-import sys, re, json, pathlib, numpy as np, torch
+import sys, os, re, json, pathlib, numpy as np, torch
 sys.path[:0] = ["src", "research/scratch"]
 from prep import decode, logmel
 from beats import track_steps
 from nets import drive, torch_runner
 from generate import intensity, audible
 import chart
-SRC, OUT = pathlib.Path("DDRVideos"), pathlib.Path("runs/videos"); FEAT = OUT / "_feat"; FEAT.mkdir(parents=True, exist_ok=True)
+SRC, OUT = pathlib.Path("DDRVideos"), pathlib.Path(os.environ.get("VIDEO_OUT", "runs/videos")); FEAT = pathlib.Path("runs/videos/_feat"); FEAT.mkdir(parents=True, exist_ok=True)
+META = os.environ.get("VIDEO_META", "runs/meta.json")              # VIDEO_OUT, VIDEO_META (11-20): another writer's charts of the same videos, beside today's
 W = 10                                                             # seconds a window
 
 
@@ -71,12 +72,12 @@ if __name__ == "__main__":
     V = videos(); feat.run = torch_runner(torch.device("cpu"), beats="small0"); charts = "charts" in sys.argv[1:]
     if charts:
         from generate import make, load_arrows
-        meta = json.load(open("runs/meta.json")); dev = torch.device("mps"); arrow = load_arrows(meta["arrows"], dev)
+        meta = json.load(open(META)); dev = torch.device("mps"); arrow = load_arrows(meta["arrows"], dev)
         for name, f in V.items():
             if not list((OUT / name).glob("*.sm")) if (OUT / name).exists() else True:
                 make(f, title=name, out=str(OUT), meta=meta, arrow=arrow, dev=dev); print("written", name, flush=True)
         from preview import chart_json
-    marks = {}
+    marks = {}; tot = {"N": [], "q": []}; rest = []
     for name, f in V.items():
         z = feat(name, f); R, per = windows(z); k = kinds(R); st = stretches(k, R); marks[name] = [(a, b, kind) for kind, a, b in st]
         beat = "".join("#" if s >= 0.9 and n >= 0.8 else "." if (s < 0.85 and n < 0.7) else "+" for _, n, s, _, _ in R)
@@ -90,8 +91,17 @@ if __name__ == "__main__":
                 c = min(ch, key=lambda c: abs(c["meter"] - lv)); t = np.unique(np.array([n[0] for n in c["notes"]], float)); pace = len(t) / max(t[-1] - t[0], 1.0)
                 d = np.array([((t >= a) & (t < a + W)).sum() / W for a in R[:, 0]]) / pace
                 print(f"   lvl {c['meter']:2d} " + "".join(" " if x == 0 else "." if x < 0.25 else ":" if x < 0.6 else "*" for x in d) + f"   {len(t)} steps, {pace:.2f} a second")
+                if lv == 13:
+                    inside = np.zeros(len(t), bool); T = len(z["arc"]) / 100; nq = int(T // 5); loud = np.array([z["arc"][k * 500:(k + 1) * 500].mean() for k in range(nq)]); qf = np.argsort(loud)[:max(nq // 5, 1)]
+                    for kind, a, b in st: inside |= (t >= a) & (t < b); tot[kind].append(100 * ((t >= a) & (t < b)).sum() / (b - a) / pace)
+                    rest.append((int((~inside).sum()), (np.searchsorted(t, t + 2.0, "left") - np.arange(len(t))).max() / 2.0, np.mean([((t >= 5 * k) & (t < 5 * k + 5)).sum() / 5 for k in qf]) / pace, pace))
                 for kind, a, b in st:
                     n = ((t >= a) & (t < b)).sum(); print(f"      {'no beat' if kind == 'N' else 'quiet, with a beat':18s} {mmss(a)}-{mmss(b)}: {n:3d} steps at level {c['meter']} = {100 * n / (b - a) / pace:3.0f}% of the chart's pace")
         elif st:
             print("   candidates: " + "; ".join(f"{'no beat' if kind == 'N' else 'quiet with a beat'} {mmss(a)}-{mmss(b)}" for kind, a, b in st))
+    if charts:
+        R = np.array(rest); print(f"SUMMARY {META}, level 13, {len(R)} videos:")
+        for kind, name in (("N", "no beat"), ("q", "quiet, with a beat")):
+            v = np.array(tot[kind]); print(f"  {name:18s} {len(v)} candidates: median {np.median(v):.0f}% of the chart's pace | under 15%: {(v < 15).sum()} | 15-50%: {((v >= 15) & (v < 50)).sum()} | 50% and over: {(v >= 50).sum()}")
+        print(f"  steps outside every candidate: {int(R[:, 0].sum())} | busiest 2 s, median {np.median(R[:, 1]):.2f} a second | quiet-fifth share, median {100 * np.median(R[:, 2]):.0f}% | pace, median {np.median(R[:, 3]):.2f} a second")
     json.dump(marks, open(OUT / "candidates.json", "w"), indent=1)

@@ -1,0 +1,77 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mark the non-music stretches</title>
+<!-- 11-20 (NOTEBOOK "A test set from Skye's own videos"): copied to runs/videos/marks.html and served from there
+     (launcher "video-marks", port 8825). Reads marks_data.json (research/scratch/video_marks.py), plays each video's sound,
+     shows the automatic guesses; Skye corrects them and copies the result back. Nothing leaves this computer. -->
+<style>
+:root { --bg: #f5f6fa; --panel: #fff; --fg: #161927; --muted: #59607a; --line: #dfe2ec; --none: #c81e55; --quiet: #d4a400; --ok: #1f8a4c; }
+@media (prefers-color-scheme: dark) { :root { --bg: #10121b; --panel: #171a26; --fg: #e8eaf3; --muted: #9aa1bd; --line: #2a2f42; --none: #ff5c8a; --quiet: #ffd21f; --ok: #4cd387; } }
+body { background: var(--bg); color: var(--fg); font: 15px/1.5 system-ui, sans-serif; margin: 0; padding: 20px 16px 120px; }
+main { max-width: 860px; margin: 0 auto; display: grid; gap: 16px; }
+h1 { font-size: 22px; margin: 0; } p { margin: 0; color: var(--muted); max-width: 70ch; }
+.v { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; display: grid; gap: 8px; }
+.v h2 { font-size: 16px; margin: 0; display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; } .v h2 small { color: var(--muted); font-weight: 400; }
+audio { width: 100%; }
+.bar { position: relative; height: 22px; background: var(--line); border-radius: 4px; cursor: pointer; overflow: hidden; }
+.bar i { position: absolute; top: 0; bottom: 0; opacity: .75; } .bar i.N { background: var(--none); } .bar i.q { background: var(--quiet); } .bar b { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--fg); }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+input[type=text] { width: 58px; font: inherit; padding: 3px 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); color: var(--fg); text-align: center; }
+select, button { font: inherit; padding: 3px 8px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); color: var(--fg); cursor: pointer; }
+button.go { border-color: var(--ok); color: var(--ok); } .done { color: var(--ok); }
+#out { position: fixed; left: 0; right: 0; bottom: 0; background: var(--panel); border-top: 1px solid var(--line); padding: 10px 16px; display: flex; gap: 12px; align-items: center; justify-content: center; flex-wrap: wrap; }
+textarea { width: 100%; height: 90px; font: 12px ui-monospace, monospace; background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 4px; }
+</style>
+<main>
+  <h1>Mark the stretches that are not music</h1>
+  <p>Each bar is one video's sound. <span style="color:var(--none)">Red</span> = my guess at "no music here" (talk, scene sound, silence). <span style="color:var(--quiet)">Yellow</span> = "quiet, but still music". Click a bar or a play button to listen. Fix the times, change the kind, delete wrong guesses, add ones I missed. Tick "checked" when a video is right. Then press <b>Copy marks</b> and paste the result to me.</p>
+  <div id="list"></div>
+  <textarea id="json" readonly hidden></textarea>
+</main>
+<div id="out"><span id="count"></span><button class="go" id="copy">Copy marks</button></div>
+<script>
+const mmss = s => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
+const secs = t => { const m = String(t).trim().match(/^(\d+):(\d{1,2})$/); return m ? +m[1] * 60 + +m[2] : Number(t); };
+let saved = {}; try { saved = JSON.parse(localStorage.getItem("video-marks") || "{}"); } catch (e) {}
+const state = {};
+const keep = () => { try { localStorage.setItem("video-marks", JSON.stringify(state)); } catch (e) {} tally(); };
+const tally = () => { const n = Object.values(state).filter(v => v.checked).length; document.getElementById("count").textContent = `${n} of ${Object.keys(state).length} videos checked`; };
+fetch("marks_data.json").then(r => r.json()).then(data => {
+  const list = document.getElementById("list");
+  for (const v of data) {
+    state[v.name] = saved[v.name] || {checked: false, marks: v.candidates.map(([a, b, k]) => ({a, b, kind: k}))};
+    const st = state[v.name], box = document.createElement("div"); box.className = "v";
+    box.innerHTML = `<h2>${v.name} <small>${mmss(v.seconds)}</small> <label><input type="checkbox" class="ck"> checked</label></h2><audio controls preload="none"></audio><div class="bar"></div><div class="rows"></div><div class="row"><button class="add">Add a stretch at the playhead</button></div>`;
+    const au = box.querySelector("audio"), bar = box.querySelector(".bar"), rows = box.querySelector(".rows"), ck = box.querySelector(".ck");
+    let loaded = false;
+    const load = async () => { if (!loaded) { loaded = true; au.src = URL.createObjectURL(await (await fetch(v.audio)).blob()); await new Promise(r => au.addEventListener("loadedmetadata", r, {once: true})); } };
+    const play = async t => { await load(); au.currentTime = Math.max(t, 0); au.play(); };
+    au.addEventListener("play", load);
+    const draw = () => {
+      bar.innerHTML = st.marks.map(m => `<i class="${m.kind}" style="left:${100 * m.a / v.seconds}%;width:${100 * (m.b - m.a) / v.seconds}%"></i>`).join("") + `<b style="left:${100 * (au.currentTime || 0) / v.seconds}%"></b>`;
+      rows.innerHTML = ""; st.marks.sort((x, y) => x.a - y.a).forEach((m, i) => {
+        const r = document.createElement("div"); r.className = "row";
+        r.innerHTML = `<select><option value="N">no music</option><option value="q">quiet, still music</option></select> from <input type="text" value="${mmss(m.a)}"> to <input type="text" value="${mmss(m.b)}"> <button class="p1">▶ start</button><button class="p2">▶ end</button><button class="del">Delete</button>`;
+        const [sel, i1, i2] = [r.querySelector("select"), ...r.querySelectorAll("input")]; sel.value = m.kind;
+        sel.onchange = () => { m.kind = sel.value; keep(); draw(); };
+        i1.onchange = () => { const x = secs(i1.value); if (!isNaN(x)) m.a = x; keep(); draw(); }; i2.onchange = () => { const x = secs(i2.value); if (!isNaN(x)) m.b = x; keep(); draw(); };
+        r.querySelector(".p1").onclick = () => play(m.a - 3); r.querySelector(".p2").onclick = () => play(m.b - 3);
+        r.querySelector(".del").onclick = () => { st.marks.splice(i, 1); keep(); draw(); };
+        rows.appendChild(r);
+      });
+    };
+    bar.onclick = e => play(v.seconds * (e.clientX - bar.getBoundingClientRect().left) / bar.clientWidth);
+    au.ontimeupdate = () => { const b = bar.querySelector("b"); if (b) b.style.left = `${100 * au.currentTime / v.seconds}%`; };
+    box.querySelector(".add").onclick = () => { const t = Math.round(au.currentTime || 0); st.marks.push({a: t, b: Math.min(t + 10, Math.round(v.seconds)), kind: "N"}); keep(); draw(); };
+    ck.checked = st.checked; ck.onchange = () => { st.checked = ck.checked; keep(); };
+    draw(); list.appendChild(box);
+  }
+  tally();
+});
+document.getElementById("copy").onclick = async () => {
+  const text = JSON.stringify(Object.fromEntries(Object.entries(state).map(([k, v]) => [k, {checked: v.checked, marks: v.marks.map(m => [Math.round(m.a), Math.round(m.b), m.kind])}])));
+  const ta = document.getElementById("json"); ta.hidden = false; ta.value = text; ta.select();
+  try { await navigator.clipboard.writeText(text); document.getElementById("copy").textContent = "Copied - paste it to me"; } catch (e) { document.getElementById("copy").textContent = "Select the box above and copy"; }
+};
+</script>

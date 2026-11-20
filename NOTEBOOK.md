@@ -6246,6 +6246,26 @@ freeze lengths from h1) is not on the site.
     with f12l -> two bars are enough and the long view was not needed; f12t worse where f12l is not -> the long view
     earns its place. Either way Skye plays all of them on the site.
   - *Cost:* about 80 minutes of GPU each, one after the other, after f11's checks (queue110); 37 MB each.
+- **Skye (11-20, ~2:10 pm): "do you think there is anything interesting to add to input data, loss function, or model
+  architecture? Based on all the stuff you analyzed?"** Ideas put to Skye, each with the measurement behind it; none run.
+  - *Measured for it (observed; the 23 videos through `prep.logmel`, the store's 40-band bytes, music stretches only):*
+    **Skye's videos are quieter and duller than the training songs, as the network hears them.** Mean byte: videos
+    median 165 (140-185) against the training half bars' 181 (5th-95th percentile 141-193): about 6.5 dB lower. The top
+    fifth of the bands (above about 8 kHz): videos 141 (lowest 111) against 177 (109-197): about 15 dB lower. The
+    network is given the raw level. *Risk for f11 (inferred):* its made speech has nothing above 8 kHz, so a dull
+    music video may look like talk; mark 7's guard (music not emptied) is the place to see it.
+  - *Input:* (1) make training sound like the videos - random loudness and treble roll-off on the training sound, or
+    each song levelled; (2) the beat finder's sureness per half bar; (3) plain, visible style numbers (off-beat share,
+    repeat share) told like the pace, in place of the hidden style code.
+  - *Loss and training:* (4) let it build on its own writing part of the time in training - it has only ever
+    continued a human's half bars, and the one defect every writer shares is runs of 16ths of 13-18 steps against the
+    human 8 (one busy half bar making the next likelier); never tried here; (5) part credit for a rhythm one step
+    from the human's instead of none.
+  - *Architecture:* (6) "the same as that earlier bar" as one choice of its own - hard-level charts copied a
+    sound-alike bar 50% / 38% of the time against the human 80% / 63% (f6), and telling it the likeness more finely
+    did not help (f7); (7) freezes that hear the song (h1 hears nothing; Skye wants holds through quiet stretches).
+  - *Tested here and not worth repeating:* larger pretrained ears, more songs, longer training, a critic as part of
+    the loss, one network for rhythm and arrows.
 ## Measuring mistakes made, so they are not repeated
 
 1. **The critic miscounted bar lines** (R8, 11-13). Positions read back from a written file were off by a hair, so

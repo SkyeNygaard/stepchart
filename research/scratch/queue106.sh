@@ -1,9 +1,32 @@
-# 11-19 afternoon (NOTEBOOK "Combined model j1"; rules written before running). Waits for queue105.
+# 11-19 ~11:45 pm (NOTEBOOK "The shipped code measured end to end (queue106)"; rules written before running).
 cd ~/Programming/ddr-chart-gen
-PY=".venv/bin/python -W ignore"
-busy() { pgrep -f "python -W ignore (research/scratch|src)/" > /dev/null || pgrep -f "queue10[0-5]\.sh" > /dev/null; }
-while busy; do sleep 30; done
+R=research/scratch; PY=".venv/bin/python -W ignore"; export SPLIT=val; clean() { grep -v -i "warn\|pkg_res"; }
 echo "starts $(date +%H:%M)"
-$PY research/scratch/joint.py train j1 8000 > runs/train_j1.log 2>&1 || echo "j1 training FAILED: $(tail -3 runs/train_j1.log)"
-grep -v -i "warn" runs/train_j1.log | grep "training charts\|weights\|without a single\|^step [0-9]*000 \|FINAL" | cut -c1-230
+keep=runs/endtoend_val_keep106.json; cp runs/endtoend_val.json $keep
+kept() { tag=$1; mv runs/endtoend_val.json runs/endtoend_val_t2_$tag.json; rm -rf runs/eval_${tag}_val; mv songs_eval runs/eval_${tag}_val; echo "$tag done $(date +%H:%M:%S)"; }
+e2e() { tag=$1; shift; $PY src/endtoend.py 62 val keep=true "$@" > runs/e2e_val_$tag.log 2>&1 && kept $tag || { echo "$tag FAILED: $(tail -3 runs/e2e_val_$tag.log | cut -c1-300)"; cp $keep runs/endtoend_val.json; }; }
+for k in 0 1 2; do e2e now106s$k seed=$k; done
+cp $keep runs/endtoend_val.json
+for k in 0 1 2; do same=0; n=0; for f in runs/eval_f9t100s${k}_val/*/*.sm; do n=$((n+1)); cmp -s "$f" "runs/eval_now106s${k}_val/${f#runs/eval_f9t100s${k}_val/}" && same=$((same+1)); done; echo "seed $k: $same of $n .sm files the same as 11-18"; done
+echo "=== scores"
+ARMS="f9t100 now106"
+$PY $R/judge_fair.py val $(for a in $ARMS; do for k in 0 1 2; do [ -f runs/endtoend_val_t2_${a}s$k.json ] && echo -n "t2_${a}s$k "; done; done) 2>&1 | clean | tail -10
+for a in $ARMS; do for k in 0 1 2; do [ -d runs/eval_${a}s${k}_val ] && echo "${a}s$k, whole-chart critic: $($PY $R/pipe_critic.py keyed c_pipe2 val:runs/eval_${a}s${k}_val 2>&1 | grep 'ranks the human' | cut -c60-200)"; done; done
+ARMS="$ARMS" $PY - <<'P'
+import json, os, numpy as np
+arms = os.environ["ARMS"].split(); G = {a: [f"{a}s{k}" for k in range(3) if os.path.exists(f"runs/endtoend_val_t2_{a}s{k}.json")] for a in arms}
+G = {a: ts for a, ts in G.items() if ts}; R = {t: json.load(open(f"runs/endtoend_val_t2_{t}.json"))["charts"] for ts in G.values() for t in ts}
+base = arms[0]; first = R[G[base][0]]
+for a, ts in G.items():
+    grp = lambda t, sl: np.median([r["n_gen"] / max(r["n_human"], 1) for r in R[t] if r["slot"] in sl])
+    print(f"{a}: overlap " + " ".join(f"{np.mean([r['f20'] for r in R[t]]):.3f}" for t in ts) + " | steps per human step, Beginner-Easy / Medium / Hard-Challenge (seed means): " +
+          " / ".join(f"{np.mean([grp(t, sl) for t in ts]):.3f}" for sl in ((0, 1), (2,), (3, 4))))
+K = sorted(k for k in first[0]["critic"]["gen"] if k in first[0]["critic"]["human"])
+for nm, sl in (("up to Medium", (0, 1, 2)), ("Hard up", (3, 4))):
+    for k in K:
+        v = {m: [np.nanmean([r["critic"]["gen"].get(k, np.nan) for r in R[t] if r["slot"] in sl]) for t in ts] for m, ts in G.items()}
+        h = np.nanmean([r["critic"]["human"].get(k, np.nan) for r in first if r["slot"] in sl]); b = v[base]; lo, hi = min(b), max(b)
+        flag = lambda xs: "AWAY" if abs(np.mean(xs) - h) > abs(np.mean(b) - h) + (hi - lo) else ""
+        print(f"  {nm:12s} {k[:58]:58s} " + " | ".join(" ".join(f"{x:.3f}" for x in xs) + (" " + flag(xs) if m != base else "") for m, xs in v.items()) + f" | {h:.3f}")
+P
 echo "finished $(date +%H:%M)"

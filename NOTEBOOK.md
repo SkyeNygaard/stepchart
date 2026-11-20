@@ -5606,6 +5606,33 @@ freeze lengths from h1) is not on the site.
   - *Seen, not new:* levels within a difficulty out of order - dance.ogg level 19 has 291 steps against 616 at 18;
     killers levels 1-3 have 244 / 174 / 168. Recorded for f5/f6 on 11-17 (level 19 lighter than 18 in 4-6 of 8
     songs); never fixed. Across difficulties it is near human (2.1-3.1% of pairs against human 2.7%).
+- **The shipped code measured end to end (queue106; 11-19, ~11:45 pm; written before running).** *What:* today's
+  committed code (140cd04) with the site's settings (f9t, `fill_ends` hearing, a6s, h1, small0) writes the 62 validation
+  cut songs at the human charts' levels, seeds 0-2, `src/endtoend.py 62 val keep=true seed=k` - exactly the 11-18 run
+  `f9t100` (queue100), which used the code before 11-19's deletions. Scored together with f9t100 on the same measures:
+  judge (`judge_fair.py`), whole-chart critic (`c_pipe2`), overlap, and the measure table flagged AWAY where today's
+  seed mean is further from human than f9t100's by more than f9t100's own seed range. *Why:* every end-to-end number
+  for the shipped writer is from 11-18; since then 5 writer/arrow rules and 3 grid rules were deleted (each tested
+  alone on f10d, not f9t) and the old pipeline code went. This says what the site now ships. *What each outcome
+  means:* judge, critic and overlap inside f9t100's seed range (judge 0.733-0.781, critic 0.577-0.629) -> the
+  deletions together cost nothing on f9t; the report quotes today's numbers. Judge or critic worse by more than that
+  range -> they interact on f9t; reported, Skye decides whether to restore any (each has a switch). Better -> reported.
+  *Cost:* about 6 min of GPU (3 x 2 min), 5 min of CPU scoring, 11 MB.
+  - **Result (23:43-23:58; `runs/queue106.log`): the shipped code scores the same as f9t on 11-18 - the deletions
+    together cost nothing measurable.** Seed means, today / 11-18 (11-18's seed range): judge **0.757** / 0.758
+    (0.733-0.781; today 0.763, 0.760, 0.749); rhythm measures only 0.725 / 0.722; arrow measures only 0.626 / 0.618;
+    critic **0.598** / 0.603 (0.577-0.629; today 0.604, 0.579, 0.611); overlap **0.703** / 0.700 (today 0.700, 0.707,
+    0.701). Overlap by difficulty, Beginner to Challenge: 0.661 / 0.727 / 0.713 / 0.708 / 0.701 (11-18: 0.647 / 0.731 /
+    0.714 / 0.706 / 0.706). Steps per human step, Beginner-Easy / Medium / Hard-Challenge: 1.002 / 1.077 / 1.052
+    (1.001 / 1.076 / 1.068). 1 of 165 .sm files is byte-identical to 11-18, as expected with eight rules gone.
+  - *Flagged AWAY (3 of 78 measures, all small):* up to Medium, steps on a sound start 94.3% (11-18 94.4, human 95.8)
+    and density following intensity 0.543 (0.558, human 0.705); from Hard, mirrored repeats 9.8% (10.7, human 14.2).
+    The shape echo's deletion shows where expected: from Hard, repeated bars with jumps and freezes on the same steps
+    71.5% -> 59.8% (human 66.7), up to Medium 56.1 -> 49.4 (human 49.0). From Hard the longest 16th run is 15.8 steps
+    (17.9; human 8.1) - inside the seeds' spread. Charts' first step 1.5 s against the human's 7.6 s (this harness
+    has the 2 s lead-in off).
+  - *Slip:* the script ran under `sh`, whose `echo -n` printed "-n", so the judge step failed inside the queue; it
+    was run by hand straight after with the six tags spelled out (output appended to the log).
 - **Old pipeline deleted (11-19 evening; Skye: "Feel free to commit current state then clean up old code").**
   - *What went:* everything the shipped settings (writer f9t, `fill_ends` hearing, arrows a6s, h1, beats small0)
     never reach. The step-by-step rhythm chooser (`src/rhythm.py`) and the local app's "steady / both" menu; the

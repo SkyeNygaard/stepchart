@@ -6200,6 +6200,23 @@ freeze lengths from h1) is not on the site.
     for a number -> that number is not a usable setting; bursts would need a ceiling, quiet parts a rule (Skye's
     call). Nothing ships before Skye plays it.
   - *Cost:* about 80 minutes of GPU (0.40 s a round as f10d), 37 MB. Disk 45 GB free.
+- **Skye (11-20, ~1:40 pm, f11 training): "Do you think we are addressing all the pieces that I was concerned about? Is the
+  outcome a simpler more straightforward model?"** Answered: partly, and no.
+  - *Addressed by f11:* stretches without music (made examples, whole songs); no second try; the tempo stays told.
+  - *Only indirectly:* inhuman bursts (a told busiest-2-seconds number, not yet shown to be obeyed; a leaning draw
+    exists as a setting, never tried).
+  - *Not addressed:* level 13 too hard (f11 is told the same 4.28 steps a second; a table, changeable without
+    training); fan style - **observed: the site and the tests have always asked the writer for official arcade DDR
+    (family `ddr_ac`, release 9604, a modern official pack of 208 songs), never for fan-made**; a local, two-bar
+    writer (not built); fewer inputs (f11 has two MORE than f10d: 15 things told beside the sound, counting level,
+    difficulty, release, family, style code, easier chart, three pointers to other half bars, two place numbers,
+    tempo, pace, peak, quiet); the beat leaving the grid after a break in a video; holds through such stretches.
+  - *Simpler?* The network is the same with more told and more training tricks. What gets simpler is around it: the
+    start/end rule and the second try go if the pass marks hold (25 rules -> 23).
+  - *Options put to Skye:* (A) settings on f11, no training: a lower pace table, fan family, the leaning draw at two
+    strengths - each needs Skye's play; (B) one training run each: a lean writer told only tempo, pace, busiest 2 s,
+    quiet share and family (no level number, difficulty, style code, release, easier chart, pointers or place), and
+    the same hearing and remembering only two bars; (C) the beat grid found again after a break (no training).
 ## Measuring mistakes made, so they are not repeated
 
 1. **The critic miscounted bar lines** (R8, 11-13). Positions read back from a written file were off by a hair, so

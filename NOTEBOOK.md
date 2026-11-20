@@ -5855,6 +5855,12 @@ freeze lengths from h1) is not on the site.
     bar network), the timing network alone (`tim0-2`, 11-17), f9t (`f9t100`, `now106`), f10d (`r5f10d102`, `now107`).
     Mode: **Reset** - revisit the assumptions under the whole line, starting from making the complaints measurable.
 
+- **Skye (11-20, ~10:30 am), on the options:** "I vibe with fan style. I am wondering if looking at like 2 bars at a time
+  would give a better idea, and forcing less other stuff in?" So training on official charts only (option D) is off.
+  Proposed in reply, not yet run: a writer that hears two bars and knows only the level - no easier chart, style,
+  release, family, sound-alike, tempo or density target, no re-write - choosing the best-fitting rhythm instead of a
+  random draw. Waiting on Skye's go-ahead.
+
 ## Measuring mistakes made, so they are not repeated
 
 1. **The critic miscounted bar lines** (R8, 11-13). Positions read back from a written file were off by a hair, so

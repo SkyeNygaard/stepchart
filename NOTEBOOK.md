@@ -5998,6 +5998,64 @@ freeze lengths from h1) is not on the site.
     - *Not usable from this pass:* "steps under 0.1 s apart" in item 5 counts ordinary 16th notes at 150 BPM and up
       (53% of arcade 13s have some), so it is a count of bursts only on slow songs; "busiest 2 s" in steps a second is
       the tempo-free one. Three-panels-at-once and jump shares were not read (the index holds no panel states).
+- **The ideal costed (11-20, ~1 pm; Skye: "Yes, cost it"). Nothing built or trained; a plan and its price.**
+  - *The ideal agreed in outline:* rules only for what makes a chart playable; the writer given what a charter has
+    (the whole song, the tempo, difficulty as physical pace, what it has written, one style choice); a rhythm
+    predicted for every half bar of the whole song, "nothing" included; picked toward the likely with a little
+    randomness and no second try.
+  - **One more reading before pricing (observed; `research/scratch/quiet_fifth.py`, validation songs): how sparse is a
+    chart in the quietest fifth of its song** (5 s windows by `generate.intensity`; steps a second there as a share of
+    the chart's own pace; median, middle half in brackets)?
+
+    | | over the whole audio | only inside the chart's own span |
+    |---|---|---|
+    | human, official arcade (245 charts) | 49% (36-63) | 88% (77-97) |
+    | human, fan-made, songs up to 3 min (1,052) | 59% (42-76) | 91% (79-100) |
+    | human, fan-made, songs over 3 min (143) | 56% (35-70) | 80% (59-93) |
+    | test songs: the human charts (239) | 49% (35-62) | 85% (74-94) |
+    | test songs: old pipeline | 41% (29-53) | 84% (71-95) |
+    | test songs: f6 with the old start | 44% (31-57) | 89% (76-99) |
+    | test songs: f10d today | **72%** (58-82) | 88% (77-98) |
+
+    Human charters barely thin a quiet passage once the chart is under way (80-94% of pace); what makes their quiet
+    fifth sparse is the unstepped intro and ending. f10d matches them inside the span and misses by the intro and
+    ending (72% against 49%): exactly what whole-song training is for. But on Skye's No Role Modelz f10d is already
+    at 54%, the human middle for long fan songs, and Skye remembers and prefers the old pipeline's 21%. *Inferred:*
+    Skye's taste for quiet parts is sparser than the average charter's; a writer that only imitates will land near
+    50-55% there. The human spread is wide (35-70% for long songs), so the writer can be TOLD where in that spread a
+    chart sits, as f10d is told its pace, and asked for the sparse end when writing - information learned from human
+    charts, set once, no rule on the output and no second try.
+  - **Plan and cost.**
+    - *Step 0, the test bench (about 1.5 h of work, processor only).* Ten of Skye's songs (the four rated, six more
+      including slow ones) with the complaint counts of `own_songs.py` (quiet fifth, busiest 2 s against the arcade
+      range for the level, first and last step, pace); stored old-pipeline, f5 and f6 charts beside them. On the 62
+      test songs every candidate is scored in one sitting with three fixed baselines (old pipeline, f6 of 6:50 pm,
+      f10d today) and `span_fit.py`. Pass marks written before any run.
+    - *Step 1, settings only, today's network (about 40 min, processor).* Second try off; the draw leaned toward
+      likely rhythms at two strengths (a new setting, 3 lines in `writer.write`); fan against arcade family. Counted
+      on both sets; Skye plays two or three. Says how far bursts and sameness move with the draw alone, and what
+      dropping the second try costs (expected: level 13's spread across songs 0.67 -> 1.19, human 1.04).
+    - *Step 2, one retrain (about 3 h: 45 min preparing data on the processor, 76 min on the GPU, 30 min scoring,
+      the rest code and identity checks; disk +6 GB, 52 -> 46 GB free).* Training rows stretched over the whole
+      audio, unstepped half bars as "empty" (+9-12% half bars; `frames()` in `prep_fine.py` already reads past a
+      chart's ends); the start/end rule switched off (`fill_ends=song`, which exists); two more told numbers beside
+      the pace: the chart's busiest 2 seconds, and its quiet-fifth share. Each is a dial that can be swept after
+      training without another run, so one run tests all three unknowns: does it learn where charts begin and end;
+      does the peak number hold bursts; does the quiet number thin quiet parts.
+    - *Step 3, optional arms (80 min of GPU each).* A two-bar writer on the same data; a lean writer without style
+      code, release and sound-alike pointer.
+    - *Step 4, site (about 30 min).* Export with the match checks, browser timing, deploy. Without the second try the
+      site returns toward f9t's 7 s and 14 s.
+    - *Skye's time:* two play sessions of about 15 minutes.
+    - *Total:* about 6 hours for steps 0, 1, 2 and 4; each optional arm 80 minutes more.
+  - *What it does not cover:* hard levels on slow songs (human charters write almost none; a decision, not a
+    training question); arrows; the tempo grid.
+  - *What each outcome means:* step 2's writer starts within 2 s of the human chart on most test songs and its quiet
+    fifth over the whole audio falls from 72% toward 49% -> the start/end rule goes for good. The peak dial moves the
+    busiest 2 s -> bursts are handled by information; it does not -> a ceiling per level is the one rule to consider.
+    The quiet dial moves Skye's songs toward the sparse end -> taste is a setting; it does not -> a loudness rule is
+    Skye's call. Detector worse than f10d's 0.742 by more than its draws differ (0.030) with nothing gained -> not
+    adopted.
 ## Measuring mistakes made, so they are not repeated
 
 1. **The critic miscounted bar lines** (R8, 11-13). Positions read back from a written file were off by a hair, so

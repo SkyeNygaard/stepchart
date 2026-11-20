@@ -6266,6 +6266,16 @@ freeze lengths from h1) is not on the site.
     did not help (f7); (7) freezes that hear the song (h1 hears nothing; Skye wants holds through quiet stretches).
   - *Tested here and not worth repeating:* larger pretrained ears, more songs, longer training, a critic as part of
     the loss, one network for rhythm and arrows.
+- **Skye's choices among those ideas (11-20, ~2:20 pm), their words:** (1) "Makes sense to level the songs in the same
+  way. Same highest volume, scale things appropriately"; (2) "Add beat sureness, we have the number may as well pass
+  in"; (3) visible style numbers: "I generally prefer explicit things rather than hidden codes. This one is less clear
+  though" - held; (4) own-writing practice: "I really like this"; (5) part credit: "Worth trying, less hype"; (6) the
+  copy choice: "Not interested"; (7) freezes that hear: "I'm more leaning towards getting rid of freeze model anyway so
+  not interested in experimenting".
+  So next, in this order, one change a run where it can be had: levelled sound with the beat finder's sureness (the
+  beat input dropped for some training charts, so one network can be read with and without it), then own-writing
+  practice on top, then part credit. Writing a chart without the freeze-length model goes on the site's picker as a
+  method, for Skye to judge by play.
 ## Measuring mistakes made, so they are not repeated
 
 1. **The critic miscounted bar lines** (R8, 11-13). Positions read back from a written file were off by a hair, so

@@ -128,7 +128,7 @@ def timing_steps(mel, wav22, title, artist, music, meta, style="ddr_ac", seed=0,
     pack = PACK_INDEX.get(meta.get("pack"), 0)                    # the game release whose style is asked for
     events = audible(mel)                                         # (for the reported share of steps on a sound)
     wanted = [(int(meta["level_slots"][str(lv)]), int(lv)) for lv in (levels or meta["levels"])]     # (named difficulty 0-4, level number)
-    picked, info["style_code"] = yield from writer.rhythms(meta, wanted, grid, mel, seed, title, pack, style)
+    picked, info["style_code"] = yield from writer.rhythms(meta, wanted, grid, mel, seed, title, pack, style, beat=logits)
     picked.sort(key=lambda x: x[1])
     if not meta.get("ddr_intro"):                                 # no arrow before the player has had time to see the first one
         picked = [(sl, lv, tk[grid.time_at(tk / TICKS) >= READY], sm) for sl, lv, tk, sm in picked]

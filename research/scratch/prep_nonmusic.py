@@ -12,7 +12,8 @@ same spectrogram and bytes as the songs' (prep.logmel, 40 bands, 8 bits).
   scenes.json (what each scene is); examples/*.ogg (six scenes to listen to)
 fill.py with_insert cuts a made stretch out of one scene at the song's tempo. ESC-50's "clock_tick" is left out (a steady
 tick without music). Skye's own videos are never used here: they are the test.
-  python research/scratch/prep_nonmusic.py [scenes=120]"""
+  python research/scratch/prep_nonmusic.py [scenes=120]
+  python research/scratch/prep_nonmusic.py beats     stream_beats.npy [frames at 50 a second, 2] uint8: the beat finder on each scene (f13)"""
 import sys, csv, json, pathlib, subprocess, numpy as np
 from multiprocessing import Pool
 sys.path[:0] = ["src", "research/scratch"]
@@ -21,6 +22,7 @@ ROOT = pathlib.Path("data/nonmusic"); SR, LEN = 32000, 75
 KINDS = ("talk over a place", "talk", "a place", "near silence"); SHARE = (0.35, 0.20, 0.25, 0.20)
 bytes_of = lambda wav: np.clip(np.round((np.asarray(logmel(wav), np.float32).reshape(-1, 40, 2).mean(2) + 6.0) * (255 / 12.0)), 0, 255).astype(np.uint8)
 rms = lambda x: float(np.sqrt(np.mean(np.square(x)) + 1e-12))
+BEATS = "beats" in sys.argv[1:]; KEPT = {}      # "beats": only data/nonmusic/stream_beats.npy is written (the scenes are made again and must come out as stored)
 
 
 def hiss(n, g):                                                    # noise falling off with pitch, as a room or a tape has
@@ -59,7 +61,15 @@ def scene(job):
     x = np.asarray(x, np.float32)
     if (x != 0).any():                                             # to the loudness drawn for it, on the store's own scale
         b = bytes_of(x * (0.05 / rms(x))); gain = np.exp((music - level - b.mean()) * 12 / 255); x = x * (0.05 / rms(x)) * gain
-    return i, kind, float(level), bytes_of(x), x if i < 6 else None
+    beat = None
+    if BEATS:                                                      # the beat finder (small0) on the scene, as it runs on a song: its chances of a beat and of a bar start, 50 frames a second
+        import torch, scipy.signal
+        from beats import track_steps
+        from nets import drive, torch_runner
+        if "run" not in KEPT: torch.set_num_threads(1); KEPT["run"] = torch_runner(torch.device("cpu"), beats="small0")
+        logits = drive(track_steps(scipy.signal.resample_poly(x, 441, 640).astype(np.float32)), KEPT["run"])[0]
+        p = 1 / (1 + np.exp(-logits.astype(np.float32))); n50 = LEN * 50; beat = np.zeros((n50, 2), np.uint8); beat[:min(len(p), n50)] = np.round(p[:n50] * 255)
+    return i, kind, float(level), bytes_of(x), x if i < 6 else None, beat
 
 
 if __name__ == "__main__":
@@ -75,6 +85,12 @@ if __name__ == "__main__":
     jobs = [(i, KINDS[k], g.uniform(90, 170) if KINDS[k] == "near silence" else g.uniform(0, 68), music) for i, k in enumerate(kinds)]      # bytes under the music's median (68 = about 28 dB)
     with Pool(8) as pool: res = sorted(pool.imap_unordered(scene, jobs), key=lambda r: r[0])
     stream = np.concatenate([r[3] for r in res]); at = np.cumsum([0] + [len(r[3]) for r in res])
+    if BEATS:
+        assert np.array_equal(stream, np.load(ROOT / "stream.npy", mmap_mode="r")), "the scenes did not come out as stored"
+        np.save(ROOT / "stream_beats.npy", np.concatenate([r[5] for r in res]))
+        b = [r[5][:3500, 0].astype(np.float32).reshape(-1, 500).max(1).mean() / 255 for r in res]      # per scene: the surest beat per 10 s, averaged
+        for k in KINDS: print(f"  {k:18s} the beat finder's surest beat per 10 s, mean {np.mean([x for x, r in zip(b, res) if r[1] == k]):.2f}")
+        print("written stream_beats.npy (the stored stream reproduced byte for byte)"); sys.exit()
     np.save(ROOT / "stream.npy", stream); np.save(ROOT / "scenes.npy", np.array([[a, len(r[3])] for a, r in zip(at, res)], np.int64))
     json.dump([{"scene": r[0], "kind": r[1], "bytes under the music": round(r[2], 1), "mean byte": round(float(r[3].mean()), 1)} for r in res], open(ROOT / "scenes.json", "w"), indent=1)
     for k in KINDS:

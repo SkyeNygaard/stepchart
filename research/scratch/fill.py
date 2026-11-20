@@ -46,6 +46,9 @@ HEAR, BACK = (1, 0), (1, 1, 1, 0)       # TWO: how far each hearing layer reache
 def band(L, back, ahead, device):       # an attention mask: half bar i may look at j when -ahead <= i - j <= back
     d = torch.arange(L, device=device)[:, None] - torch.arange(L, device=device)[None]
     return torch.zeros(L, L, device=device).masked_fill((d > back) | (d < -ahead), float("-inf"))
+LEVEL = bool(os.environ.get("LEVEL"))   # f13 (11-20): every song's sound moved to one loudness (its loud parts to the training median: prep_level.py); kept in the saved file
+BEAT = bool(os.environ.get("BEAT"))     # f13: per half bar, the beat finder's sureness at its two beats and of a bar start (prep_beatfeat.py); not told for 15% of training charts (set by load())
+SELF = float(os.environ.get("SELF", 0)) # f14, training only: after 1,000 rounds, this share of the half bars a chart is continued from are the network's own draws, not the human's
 INSERT = float(os.environ.get("INSERT", 0))     # f11, training only: the chance that a chart is given a made stretch without music (data/nonmusic), empty in the chart
 EXTRAS = lambda: [k for k, on in (("tempo", TEMPO), ("dens", DENS), ("peak", PEAK), ("quiet", QUIET)) if on]     # the told numbers, in the order pack_rows appends them
 _BPM, _NPS = {}, {}
@@ -69,6 +72,15 @@ def nps_of(r):
 like_in = lambda m, s: m.likebin(((s[..., 0] * 10).floor().clamp(-1, 9) + 2).long() * (s[..., 1] > 0).long()) if LIKE else 0     # s: pack_rows' refsim (likeness, has one)
 
 
+_KEPT = {}
+def _LEVELS():
+    if "lv" not in _KEPT: _KEPT["lv"] = pickle.load(open(f"{DATA}/level.pkl", "rb"))
+    return _KEPT["lv"]
+def _BEATS():
+    if "bt" not in _KEPT: _KEPT["bt"] = pickle.load(open(f"{DATA}/beat.pkl", "rb"))
+    return _KEPT["bt"]
+
+
 def later_twin(twin, alike):
     """Per half bar: the later half bar that names it as its sound-alike (the most alike, if several), -1 if none; how alike."""
     twin = np.asarray(twin); o = np.argsort(alike, kind="stable"); o = o[twin[o] >= 0]; t2 = np.full(len(twin), -1, np.int64); a2 = np.zeros(len(twin), np.float32)
@@ -87,6 +99,8 @@ def prepare(rows):
         if DENS: r["ld"] = np.float32(np.log2(max(nps_of(r), 0.05) / 3.0))
         if PEAK: r["lp"] = np.float32(np.log2(max(r["peak"], 0.5) / 6.0))
         if QUIET: r["lq"] = np.float32(min(max(r["quiet"], 0.0), 1.5))
+        if LEVEL: r["gain"] = np.float32(_LEVELS()["ref"] - _LEVELS()["song"][r["song"]])
+        if BEAT: b = _BEATS().get(key(r)); r["beat"] = np.zeros((len(r["pat"]), 4), np.float32) if b is None else b.astype(np.float32) / 255
 
 
 _NM = {}
@@ -112,6 +126,10 @@ def with_insert(r, g, dyn):
     e = np.zeros((K, P + 3), np.float32)
     if r["below"][:, P].any(): e[:, P] = 1; e[:, P + 1] = 1; e[:, P + 2] = r["below"][:, P + 2].max()                      # the easier chart is there, and empty too
     q["below"] = cat(r["below"], e); q["ins"] = (j, K)
+    if BEAT:
+        if "nb" not in _NM: _NM["nb"] = np.load("data/nonmusic/stream_beats.npy", mmap_mode="r")      # the beat finder on the scenes, 50 frames a second, as bytes
+        import writer
+        q["beat"] = cat(r["beat"], writer.beat_feats(np.asarray(_NM["nb"][int(t0 * 50) - 4:int((t0 + K * hb) * 50) + 8], np.float32) / 255, 4 / 50 + np.arange(K) * hb, 4 / 50 + np.arange(K) * hb + hb / 2))
     if "span" in r: q["span"] = (r["span"][0] + (K if j <= r["span"][0] else 0), r["span"][1] + (K if r["span"][0] < j < r["span"][0] + r["span"][1] else 0))
     return q
 
@@ -143,13 +161,15 @@ def net():
         assert TEMPO; m.dens = torch.nn.Linear(1, 256)
     if PEAK: m.peak = torch.nn.Linear(1, 256)
     if QUIET: m.quiet = torch.nn.Linear(1, 256)
+    if BEAT: m.beat = torch.nn.Linear(4, 256)
+    m.feat.level = LEVEL
     return m.to(dev)
 
 
 def load(name):
     """The trained network `name`, ready to write; with the extra pointers if it was trained with them."""
-    global POINT, LTR, LIKE, TEMPO, DENS, PEAK, QUIET, LEAN, TWO
-    saved = torch.load(f"runs/{name}/best.pt", map_location="cpu", weights_only=False); ck = saved["model"]; LEAN, TWO = bool(saved.get("lean")), bool(saved.get("two")); POINT = any(k.startswith("more.") for k in ck); LTR = any(k.startswith("enc.") for k in ck); LIKE = any(k.startswith("likebin.") for k in ck); TEMPO = "tempo.weight" in ck; DENS = "dens.weight" in ck; PEAK = "peak.weight" in ck; QUIET = "quiet.weight" in ck
+    global POINT, LTR, LIKE, TEMPO, DENS, PEAK, QUIET, LEAN, TWO, LEVEL, BEAT
+    saved = torch.load(f"runs/{name}/best.pt", map_location="cpu", weights_only=False); ck = saved["model"]; LEAN, TWO, LEVEL, BEAT = bool(saved.get("lean")), bool(saved.get("two")), bool(saved.get("level")), "beat.weight" in ck; POINT = any(k.startswith("more.") for k in ck); LTR = any(k.startswith("enc.") for k in ck); LIKE = any(k.startswith("likebin.") for k in ck); TEMPO = "tempo.weight" in ck; DENS = "dens.weight" in ck; PEAK = "peak.weight" in ck; QUIET = "quiet.weight" in ck
     m = net(); m.load_state_dict(ck); m.eval(); return m
 
 
@@ -161,6 +181,7 @@ def run(m, x):
         for i, k in enumerate(ex): meta = meta + getattr(m, k)(x[len(x) - len(ex) + i][:, None])      # (added one after another, in f10d's order: tempo, then pace)
         meta = meta.unsqueeze(1)
         e = m.feat(x[0]) + m.pos(x[4]) + m.phase(x[5]) + meta; L = e.shape[1]
+        if BEAT: e = e + m.beat(m.feat.beat_in)
         if TWO:                                                     # two bars: each layer's reach limited (what lies past the chart's end is "no half bar", heard as such)
             for layer, w in zip(m.enc.layers, HEAR): e = layer(e, src_mask=band(L, w, w, e.device))
         else: e = m.enc(e, src_key_padding_mask=x[11])
@@ -187,6 +208,8 @@ def pack_rows(rows, toks, a0s, drop=None, code=None):
         n = min(len(r["tok"]) - a, L); idx = np.r_[r["idx"], 0.0]
         feat[i, :n, 0] = idx[a:a + n]; feat[i, :n, P] = idx[a + 1:a + n + 1]         # the store numbers of this half bar and the next (fine_lib.Front)
         feat[i, :n, 2 * P:] = 0 if (drop is not None and drop[i, 0]) else r["below"][a:a + n]
+        if LEVEL: feat[i, :n, 1] = r["gain"]                       # (slots 1-5 of a half bar's row were unused: the level shift, the beat finder's four numbers)
+        if BEAT and not (drop is not None and drop.shape[1] > 3 and drop[i, 3]): feat[i, :n, 2:6] = r["beat"][a:a + n]
         tok[i, :n] = np.r_[t[a - 1] if a else MASK, t[a:a + n - 1]] if LTR else t[a:a + n]; pad[i, :n] = False      # LTR: what the network is shown at a half bar is the one before it
         tw = r["twin"][a:a + n]; has = tw >= a                    # the earlier half bar that sounds most alike, if it lies inside the window
         ref[i, :n] = np.where(has, t[np.maximum(tw, 0)], NONE); refsim[i, :n] = np.stack([r["alike"][a:a + n] * has, has], 1)
@@ -210,14 +233,21 @@ def train(name, steps):
     print(f"{len(tr)} training charts of {len({r['song'] for r in tr})} songs", flush=True); prepare(tr); prepare(va)
     torch.manual_seed(0); m = net(); rng = np.random.default_rng(0); w = np.array([r["q"] for r in tr]); w = w / w.sum(); bits = BITS.to(dev); batch = int(os.environ.get("BATCH", 32))
     opt = torch.optim.AdamW(m.parameters(), lr=5e-4, weight_decay=0.05); sched = torch.optim.lr_scheduler.OneCycleLR(opt, 5e-4, total_steps=steps, pct_start=0.05)
-    blank = np.zeros((0, fine_lib.S + 2 * fine_lib.M, 40), np.uint8)
+    blank = np.zeros((0, fine_lib.S + 2 * fine_lib.M, 40), np.uint8); now = [0]
     def loss_of(rows, g, share, inside=False):                    # inside: count only the half bars of the human's own chart (whole-song rows: as the earlier networks were scored)
         if m.training and INSERT:
             dyn = []; rows = [with_insert(r, g, dyn) if g.random() < INSERT else r for r in rows]; fine_lib.dynamic(np.concatenate(dyn) if dyn else blank)
         a0 = [int(g.integers(0, max(len(r["tok"]) - CTX, 0) + 1)) if m.training else 0 for r in rows]
         hide = [np.ones(len(r["tok"]), bool) if LTR else g.random(len(r["tok"])) < s for r, s in zip(rows, share)]      # LTR: every half bar is guessed from those before it
-        drop = np.stack([g.random(len(rows)) < 0.3, g.random(len(rows)) < 0.25, g.random(len(rows)) < 0.15], 1) if m.training else None      # as bars.train: the easier chart, the release, the style
+        drop = np.stack([g.random(len(rows)) < 0.3, g.random(len(rows)) < 0.25, g.random(len(rows)) < 0.15, g.random(len(rows)) < 0.15], 1) if m.training else None      # as bars.train: the easier chart, the release, the style; and the beat finder's numbers
         x = pack_rows(rows, [r["tok"] if LTR else np.where(h, MASK, r["tok"]) for r, h in zip(rows, hide)], a0, drop); L = x[1].shape[1]
+        if m.training and SELF and LTR and now[0] > 1000:           # own-writing practice: a draw for every half bar given the human's chart before it, then the chart is continued from a mix
+            with torch.no_grad():
+                lg0 = run(m, x); lg0[..., 0] = -1e9; draw = (lg0 - torch.log(-torch.log(torch.rand_like(lg0).clamp_min(1e-9)))).argmax(-1).cpu().numpy()
+            mixed = []
+            for i, (r, a) in enumerate(zip(rows, a0)):
+                t = r["tok"].copy(); n = min(len(t) - a, L); t[a:a + n] = np.where(g.random(n) < SELF, draw[i, :n], t[a:a + n]); mixed.append(t)
+            x = pack_rows(rows, mixed, a0, drop)
         tgt = np.zeros((len(rows), L), np.int64); hid = np.zeros((len(rows), L), np.float32)
         for i, (r, h, a) in enumerate(zip(rows, hide, a0)):
             n = min(len(r["tok"]) - a, L); tgt[i, :n] = r["tok"][a:a + n]; hid[i, :n] = h[a:a + n]
@@ -246,6 +276,7 @@ def train(name, steps):
         return f"outside the human's chart left empty {100 * c[0] / max(c[1], 1):.1f}% | made stretches without music left empty {100 * c[4] / max(c[5], 1):.1f}% | the human's steps left empty by mistake {100 * c[2] / max(c[3], 1):.2f}%"
     best, run_l, t0 = 1e9, 0.0, time.time(); out = pathlib.Path("runs") / name; out.mkdir(exist_ok=True)
     for step in range(1, steps + 1):
+        now[0] = step
         rows = [tr[i] for i in rng.choice(len(tr), batch, p=w)]; l, job, _ = loss_of(rows, rng, rng.uniform(0.05, 1.0, len(rows)))
         opt.zero_grad(set_to_none=True); (l + 0.5 * job).backward(); torch.nn.utils.clip_grad_norm_(m.parameters(), 1.0); opt.step(); sched.step()
         run_l = l.item() if step == 1 else 0.98 * run_l + 0.02 * l.item()
@@ -259,7 +290,7 @@ def train(name, steps):
             print(f"step {step} train {run_l:.3f} | validation, hidden half bars guessed exactly: 15% hidden {100 * res[0.15][2]:.1f}%, half {100 * res[0.5][2]:.1f}% (choices {math.exp(v):.2f}), all {100 * res[1.0][2]:.1f}% | "
                   f"second job {res[0.5][1] / P:.3f} a position | {(time.time() - t0) / step:.2f} s/step" + ro, flush=True)
             if v < best:
-                best = v; torch.save({"model": m.state_dict(), "step": step, "val": v, "lean": LEAN, "two": TWO}, out / "best.pt")
+                best = v; torch.save({"model": m.state_dict(), "step": step, "val": v, "lean": LEAN, "two": TWO, "level": _LEVELS()["ref"] if LEVEL else None, "self": SELF}, out / "best.pt")
     ck = torch.load(out / "best.pt", map_location="cpu", weights_only=False); m.load_state_dict(ck["model"]); m.eval()
     for r in va: r["feats"] = r["idx"][:, None, None]
     mine, theirs, n = fine_lib.hearing(m, va, dev)

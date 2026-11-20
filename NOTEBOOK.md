@@ -6139,6 +6139,67 @@ freeze lengths from h1) is not on the site.
     examples (speech, everyday sounds, silence spliced into training songs, chart empty there). Asked of Skye, not
     yet answered: downloading LibriSpeech dev-clean (read speech, about 340 MB) and ESC-50 (everyday sounds, about
     600 MB, non-commercial licence) as the source; the 23 videos stay test-only.
+- **f11: the writer trained on whole songs, with made stretches without music and two more told numbers (11-20;
+  written before the run). Skye: "Yeah go ahead and download them. Make training examples. I am more into training than
+  re-evaluating things, can we get everything ready to run the next training. You can start one after this work is
+  done."**
+  - *Built for it (all checked before the run):*
+    - `research/scratch/prep_whole.py` -> `data/bars48w` (6.3 GB): all 23,568 charts' rows now cover the whole audio
+      on the chart's own grid; 311,778 unstepped half bars added to 3,156,926 (9.9%: intros, endings), as the empty
+      rhythm. Every old row comes out unchanged inside its new one (asserted). The sound of the old half bars is byte
+      for byte the same in 22,626 rows; in 942 (4%) up to 1.4% of bytes differ, where a chart shares another chart's
+      slices a frame apart, as the old store allowed. Per row also: sound-alike pointers over the whole song (as the
+      writer works them out when it writes a whole song), the chart's busiest 2 seconds, its quiet-fifth share.
+    - Downloads (Skye's yes): LibriSpeech dev-clean, 337,926,286 bytes (openslr.org/12, CC BY 4.0); ESC-50,
+      645,695,005 bytes (github.com/karolpiczak/ESC-50, CC BY-NC: non-commercial). `data/nonmusic`, 2.1 GB unpacked.
+    - `research/scratch/prep_nonmusic.py` -> `data/nonmusic/stream.npy`: 150 minutes in 120 scenes of 75 s, mixed as
+      waveforms and turned into the songs' own 40-band bytes: 40 "talk over a place", 24 "talk", 30 "a place", 26
+      "near silence". Loudness drawn from the music's median (mean byte 181) down to about 28 dB under it (scenes
+      113-181), near silence 0-79. Six scenes to listen to in `data/nonmusic/examples`. ESC-50's clock tick left out.
+      *Known weakness:* the speech is 16 kHz, so nothing of it lies above 8 kHz (the top eighth of the bands); real
+      video sound does. 40 of the 64 talk scenes carry full-band everyday sound over it; the others only a hiss.
+    - `fill.py`: `WHOLE=1` (the new rows); `INSERT=0.5` (a training chart gets, half the time, one made stretch
+      without music of 1-24 bars at a bar line anywhere from before its first half bar to after its last, cut from a
+      scene at the song's tempo; its rhythm is the empty one, in the chart and in the easier chart it is shown; the
+      told pace stays the chart's own); `PEAK=1`, `QUIET=1` (two numbers per chart beside tempo and pace).
+      Validation is counted inside the human's chart, so it compares with f10d's, plus three readouts with the human
+      chart in view: first choice empty outside the human's chart, in made stretches (192 validation charts, fixed),
+      and where the human stepped.
+    - `src/writer.py`, `src/export_onnx.py`: the two numbers are passed when the network has them (meta `level_peak`,
+      `fill_quiet`), and meta `fill_cool` leans the draw toward likely rhythms; unset, nothing changes. *Identity:*
+      one video (mazie, 2:04, all 19 levels) written with today's settings before and after the edit: the same .sm,
+      78,683 bytes.
+    - *Trials:* 40 rounds on the processor without inserts, 60 rounds on the GPU with them (0.61 s a round with the
+      validation; after 60 rounds: outside the human's chart left empty 95.0%, made stretches 94.6%, the human's steps
+      left empty by mistake 7.9% - the readouts work; the network is nowhere yet).
+    - *f10d on the same readout (its own validation rows):* first choice exactly the human's half bar 72.8% (its
+      known figure, so the readout is right), the human's steps left empty by mistake **2.17%**.
+  - *What runs:* `WHOLE=1 INSERT=0.5 PEAK=1 QUIET=1` added to f10d's recipe exactly (`DENS=1 TEMPO=1 GRID=48 LTR=1
+    POINT=1 WIDE=1`, 12,000 rounds of 32 charts, same seed) -> `runs/f11`, log `runs/train_f11.log`
+    (`research/scratch/queue108.sh`, detached). The round kept is the best inside-the-chart validation, as before.
+  - *Why:* Skye's videos have stretches that are not music; no training song had any, and no training row had even
+    an unstepped intro. Skye chose made examples over a rule. The two numbers put Skye's other complaints (bursts,
+    quiet parts) in reach as settings learned from human charts, with no second try.
+  - *Pass marks, in the training log (first look):* (1) inside the human's chart, no more than 2.65 equally likely
+    rhythms per half bar (f10d 2.60) - else the new work cost it rhythm skill; (2) made stretches left empty at least
+    90%; (3) outside the human's chart left empty at least 80%; (4) the human's steps left empty by mistake no more
+    than 2.7% (f10d 2.17 + 0.5) - else it has learned to rest in music.
+  - *Pass marks, after the run (the charts it writes; `fill_ends=song`, no second try, plain draw; every candidate
+    scored in one sitting with the old pipeline, f6 of 6:50 pm on 11-17 and f10d today):* (5) on the 62 test songs
+    the first step within 2 s of the human's at the median (f10d 6.2 s early) and steps outside the human's span no
+    more than 2% of all (f10d 4.8%, old pipeline 0.4%); (6) detector no worse than f10d's 0.742 by more than 0.030,
+    overlap not under 0.705; (7) on Skye's 23 videos at level 13, in the 30 "no beat" candidates (Skye's marks replace
+    them when they come): median pace no more than 10% of the chart's (f10d 18%) and no more than 2 at half pace or
+    over (f10d 7), while steps outside all candidates stay within 5% of f10d's - music is not emptied; (8) the told
+    numbers are obeyed: asking for a busiest-2-seconds pace 30% lower lowers the written one by at least 15%; asking
+    for a quiet share of 0.1 instead of 0.5 lowers the written one by at least a third.
+  - *What each outcome means:* 1-4 pass -> on to 5-8. 1 fails -> report; f10d stays, and the inserts or the numbers
+    are tried one at a time. 2 fails -> made examples are not learned as given (louder speech? the 8 kHz cue?) -
+    look at which scenes. 5 passes -> the start/end rule goes for good. 7 fails with 2 passed -> made examples do
+    not carry over to real videos: the beat finder's sureness as an input is next, or other example sound. 8 fails
+    for a number -> that number is not a usable setting; bursts would need a ceiling, quiet parts a rule (Skye's
+    call). Nothing ships before Skye plays it.
+  - *Cost:* about 80 minutes of GPU (0.40 s a round as f10d), 37 MB. Disk 45 GB free.
 ## Measuring mistakes made, so they are not repeated
 
 1. **The critic miscounted bar lines** (R8, 11-13). Positions read back from a written file were off by a hair, so

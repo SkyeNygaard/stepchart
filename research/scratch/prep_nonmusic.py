@@ -77,9 +77,11 @@ if __name__ == "__main__":
     stream = np.concatenate([r[3] for r in res]); at = np.cumsum([0] + [len(r[3]) for r in res])
     np.save(ROOT / "stream.npy", stream); np.save(ROOT / "scenes.npy", np.array([[a, len(r[3])] for a, r in zip(at, res)], np.int64))
     json.dump([{"scene": r[0], "kind": r[1], "bytes under the music": round(r[2], 1), "mean byte": round(float(r[3].mean()), 1)} for r in res], open(ROOT / "scenes.json", "w"), indent=1)
-    import soundfile as sf
-    (ROOT / "examples").mkdir(exist_ok=True)
-    for r in res[:6]: sf.write(str(ROOT / "examples" / f"{r[0]:02d} {r[1]}.ogg"), np.clip(r[4], -1, 1), SR, format="OGG", subtype="VORBIS")
     for k in KINDS:
         m = [r[3].mean() for r in res if r[1] == k]; print(f"  {k:18s} {len(m):3d} scenes, mean byte {np.mean(m):5.1f} (lowest {np.min(m):.0f}, highest {np.max(m):.0f})")
-    print(f"written {ROOT}/stream.npy: {len(stream) / 6000:.0f} minutes in {len(res)} scenes, {stream.nbytes / 1e6:.0f} MB")
+    print(f"written {ROOT}/stream.npy: {len(stream) / 6000:.0f} minutes in {len(res)} scenes, {stream.nbytes / 1e6:.0f} MB", flush=True)
+    import soundfile as sf
+    (ROOT / "examples").mkdir(exist_ok=True)
+    for r in res[:6]:                                              # one second at a time: libsndfile dies on a long Ogg written at once (as src/generate.py notes)
+        with sf.SoundFile(str(ROOT / "examples" / f"{r[0]:02d} {r[1]}.ogg"), "w", SR, 1, format="OGG", subtype="VORBIS") as f:
+            for a in range(0, len(r[4]), SR): f.write(np.clip(r[4][a:a + SR], -1, 1))

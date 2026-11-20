@@ -23,6 +23,7 @@ print(f"round kept: {step}")
 for name, ok, val in marks: print(f"  mark {name}: {'PASS' if ok else 'FAIL'} - {val}")
 sys.exit(0 if all(ok for _, ok, _ in marks) else 1)
 P
+cp runs/f10d/writer.npz runs/f11/writer.npz      # the rhythm stock and style tables: the same stock and training charts as f10d (research/scratch/writer_data.py made f10d's)
 keep=runs/endtoend_val_keep109.json; cp runs/endtoend_val.json $keep
 LP=$(.venv/bin/python -c "import json; print(json.dumps(json.load(open('runs/meta_f11.json'))['level_peak']))")
 kept() { tag=$1; mv runs/endtoend_val.json runs/endtoend_val_t2_$tag.json; rm -rf runs/eval_${tag}_val; mv songs_eval runs/eval_${tag}_val; echo "$tag done $(date +%H:%M:%S)"; }

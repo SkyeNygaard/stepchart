@@ -6217,6 +6217,35 @@ freeze lengths from h1) is not on the site.
     strengths - each needs Skye's play; (B) one training run each: a lean writer told only tempo, pace, busiest 2 s,
     quiet share and family (no level number, difficulty, style code, release, easier chart, pointers or place), and
     the same hearing and remembering only two bars; (C) the beat grid found again after a break (no training).
+- **f12l and f12t: two leaner writers (11-20, ~2:05 pm; written before they run). Skye: "Queue the lean runs, I want to be
+  able to test different models. Build out things on website so when the training is done I can select and compare
+  different methods and see what happens. Which is the most fun."**
+  - *What:* f11's recipe exactly (whole songs, made stretches without music at 0.5, tempo, pace, busiest 2 s, quiet
+    share; 12,000 rounds, same seed), with less told.
+    **f12l (`LEAN=1`):** the network is given the sound, the half bar it wrote before, which half of the bar it is in,
+    the family (arcade, home, ITG, fan), and the four numbers. Not given: the level number, the difficulty name, the
+    style code, the release, the easier chart, the sound-alike half bar and how alike, the bar before, the place in
+    the song, the place in a four-bar cycle. (The inputs stay in the network and are fed one fixed value, so nothing
+    else differs.)
+    **f12t (`LEAN=1 TWO=1`):** the same, and each half bar hears only the half bar before it, itself and the two after
+    (two bars), and builds on what it wrote in the three half bars before (hearing layers reach 1 and 0 half bars a
+    layer, writing layers 1, 1, 1, 0 back).
+  - *Why:* Skye asked twice for less forced in and for two bars at a time, and wants to play the versions side by
+    side. f12l against f11 shows what everything dropped was buying; f12t against f12l shows what hearing and
+    remembering more than two bars buys. One thing changes at each step.
+  - *Trials:* 40 rounds on the processor with both switches: runs, no bad numbers, loss falling.
+  - *Pass marks:* the count "equally likely rhythms inside the human's chart" is NOT a mark here: f11 is shown the
+    human's own easier chart when it is counted, and these are not, so it will read worse without meaning worse
+    charts. In the training log: made stretches left empty at least 90%, outside the human's chart at least 80%, the
+    human's steps left empty by mistake no more than f11's at its kept round plus 0.5 points. On written charts, each
+    against f11 scored in the same sitting: detector not worse by more than 0.030, overlap not lower by more than
+    0.006, Skye's videos as mark 7. Reported, not marks: how much of a chart reappears in the next harder chart of the
+    song (these writers no longer see the easier chart), and levels of a song out of order.
+  - *What each outcome means:* f12l level with f11 -> the nine dropped inputs go, and the writer and site get
+    simpler. Worse on the detector but as much fun to Skye -> Skye's call (the detector has misled before). f12t level
+    with f12l -> two bars are enough and the long view was not needed; f12t worse where f12l is not -> the long view
+    earns its place. Either way Skye plays all of them on the site.
+  - *Cost:* about 80 minutes of GPU each, one after the other, after f11's checks (queue110); 37 MB each.
 ## Measuring mistakes made, so they are not repeated
 
 1. **The critic miscounted bar lines** (R8, 11-13). Positions read back from a written file were off by a hair, so

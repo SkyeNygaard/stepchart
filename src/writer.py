@@ -114,8 +114,8 @@ def rhythms(meta, wanted, grid, mel, seed, title, pack, style):
             code = style_for(d, STYLES[style], slot, level, np.random.default_rng([seed, crc, level, 1]))
         ok = (fr >= first) & (fr <= last)     # inside the chart (Beginner quarter notes and Easy eighths only went on 11-19: off, ours were nearer human charts)
         c = dict(twin=twin, alike=alike, allowed=bits(ok), slot=slot, meter=level, pack=pack, fam=STYLES[style], code=code, b0=u0, tempo=lt,
-                 dens=np.log2(meta["level_nps"][str(level)] / 3.0),      # f10d: the level's typical steps a second (human arcade median), whatever the tempo
-                 peak=np.log2(meta.get("level_peak", {}).get(str(level), 6.0) / 6.0), quiet=float(meta.get("fill_quiet", 0.5)), cool=meta.get("fill_cool"),      # f11; the draw
+                 dens=np.log2(meta["level_nps"][str(level)] * meta.get("pace_scale", 1.0) / 3.0),      # f10d: the level's typical steps a second (human arcade median), whatever the tempo; "pace_scale" 0.9 = a tenth lighter
+                 peak=np.log2(meta.get("level_peak", {}).get(str(level), 6.0) * meta.get("pace_scale", 1.0) / 6.0), quiet=float(meta.get("fill_quiet", 0.5)), cool=meta.get("fill_cool"),      # f11; the draw
                  below=np.zeros((nu, P + 3), np.float32) if prev is None else bars.below_feats(prev[0], u0, prev[1], nu, u0, P))
         on = lambda pat: tick[((pat[:, None] >> np.arange(P)) & 1).astype(bool).ravel()]
         pat = yield from write(c, table, [seed, crc, level], d); want = meta["level_nps"][str(level)]

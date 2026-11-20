@@ -40,6 +40,12 @@ TEMPO = bool(os.environ.get("TEMPO"))   # f8 (11-18): told the song's tempo, log
 DENS = bool(os.environ.get("DENS"))     # f10d (11-19): told the chart's steps a second, log2(nps / 3), one number per chart; needs TEMPO (set by load())
 PEAK = bool(os.environ.get("PEAK"))     # f11 (11-20): told the chart's busiest 2 seconds, log2(steps a second / 6), one number per chart (set by load())
 QUIET = bool(os.environ.get("QUIET"))   # f11: told how sparse the chart is in the song's quietest fifth - its pace there as a share of its own, 0-1.5 (set by load())
+LEAN = bool(os.environ.get("LEAN"))     # f12 (11-20): told only tempo, pace, busiest 2 s, quiet share and family; no level, difficulty, style code, release, easier chart, pointers or place (kept in the saved file; set by load())
+TWO = bool(os.environ.get("TWO"))       # f12t: each half bar hears only itself, the one before and the two after, and builds on what was written in the three before it (two bars each way; kept in the saved file)
+HEAR, BACK = (1, 0), (1, 1, 1, 0)       # TWO: how far each hearing layer reaches either side, and each writing layer back, in half bars
+def band(L, back, ahead, device):       # an attention mask: half bar i may look at j when -ahead <= i - j <= back
+    d = torch.arange(L, device=device)[:, None] - torch.arange(L, device=device)[None]
+    return torch.zeros(L, L, device=device).masked_fill((d > back) | (d < -ahead), float("-inf"))
 INSERT = float(os.environ.get("INSERT", 0))     # f11, training only: the chance that a chart is given a made stretch without music (data/nonmusic), empty in the chart
 EXTRAS = lambda: [k for k, on in (("tempo", TEMPO), ("dens", DENS), ("peak", PEAK), ("quiet", QUIET)) if on]     # the told numbers, in the order pack_rows appends them
 _BPM, _NPS = {}, {}
@@ -142,8 +148,8 @@ def net():
 
 def load(name):
     """The trained network `name`, ready to write; with the extra pointers if it was trained with them."""
-    global POINT, LTR, LIKE, TEMPO, DENS, PEAK, QUIET
-    ck = torch.load(f"runs/{name}/best.pt", map_location="cpu", weights_only=False)["model"]; POINT = any(k.startswith("more.") for k in ck); LTR = any(k.startswith("enc.") for k in ck); LIKE = any(k.startswith("likebin.") for k in ck); TEMPO = "tempo.weight" in ck; DENS = "dens.weight" in ck; PEAK = "peak.weight" in ck; QUIET = "quiet.weight" in ck
+    global POINT, LTR, LIKE, TEMPO, DENS, PEAK, QUIET, LEAN, TWO
+    saved = torch.load(f"runs/{name}/best.pt", map_location="cpu", weights_only=False); ck = saved["model"]; LEAN, TWO = bool(saved.get("lean")), bool(saved.get("two")); POINT = any(k.startswith("more.") for k in ck); LTR = any(k.startswith("enc.") for k in ck); LIKE = any(k.startswith("likebin.") for k in ck); TEMPO = "tempo.weight" in ck; DENS = "dens.weight" in ck; PEAK = "peak.weight" in ck; QUIET = "quiet.weight" in ck
     m = net(); m.load_state_dict(ck); m.eval(); return m
 
 
@@ -154,9 +160,16 @@ def run(m, x):
         meta = m.slot(x[6]) + m.meter(x[7]) + m.pack(x[8]) + m.fam(x[9]) + m.code(x[10]); ex = EXTRAS()
         for i, k in enumerate(ex): meta = meta + getattr(m, k)(x[len(x) - len(ex) + i][:, None])      # (added one after another, in f10d's order: tempo, then pace)
         meta = meta.unsqueeze(1)
-        h = m.enc(m.feat(x[0]) + m.pos(x[4]) + m.phase(x[5]) + meta, src_key_padding_mask=x[11]) + m.prev(x[1]) + m.ref(x[2]) + m.refsim(x[3]) + like_in(m, x[3])
+        e = m.feat(x[0]) + m.pos(x[4]) + m.phase(x[5]) + meta; L = e.shape[1]
+        if TWO:                                                     # two bars: each layer's reach limited (what lies past the chart's end is "no half bar", heard as such)
+            for layer, w in zip(m.enc.layers, HEAR): e = layer(e, src_mask=band(L, w, w, e.device))
+        else: e = m.enc(e, src_key_padding_mask=x[11])
+        h = e + m.prev(x[1]) + m.ref(x[2]) + m.refsim(x[3]) + like_in(m, x[3])
         if POINT: h = h + m.more[0](x[12])
-        L = h.shape[1]; return m.out(m.norm(m.tf(h, mask=torch.triu(torch.full((L, L), float("-inf"), device=h.device), 1))))    # (padding lies after the chart: never looked at)
+        if TWO:
+            for layer, k in zip(m.tf.layers, BACK): h = layer(h, src_mask=band(L, k, 0, h.device))
+            return m.out(m.norm(h))
+        return m.out(m.norm(m.tf(h, mask=torch.triu(torch.full((L, L), float("-inf"), device=h.device), 1))))    # (padding lies after the chart: never looked at)
     h = m.feat(x[0]) + m.prev(x[1]) + m.ref(x[2]) + m.refsim(x[3]) + like_in(m, x[3]) + m.pos(x[4]) + m.phase(x[5])
     if POINT:
         h = h + m.more[0](x[12]) + m.more[1](x[13]) + m.more[2](x[14]) + m.sim2(x[15])
@@ -183,6 +196,8 @@ def pack_rows(rows, toks, a0s, drop=None, code=None):
             bef[i, :n] = at(j - 2, j - 2 >= a)
             if not LTR: aft[i, :n] = at(j + 2, j + 2 < a + n); ref2[i, :n] = at(t2, has2); sim2[i, :n] = np.stack([r["alike2"][a:a + n] * has2, has2], 1)    # (nothing later is ever shown to a left-to-right network)
         meta[:, i] = [r["slot"], r["meter"], 0 if (drop is not None and drop[i, 1]) else r["pack"], r["style"], 0 if (drop is not None and drop[i, 2]) else r["code"] if code is None else code[i]]
+    if LEAN:                                                        # nothing told but the family (and tempo, pace, peak, quiet below); which half of the bar, not which bar of four
+        feat[..., 2 * P:] = 0; ref[:] = NONE; refsim[:] = 0; pos[:] = 0; phase %= 2; meta[[0, 1, 2, 4]] = 0; bef[:] = NONE; aft[:] = NONE; ref2[:] = NONE; sim2[:] = 0
     ten = lambda z: torch.from_numpy(z).to(dev)
     return [ten(feat), ten(tok), ten(ref), ten(refsim), ten(pos), ten(phase)] + [ten(z) for z in meta] + [ten(pad)] + ([ten(bef), ten(aft), ten(ref2), ten(sim2)] if POINT else []) + \
         [ten(np.array([r[{"tempo": "lt", "dens": "ld", "peak": "lp", "quiet": "lq"}[k]] for r in rows], np.float32)) for k in EXTRAS()]
@@ -191,6 +206,7 @@ def pack_rows(rows, toks, a0s, drop=None, code=None):
 def train(name, steps):
     wide = bool(os.environ.get("WIDE")); fine_lib.use(("val", "train", "extra") if wide else ("val", "train"))     # WIDE=1: and the songs only the wider set has
     tr, va = (pickle.load(open(f"{DATA}/{s}.pkl", "rb")) for s in ("train", "val")); tr = tr + (pickle.load(open(f"{DATA}/extra.pkl", "rb")) if wide else [])
+    va = va[:int(os.environ.get("VALN", len(va)))]                 # (VALN: fewer validation charts, for a quick trial)
     print(f"{len(tr)} training charts of {len({r['song'] for r in tr})} songs", flush=True); prepare(tr); prepare(va)
     torch.manual_seed(0); m = net(); rng = np.random.default_rng(0); w = np.array([r["q"] for r in tr]); w = w / w.sum(); bits = BITS.to(dev); batch = int(os.environ.get("BATCH", 32))
     opt = torch.optim.AdamW(m.parameters(), lr=5e-4, weight_decay=0.05); sched = torch.optim.lr_scheduler.OneCycleLR(opt, 5e-4, total_steps=steps, pct_start=0.05)
@@ -243,7 +259,7 @@ def train(name, steps):
             print(f"step {step} train {run_l:.3f} | validation, hidden half bars guessed exactly: 15% hidden {100 * res[0.15][2]:.1f}%, half {100 * res[0.5][2]:.1f}% (choices {math.exp(v):.2f}), all {100 * res[1.0][2]:.1f}% | "
                   f"second job {res[0.5][1] / P:.3f} a position | {(time.time() - t0) / step:.2f} s/step" + ro, flush=True)
             if v < best:
-                best = v; torch.save({"model": m.state_dict(), "step": step, "val": v}, out / "best.pt")
+                best = v; torch.save({"model": m.state_dict(), "step": step, "val": v, "lean": LEAN, "two": TWO}, out / "best.pt")
     ck = torch.load(out / "best.pt", map_location="cpu", weights_only=False); m.load_state_dict(ck["model"]); m.eval()
     for r in va: r["feats"] = r["idx"][:, None, None]
     mine, theirs, n = fine_lib.hearing(m, va, dev)

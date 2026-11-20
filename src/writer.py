@@ -23,6 +23,7 @@ CTX, S, M, E = 256, 96, 4, 32                 # half bars per window; sound slic
 # Positions per half bar: 24 (12 a beat; f6) or 48 (24 a beat: 32nds and 48ths too; 11-18), read from the network's files
 # (writer.npz "P"); the easier chart's inputs per half bar are P + 3 (bars.below_feats).
 FILL_SEQ = ("e", "prev", "ref", "refsim", "bef")
+TWO_HEAR, TWO_BACK = (1, 0), (1, 1, 1, 0)       # the two-bar writer (f12t): each hearing layer's reach either side, each writing layer's reach back, in half bars
 _DATA, _NETS = {}, {}
 
 
@@ -53,6 +54,8 @@ def write(c, table, seed, d):
     meter, pack, fam, code, b0 (the first half bar's number in the song)."""
     V = len(d["vocab"]); MASK, NONE = V, V + 1; n = len(c["twin"]); toks = np.full(n, MASK, np.int64); g = np.random.default_rng(seed)
     told = {k: np.array([c[k]], np.int64) for k in ("slot", "meter", "pack", "fam", "code")}
+    lean = bool(d.get("lean", 0))                                  # f12 (11-20): a lean network is told the family and the numbers below, nothing else (writer.npz says which it is)
+    if lean: told.update({k: np.zeros(1, np.int64) for k in ("slot", "meter", "pack", "code")})
     told["tempo"] = np.array([c["tempo"]], np.float32)             # f8: log2(BPM / 150); networks without the input never read it
     told["dens"] = np.array([c["dens"]], np.float32)               # f10d (11-19): log2(steps a second / 3); likewise
     told["peak"] = np.array([c["peak"]], np.float32)               # f11 (11-20): log2(steps a second in the busiest 2 s / 6); likewise
@@ -62,12 +65,14 @@ def write(c, table, seed, d):
         w = min(n - a, CTX); idx = np.zeros(CTX + 1, np.int64); idx[:w] = np.arange(a + 1, a + w + 1); idx[CTX] = a + CTX + 1 if a + CTX < n else 0
         below, pos, phase, pad = np.zeros((1, CTX, c["below"].shape[1]), np.float32), np.zeros((1, CTX), np.int64), np.zeros((1, CTX), np.int64), np.ones((1, CTX), np.float32)
         below[0, :w] = c["below"][a:a + w]; pos[0, :w] = np.minimum(np.arange(a, a + w), 255); phase[0, :w] = (c["b0"] + np.arange(a, a + w)) % 8; pad[0, :w] = 0
+        if lean: below[:] = 0; pos[:] = 0; phase %= 2             # no easier chart, no place in the song; which half of the bar only
         e = (yield "fill_enc", dict(told, heard=table[idx][None], below=below, pos=pos, phase=phase, pad=pad))[0]; es.append(e[0, :w])
         prev, ref, bef = (np.full((1, w), NONE, np.int64) for _ in range(3)); refsim = np.zeros((1, w, 2), np.float32)
         for k in range(w):                                         # a half bar's inputs: only half bars written before it
             j = a + k; tw = int(c["twin"][j]); has = tw >= a
             prev[0, k] = toks[j - 1] if j else MASK; ref[0, k] = toks[tw] if has else NONE; bef[0, k] = toks[j - 2] if j - 2 >= a else NONE
             refsim[0, k] = (np.float32(c["alike"][j]) * has, has)
+            if lean: ref[0, k] = NONE; bef[0, k] = NONE; refsim[0, k] = 0      # no pointers to other half bars
             s = (yield "fill_step", {"e": e[:, :k + 1], "prev": prev[:, :k + 1], "ref": ref[:, :k + 1], "refsim": refsim[:, :k + 1], "bef": bef[:, :k + 1],
                                      "level": told["meter"]})[0][0].astype(np.float64)
             s[0] = -1e9                                            # the stock's "other" rhythm (bars.OTHER) is never written
@@ -173,10 +178,10 @@ def load(name):
     if name not in _NETS:
         import torch
         from place3 import PACK_INDEX
-        ck = torch.load(f"runs/{name}/best.pt", map_location="cpu", weights_only=False)["model"]
+        saved = torch.load(f"runs/{name}/best.pt", map_location="cpu", weights_only=False); ck = saved["model"]
         arr = {k[4:]: v for k, v in ck.items() if k.startswith("arr.")}; ck = {k: v for k, v in ck.items() if not k.startswith("arr.")}   # a combined model's arrow part
         m = build(ck["out.weight"].shape[0], len(PACK_INDEX), any(k.startswith("more.") for k in ck), any(k.startswith("likebin.") for k in ck), "tempo.weight" in ck, ck["feat.where.weight"].shape[0], "dens.weight" in ck, "peak.weight" in ck, "quiet.weight" in ck)
-        m.load_state_dict(ck)
+        m.load_state_dict(ck); m.two = bool(saved.get("two"))       # f12t: hears and builds on two bars only (TWO in research/scratch/fill.py)
         if arr:
             from arrows import ArrowPart
             m.arr = ArrowPart(); m.arr.load_state_dict(arr)
@@ -190,7 +195,12 @@ def enc(m, heard, below, pos, phase, slot, meter, pack, fam, code, pad, tempo=No
     L = heard.shape[1] - 1
     told = (m.slot(slot) + m.meter(meter) + m.pack(pack) + m.fam(fam) + m.code(code) + (m.tempo(tempo[:, None]) if hasattr(m, "tempo") else 0) +
             (m.dens(dens[:, None]) if hasattr(m, "dens") else 0) + (m.peak(peak[:, None]) if hasattr(m, "peak") else 0) + (m.quiet(quiet[:, None]) if hasattr(m, "quiet") else 0)).unsqueeze(1)
-    return m.enc(m.feat.lin(torch.cat([heard[:, :L], heard[:, 1:], below], -1)) + m.pos(pos) + m.phase(phase) + told, src_key_padding_mask=pad > 0.5)
+    e = m.feat.lin(torch.cat([heard[:, :L], heard[:, 1:], below], -1)) + m.pos(pos) + m.phase(phase) + told
+    if getattr(m, "two", False):                                  # each hearing layer's reach limited, as it was trained (fill.py HEAR)
+        d = torch.arange(L)[:, None] - torch.arange(L)[None]
+        for layer, w in zip(m.enc.layers, TWO_HEAR): e = layer(e, src_mask=torch.zeros(L, L).masked_fill(d.abs() > w, float("-inf")))
+        return e
+    return m.enc(e, src_key_padding_mask=pad > 0.5)
 
 
 def step_in(m, e, prev, ref, refsim, bef):
@@ -213,7 +223,7 @@ def torch_answers(m):
         if not n:
             kv[:] = [None] * len(kv)
         with torch.no_grad():
-            h = step_through(m.tf.layers, step_in(m, *(ten(x[k][:, lo:]) for k in FILL_SEQ)), kv, n)
+            h = step_through(m.tf.layers, step_in(m, *(ten(x[k][:, lo:]) for k in FILL_SEQ)), kv, n, back=TWO_BACK if getattr(m, "two", False) else None)
             return [m.out(m.norm(h[:, -1])).numpy()]
 
     def plain(f, names):

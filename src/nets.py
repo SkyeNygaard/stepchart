@@ -38,9 +38,10 @@ def unread(st, x, seq):
     return lo, n
 
 
-def step_through(layers, h, kv, n):
+def step_through(layers, h, kv, n, back=None):
     """PyTorch: a pre-norm transformer's layers on the new items only (h [B, new, d]), each looking back at the keys and
-    values kept from the n items read before (kv: one (keys, values) per layer or None, grown here). -> h"""
+    values kept from the n items read before (kv: one (keys, values) per layer or None, grown here). back: per layer, how
+    many items back it may look (the two-bar writer, src/writer.py; None = all of them). -> h"""
     import torch, torch.nn.functional as F
     B, m = h.shape[:2]; H = layers[0].self_attn.num_heads
     see = torch.ones(m, n + m, dtype=torch.bool).tril(n)         # a new item sees every kept item and the new ones up to itself
@@ -49,7 +50,8 @@ def step_through(layers, h, kv, n):
         if kv[i] is not None:
             k, v = torch.cat([kv[i][0], k], 2), torch.cat([kv[i][1], v], 2)
         kv[i] = (k, v)
-        h = h + a.out_proj(F.scaled_dot_product_attention(q, k, v, attn_mask=see).transpose(1, 2).reshape(B, m, -1))
+        mask = see if back is None else see & ((torch.arange(m)[:, None] + n - torch.arange(n + m)[None]) <= back[i])
+        h = h + a.out_proj(F.scaled_dot_product_attention(q, k, v, attn_mask=mask).transpose(1, 2).reshape(B, m, -1))
         h = h + layer.linear2(F.gelu(layer.linear1(layer.norm2(h))))
     return h
 

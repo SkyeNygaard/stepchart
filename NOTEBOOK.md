@@ -6217,7 +6217,7 @@ freeze lengths from h1) is not on the site.
     strengths - each needs Skye's play; (B) one training run each: a lean writer told only tempo, pace, busiest 2 s,
     quiet share and family (no level number, difficulty, style code, release, easier chart, pointers or place), and
     the same hearing and remembering only two bars; (C) the beat grid found again after a break (no training).
-- **f12l and f12t: two leaner writers (11-20, ~2:05 pm; written before they run). Skye: "Queue the lean runs, I want to be
+- **f12l and f12t: two leaner writers (11-20, ~1:50 pm; written before they run). Skye: "Queue the lean runs, I want to be
   able to test different models. Build out things on website so when the training is done I can select and compare
   different methods and see what happens. Which is the most fun."**
   - *What:* f11's recipe exactly (whole songs, made stretches without music at 0.5, tempo, pace, busiest 2 s, quiet

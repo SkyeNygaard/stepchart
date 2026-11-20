@@ -2,6 +2,9 @@
 // networks under ONNX Runtime Web on the CPU (WebAssembly; never WebGPU). Every file comes from this site, none from
 // another host: py/manifest.json says where (src/vendor_web.py writes it), models/meta.json lists the networks
 // (src/export_onnx.py).
+// worker.js?method=<id> runs another chart-writing method instead: models/methods.json (src/site_methods.py) names its
+// settings file (a meta.<id>.json beside meta.json) and the settings laid over it. One method per worker: the page starts
+// a new worker for another. No ?method, or no methods.json: models/meta.json as it is.
 //
 // worker -> page while loading: {type: "progress", stage: "load", done: bytes, total: bytes, text}, then {type: "ready"}
 // page -> worker  {type: "analyse", id, wav: Float32Array (mono at 48 kHz, (L+R)/sqrt 2), rate: 48000, title, artist,
@@ -30,13 +33,13 @@ const fresh = (p) => get(p, { cache: "no-cache" });
 // The loading bar counts every byte fetched. Pyodide and ONNX Runtime fetch their own files, so fetch itself is wrapped.
 // Files under models/ and vendor/ are also kept in Cache Storage: the HTTP cache may drop files this big between visits
 // (one browser fetched 130 MB again after a reload). Their names change with their contents, so a kept file is never stale;
-// files of older versions are deleted once loading is done.
+// files of older versions are deleted once loading is done. (The settings files, models/*.json, keep their names: never kept.)
 let got = 0, total = 0, shown = 0;
 const fetchRaw = self.fetch.bind(self), used = new Set();
 const store = self.caches ? caches.open("ddr-chart-gen").catch(() => null) : Promise.resolve(null);   // none on plain http or in some private windows: plain fetches
 self.fetch = async (input, init) => {
   const url = new URL(input instanceof Request ? input.url : String(input), self.location.href).href;
-  const c = /\/(models|vendor)\//.test(url) && !url.endsWith("/meta.json") && (await store);
+  const c = /\/(models|vendor)\//.test(url) && !/\/models\/[^/]*\.json$/.test(url) && (await store);
   const hit = c && (await c.match(url));
   if (c) used.add(url);
   const r = hit || (await fetchRaw(input, init));   // a kept file counts on the loading bar too
@@ -102,8 +105,13 @@ async function run(name, x) {
   return s.outputNames.map((k) => [out[k].dims, out[k].data]);
 }
 
+const methods = fetchRaw(here("models/methods.json"), { cache: "no-cache" }).then((r) => (r.ok ? r.json() : [])).catch(() => []);   // none: []
 const ready = (async () => {
-  const [files, meta] = await Promise.all([fresh("py/manifest.json").then((r) => r.json()), fresh("models/meta.json").then((r) => r.json())]);
+  const id = new URL(self.location.href).searchParams.get("method"), all = id ? await methods : [];
+  const preset = all.find((p) => p.id === id);
+  if (all.length && !preset) throw new Error(`The method "${id}" is not on this site any more`);
+  const [files, own] = await Promise.all([fresh("py/manifest.json").then((r) => r.json()), fresh(`models/${preset ? preset.meta : "meta.json"}`).then((r) => r.json())]);
+  const meta = preset ? { ...own, ...preset.set } : own;       // the method's own settings laid over its file: what the Python reads
   total = files.bytes;
   postMessage({ type: "progress", stage: "load", done: got, total, text: "downloading" });
   importScripts(here(files.pyodide + "pyodide.js"), here(files.ort + "ort.wasm.min.js"));
@@ -118,7 +126,16 @@ const ready = (async () => {
   return webgen;
 })();
 ready.then(() => postMessage({ type: "ready" }), (e) => postMessage({ type: "error", message: String(e?.message ?? e) }));
-ready.then(async () => { const c = await store; if (c) for (const r of await c.keys()) if (!used.has(r.url)) c.delete(r); }).catch(() => {});
+ready.then(async () => {   // kept files no longer listed are deleted: every method's files stay, so a change of method downloads nothing twice
+  const c = await store; if (!c) return;
+  const keep = new Set(used);
+  for (const f of new Set((await methods).map((p) => p.meta))) {   // (a settings file that cannot be read: nothing is deleted)
+    const m = await (await fetchRaw(here(`models/${f}`), { cache: "no-cache" })).json();
+    for (const x of Object.values(m.files)) for (const p of x.parts) keep.add(here(`models/${p}`));
+    for (const u of Object.values(m.data || {})) keep.add(here(u));
+  }
+  for (const r of await c.keys()) if (!keep.has(r.url)) c.delete(r);
+}).catch(() => {});
 
 let queue = Promise.resolve();
 onmessage = ({ data: m }) => {

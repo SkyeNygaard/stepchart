@@ -118,7 +118,7 @@ async def analyse(id, wav, rate, title, artist, music, run, progress):
             progress("beats", seen[name] - 1, nbeat, "finding the beat")
         elif name == "fill_enc" and int(x["meter"][0]) not in levels_begun:      # the rhythm writer: one level after another
             levels_begun.add(int(x["meter"][0])); progress("steps", len(levels_begun) - 1, nlev, f"level {len(levels_begun)} of {nlev}")
-    song = await drive(timing_steps(mel, w22, title, artist, music, meta), run, clock, on_request)
+    song = await drive(timing_steps(mel, w22, title, artist, music, meta, style=meta.get("style", "ddr_ac")), run, clock, on_request)   # "style": a method's own (src/site_methods.py)
     SONG.update(id=id, song=song, written={}, clock=clock)
     levels = [dict(level=c["level"], slot=c["slot"], difficulty=SLOT_NAMES[c["slot"]], steps=len(c["t"]), steps_per_second=round(float(c["nps"]), 2))
               for c in song["todo"]]

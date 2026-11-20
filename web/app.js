@@ -220,22 +220,89 @@ async function exportZip(id, show = () => {}){   // show(text, fraction or null)
   if (s.video) files.push([`${safe}/${safe}.${s.video}`, f]);
   return zip(files, x => show('Zip', x)); }
 
+// ---------------------------------------------------------------- methods: several chart writers side by side
+// models/methods.json (src/site_methods.py) lists them: {id, name, about, meta, set}. A song keeps the id of the method that
+// made it (a song from before there were any: DEFM); the chart maker serves one method at a time (worker()). The same file
+// made by two methods is two songs, set side by side by "Compare". Without methods.json METHODS stays empty: nothing of
+// this shows and every song is made from models/meta.json, as before.
+const DEFM = 'f10d';
+let METHODS = [], method = DEFM;   // method: the one chosen in the picker
+const mOf = s => METHODS.length ? s.method || DEFM : null;   // the method that made song s (null: this site has no methods)
+const mName = id => (METHODS.find(p => p.id == id) || {name: id}).name;
+const anyOf = a => a[Math.random() * a.length | 0];
+const hideOn = () => METHODS.length > 1 && !!store.get('hide', false);   // "Hide the method until I rate": new songs get one at random,
+const mLabel = s => s.hide && hideOn() ? '?' : mName(mOf(s));             // shown as "?" until rated (rate() lifts it)
+const mtag = s => METHODS.length > 1 ? Object.assign(document.createElement('i'), {className: 'tag', textContent: mLabel(s)}) : '';
+const myRatings = () => store.get('ratings', []);   // every star given in this browser: [{id (song), method, rating, title, level, when}], the latest per chart
+// made from the same file: the same fingerprint when both have one (taken at a song's first rating), else the same name and size
+const sameFile = (a, b) => a.sha && b.sha ? a.sha == b.sha : a.file == b.file && (a.size == null || b.size == null || a.size == b.size);
+const versions = s => sorted().filter(x => sameFile(x, s));   // s and its other versions
+const mload = fetch('models/methods.json', {cache: 'no-cache'}).then(r => r.ok ? r.json() : []).catch(() => []).then(ms => {   // never fails
+  METHODS = Array.isArray(ms) ? ms : []; if (!METHODS.length) return;
+  method = store.get('method', DEFM); if (!METHODS.some(p => p.id == method)) method = METHODS[0].id;
+  $('method').replaceChildren(...METHODS.map(p => new Option(p.name, p.id))); $('mhide').checked = !!store.get('hide', false); showMethod(); });
+function showMethod(){ const blind = hideOn();   // the picker as it stands, and the song list with it
+  $('mbox').hidden = METHODS.length < 2; $('method').value = method; $('method').disabled = blind;
+  $('mabout').textContent = blind ? 'Each new song gets a method picked at random. You see which one after you rate it.' : (METHODS.find(p => p.id == method) || {}).about || '';
+  render(); }
+function setMethod(id){ if (!METHODS.some(p => p.id == id)) throw new Error('No method ' + id); method = id; store.set('method', id); showMethod(); return id; }
+$('method').onchange = () => setMethod($('method').value);
+$('mhide').onchange = () => { store.set('hide', $('mhide').checked); showMethod(); };
+// The method another version of s would be made by: the picker's - or, hiding, any it does not have yet. None: it has it already.
+function nextMethod(s){ const made = versions(s).map(mOf), free = METHODS.map(p => p.id).filter(id => !made.includes(id));
+  return hideOn() ? anyOf(free) : free.includes(method) ? method : null; }
+async function another(id){   // "Make with ...": the same file as a new song by that method, queued like a chosen file, opened at the level picked here
+  const s = await getSong(id), m = nextMethod(s), f = await audioOf(id), a = s.asked || s; if (!m) return;   // (the title it was first made under: the arrows' random draws start from it)
+  // ponytail: the new song stores the file again under its own id (a 100 MB video made by 5 methods keeps 500 MB in this
+  // browser). If that bites, keep one stored file per group of versions - del() must then count the songs still using it.
+  choose([new File([f], s.file, {type: f.type})], {title: a.title, artist: a.artist, method: m, hide: hideOn(), sha: s.sha, open: nearest(s.levels, store.get('level', 5)).level}); }
+// A chart in numbers: steps (moments stepped on: a jump is one), steps a second from the first step to the last, the busiest
+// 2 seconds (as steps a second), when the first step comes, the longest stretch with nothing to step on or hold (seconds).
+function stats(ch){ const ns = [...ch.notes].sort((a, b) => a[0] - b[0]), T = [...new Set(ns.map(n => n[0]))], n = T.length; if (!n) return {};
+  let most = 0, rest = 0, end = T[0];
+  for (let i = 0, j = 0; i < n; i++){ while (T[i] - T[j] >= 2) j++; most = Math.max(most, i - j + 1); }
+  for (const x of ns){ rest = Math.max(rest, x[0] - end); end = Math.max(end, x[0], x[3]); }
+  return {steps: n, rate: n / Math.max(T[n - 1] - T[0], 1), peak: most / 2, first: T[0], rest}; }
+function sideBySide(s, level){   // every version of s at one level: [{id, method (as shown: "?" while hidden), steps, rate, peak, first, rest, stars}], no numbers for one without that level
+  return versions(s).map(x => { const ch = x.chart && x.chart.charts.find(c => c.meter == level), r = myRatings().find(r => r.id == x.id && r.level == level);
+    return {id: x.id, method: mLabel(x), ...(ch ? stats(ch) : {}), stars: r ? r.rating : null}; }); }
+function compare(s, level){   // the "Compare" table; a click on a row opens that version at this level (the nearest it has)
+  const t = $('cmpt'), one = x => x.toFixed(1); t.replaceChildren(); $('cmp-h').textContent = `Compare · level ${level}`;
+  t.insertRow().innerHTML = '<th>Method</th><th>Steps</th><th>Steps a second</th><th title="Steps a second in the 2 seconds with the most steps">Busiest 2 seconds</th><th>First step</th><th title="The longest stretch with nothing to step on or hold">Longest rest</th><th>Your stars</th>';
+  for (const v of sideBySide(s, level)){ const r = t.insertRow(), b = Object.assign(document.createElement('button'), {type: 'button', textContent: v.method});
+    r.className = v.id == s.id ? 'on' : ''; r.insertCell().append(b); if (!v.steps) r.title = `No level ${level} in this one: a click opens the nearest`;
+    for (const x of v.steps ? [v.steps, one(v.rate) + '/s', one(v.peak) + '/s', one(v.first) + ' s', one(v.rest) + ' s'] : ['–', '–', '–', '–', '–']) r.insertCell().textContent = x;
+    r.insertCell().textContent = v.stars ? v.stars + ' ★' : '–';
+    r.onclick = () => { $('cmpd').close(); open(v.id, level); }; }
+  pause(); $('cmpd').showModal(); }
+function byMethod(){   // "Your ratings by method", most fun first
+  const by = {}; for (const r of myRatings()) (by[r.method] = by[r.method] || []).push(r.rating);
+  const rows = Object.entries(by).map(([m, rs]) => [mName(m), rs.length, rs.reduce((a, b) => a + b, 0) / rs.length]).sort((a, b) => b[2] - a[2]), t = $('bymt');
+  $('bym').hidden = METHODS.length < 2 || !rows.length; t.replaceChildren(); t.insertRow().innerHTML = '<th>Method</th><th>Charts rated</th><th>Average stars</th>';
+  for (const [name, n, avg] of rows){ const r = t.insertRow(); for (const x of [name, n, avg.toFixed(1) + ' ★']) r.insertCell().textContent = x; } }
+
 // ---------------------------------------------------------------- the chart maker (worker.js): loaded as the page opens
 // Requests (see worker.js): 'analyse' answers 'levels'; 'write' answers 'charts' holding every chart written so far for
 // that song. One song at a time: the worker forgets a song when another is analysed or the page reloads, and then says
-// 'no-analysis', so write() makes it listen again from the stored file.
+// 'no-analysis', so write() makes it listen again from the stored file. One method at a time too (worker.js?method=<id>): a
+// request for a song made by another method starts the worker again with that one, which then holds no song.
 const SM = ['Beginner', 'Easy', 'Medium', 'Hard', 'Challenge'];          // StepMania's names, kept in the .sm
 const SLOTS = ['Beginner', 'Basic', 'Difficult', 'Expert', 'Challenge'];  // DDR's names for the same five, shown here
 const SLOTC = ['#3fe0ff', '#ffd21f', '#ff3d6e', '#3dff7a', '#b45cff'];  // one colour per difficulty, everywhere (CSS reads it as --c)
-let gen = null, genReady = null, readyAt = null, oneThread = false;
+let gen = null, genReady = null, readyAt = null, oneThread = false, genM = null;   // genM: the method the worker serves (null: models/meta.json as it is)
 const waiting = [];   // requests not answered yet: {id, kind, levels, ok, no, show}
 const mb = x => (x / 1e6).toFixed(0);
-function worker(){ return genReady || (genReady = new Promise((ok, no) => {
+function worker(m = genM){   // the chart maker for method m: the one running, or a new one (in place of one serving another method)
+  if (genReady && m !== genM){ const e = new Error('Method changed'); waiting.splice(0).forEach(w => w.no(e)); if (gen) gen.terminate(); gen = null; genReady = null; readyAt = null; }
+  genM = m;
+  return genReady || (genReady = new Promise((ok, no) => {
   const fail = msg => { const e = new Error(msg); waiting.splice(0).forEach(w => w.no(e)); no(e); if (gen) gen.terminate(); gen = null; genReady = null;
     wstat('Error: ' + msg, null, true); };
-  try { gen = new Worker(oneThread ? 'worker.js?threads=1' : 'worker.js'); } catch (e) { return fail(e.message); }
+  const q = [oneThread && 'threads=1', m && 'method=' + encodeURIComponent(m)].filter(Boolean).join('&');
+  let me; try { me = gen = new Worker('worker.js' + (q && '?' + q)); } catch (e) { return fail(e.message); }
   // Loading talks every MB; 60 s of silence before 'ready' means the many-thread runtime hung: start over on one thread.
-  const stuck = () => { if (oneThread) return fail('Stuck loading'); console.warn('chart maker: no answer for 60 s, starting again on one thread'); oneThread = true; gen.terminate(); gen = null; genReady = null; worker().then(ok, no); };
+  const stuck = () => { if (gen !== me) return;   // (another method's worker has taken this one's place)
+    if (oneThread) return fail('Stuck loading'); console.warn('chart maker: no answer for 60 s, starting again on one thread'); oneThread = true; gen.terminate(); gen = null; genReady = null; worker().then(ok, no); };
   let quiet = setTimeout(stuck, 60000);
   gen.onmessage = ({data: m}) => { clearTimeout(quiet); if (!readyAt && m.type != 'ready' && m.type != 'error') quiet = setTimeout(stuck, 60000);
     const mine = waiting.filter(w => w.id === m.id);
@@ -250,9 +317,10 @@ function worker(){ return genReady || (genReady = new Promise((ok, no) => {
       if (mine.length){ waiting.splice(waiting.indexOf(mine[0]), 1); mine[0].no(Object.assign(new Error(m.message), {code: m.code})); }
       if (/fatal error|out of memory|memory access out of bounds/i.test(m.message)){ const e = new Error(brief(m.message)); waiting.splice(0).forEach(w => w.no(e)); gen.terminate(); gen = null; genReady = null; } } };
   gen.onerror = e => { e.preventDefault(); fail(e.message || 'load failed'); }; })); }
-function ask(msg, show, transfer){ return new Promise((ok, no) => {   // waits for 'ready': a file chosen while the worker loads just waits
-  waiting.push({id: msg.id, kind: {analyse: 'levels', write: 'charts', tags: 'tags'}[msg.type], levels: msg.levels, ok, no, show});
-  worker().then(g => g.postMessage(msg, transfer || []), no); }); }
+function ask(msg, show, transfer, m){ return new Promise((ok, no) => {   // waits for 'ready': a file chosen while the worker loads just waits. m: the method to ask (worker())
+  const g = worker(m), w = {id: msg.id, kind: {analyse: 'levels', write: 'charts', tags: 'tags'}[msg.type], levels: msg.levels, ok, no, show};
+  waiting.push(w);
+  g.then(g => g.postMessage(msg, transfer || []), e => { const i = waiting.indexOf(w); if (i >= 0) waiting.splice(i, 1); no(e); }); }); }
 function wstat(text, f, err){ Object.assign($('wstat'), {textContent: text || '', title: text || '', className: err ? 'err' : ''}); $('wstat').style.setProperty('--p', f || 0); }
 // [stage word, fraction done or null] for any progress message; the analysis stages weighted by the time each took in a browser
 const STAGES = {decode: ['Decoding', 0, 0.03], resample: ['Decoding', 0.03, 0.03], spectrogram: ['Decoding', 0.06, 0.02],
@@ -321,7 +389,7 @@ async function analyse(s, f, show, sound){   // decode in the page (or take the 
   show({stage: 'decode', done: 0, total: 0});
   const w = await (sound || decode(f, s.file));
   const a = s.asked || s;   // listening again uses the title it first had, so the stored .sm stays the same
-  return ask({type: 'analyse', id: s.id, wav: w, rate: 48000, title: a.title, artist: a.artist, music: s.music}, show, [w.buffer]); }
+  return ask({type: 'analyse', id: s.id, wav: w, rate: 48000, title: a.title, artist: a.artist, music: s.music}, show, [w.buffer], mOf(s)); }
 const again = new Map();   // id -> the analysis being redone, shared by every write that found it missing
 let writing = Promise.resolve();   // one write at a time: another song's re-analysis must not land between this one's and its write
 const serial = f => { const p = writing.then(f); writing = p.catch(() => {}); return p; };
@@ -329,14 +397,15 @@ const write = (...a) => serial(() => write1(...a));
 async function write1(s, levels, show = () => {}){   // levels: [numbers] or 'all' -> s with those charts (and every one written before)
   // The worker answers with all it has written for this song; after a reload it has none, so the ones already stored are
   // asked for again: a chart depends only on its own steps and seed, so they come back exactly as stored.
+  await mload;
   const msg = {type: 'write', id: s.id, levels: levels == 'all' ? 'all' : [...new Set([...writtenOf(s), ...levels])]};
   let r;
-  try { r = await ask(msg, show); }
+  try { r = await ask(msg, show, null, mOf(s)); }
   catch (e) { if (e.code != 'no-analysis') throw e;
     if (!again.has(s.id)) again.set(s.id, audioOf(s.id).then(f => analyse(s, f, show)).finally(() => again.delete(s.id)));
     // the same file gives the same levels, unless the site's models changed since: then the song is what they hear now
     s.levels = (await again.get(s.id)).levels; if (msg.levels != 'all') msg.levels = msg.levels.filter(l => s.levels.some(x => x.level == l));
-    r = await ask(msg, show); }
+    r = await ask(msg, show, null, mOf(s)); }
   if (r.written.length >= writtenOf(s).length){ Object.assign(s, {sm: r.sm, chart: r.chart, info: r.info, complete: !!r.complete}); await put(s); }
   if (TM.id == s.id){ TM.charts = TM.charts || performance.now(); if (s.complete) TM.complete = TM.complete || performance.now(); }
   return s; }
@@ -358,7 +427,7 @@ let busy = false, TM = {}, openRow = null;   // TM: when each step of the last m
 const LISTEN = 0.85;   // the share of a new song's bar before its arrows (analysis, then every level's arrows)
 function listening(m){ const [t, f] = stepOf(m); $('ptext').textContent = t;
   bar($('bar'), f == null || m.stage == 'load' ? f : m.stage == 'arrows' ? LISTEN + (1 - LISTEN) * f : LISTEN * f); }
-async function makeSong(f, o = {}){   // -> the saved song, its levels known and every one written
+async function makeSong(f, o = {}){   // -> the saved song, its levels known and every one written. o: title, artist; method (else the picker's), hide, sha
   if (busy) throw new Error('Busy');
   busy = true; TM = {t0: performance.now()};
   const fn = guess(f.name);
@@ -366,15 +435,18 @@ async function makeSong(f, o = {}){   // -> the saved song, its levels known and
   $('fname').textContent = `${f.name} · ${(f.size / 1e6).toFixed(1)} MB`; $('ptext').className = ''; listening({stage: 'decode', done: 0, total: 0});
   const sound = decode(f, f.name); sound.catch(() => {});   // decodes while the worker reads the tags
   try {
+    await mload;   // the method: the one asked for, else the picker's - or, hiding it, any of them at random
+    const blind = METHODS.length > 0 && (o.hide ?? (!o.method && hideOn())), m = METHODS.length ? o.method || (blind ? anyOf(METHODS).id : method) : null;
     // the file's own title and artist beat the ones guessed from its name, but not ones typed meanwhile
-    const t = await ask({type: 'tags', id: 'tags' + TM.t0, file: f}, listening).catch(() => ({}));   // (listening: the worker may still be loading)
+    const tags = () => ask({type: 'tags', id: 'tags' + TM.t0, file: f}, listening, null, m);   // (listening: the worker may still be loading)
+    const t = await (m ? serial(tags) : tags()).catch(() => ({}));   // (with methods, in its turn: starting another method's worker must not cut off a write)
     for (const k of ['title', 'artist']) if (t[k] && !o[k] && $(k).value == fn[k]) $(k).value = t[k];
     const video = await hasPicture(f) ? ((f.name.match(/\.(\w+)$/) || [, 'mp4'])[1].toLowerCase()).replace(/^m4v$/, 'mp4') : '';
     if (isVideoFile(f.type, f.name) && !video) $('fname').textContent += ' · no picture';
     const title = clean($('title').value) || 'Untitled', artist = clean($('artist').value) || 'Unknown artist', safe = safeName(title).replace(/\.app$/i, '');
-    const s = {id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), title, artist, asked: {title, artist}, file: f.name, video,
+    const s = {id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), title, artist, asked: {title, artist}, file: f.name, size: f.size, video,
                music: safe + (/\.og[ga]$/i.test(f.name) && !/OpusHead/.test(new TextDecoder('latin1').decode(await f.slice(0, 80).arrayBuffer())) ? '.ogg' : '.wav'), levels: null, sm: '', chart: null, info: {}, complete: false, created: Date.now()};
-    TM.id = s.id;
+    TM.id = s.id; if (m) Object.assign(s, {method: m}, blind && {hide: true}); if (o.sha) s.sha = o.sha;
     const r = await serial(() => analyse(s, f, listening, sound));
     TM.levels = performance.now();
     if (!r.levels.length) throw new Error('No steps found');
@@ -393,7 +465,7 @@ async function playLevel(s, level, b){   // write the level if it is not written
     try { await write(s, [level], m => { if (msg) msg.textContent = stepText(m); if (b) b.style.setProperty('--p', stepOf(m)[1] || 0); }); }
     catch (e) { if (msg){ msg.textContent = brief(e.message); msg.classList.add('err'); } if (box) box.querySelectorAll('button').forEach(x => x.disabled = false); if (b) b.classList.remove('busy'); throw e; } }
   return open(s.id, level); }
-async function makeFromFile(f, o = {}){   // for automation: listen, write one level (o.level or the nearest carried), play
+async function makeFromFile(f, o = {}){   // for automation: listen, write one level (o.level or the nearest carried), play. o.method: by that method
   const s = await makeSong(f, o);
   await playLevel(s, nearest(s.levels, o.level == null ? store.get('level', 5) : o.level).level);
   return s.id; }
@@ -406,7 +478,8 @@ function showQueue(){
   $('queue').hidden = !q.length && !bad.length; }
 async function pump(){
   while (!busy && queue.length){ const {f, o} = queue.shift(); showQueue();
-    try { await makeSong(f, o); } catch (e) { failed.push({name: o.title || f.name, why: brief(e.message)}); } }
+    try { const s = await makeSong(f, o); if (o.open != null && $('stage').hidden) await playLevel(s, nearest(s.levels, o.open).level); }   // (o.open: another())
+    catch (e) { failed.push({name: o.title || f.name, why: brief(e.message)}); } }
   showQueue(); }
 function choose(files, o = {}){ for (const f of files) queue.push({f, o}); showQueue(); pump(); }
 $('file').onchange = e => { choose([...e.target.files]); e.target.value = ''; };
@@ -436,11 +509,17 @@ function render(){   // the song list as a music wheel: the lit row (openRow) ho
     li.innerHTML = '<button data-a="play" class="ttl"><b></b><span></span><span class="mt"></span></button>';
     const t = li.querySelector('.ttl'); t.querySelector('b').textContent = s.title; t.querySelector('span').textContent = s.artist;
     if (s.video) t.querySelector('span').insertAdjacentHTML('beforeend', '<i class="tag">Video</i>');
+    t.querySelector('span').prepend(mtag(s));   // (first: the end of this line is cut short when the row is closed)
     t.querySelector('.mt').innerHTML = s.levels.map(l => `<i style="--c:${SLOTC[l.slot]}">${+l.level}</i>`).join('');
     if (s.id == openRow){ li.append(picker(s)); li.insertAdjacentHTML('beforeend', '<div class="row acts"><button data-a="zip" title="Unzip into ITGmania/Songs/&lt;pack&gt;/">Download</button>'
-      + '<button data-a="sm">.sm</button><button data-a="cut" title="Keep only the parts you choose, as a new song">Cut</button><button data-a="del">Delete</button></div>'); }
+      + '<button data-a="sm">.sm</button><button data-a="cut" title="Keep only the parts you choose, as a new song">Cut</button><button data-a="del">Delete</button></div>');
+      if (METHODS.length > 1){ const m = nextMethod(s), blind = hideOn();
+        act(li, 'more', blind ? 'Make with another method' : 'Make with ' + mName(method), !m, m ? 'This song again, as a new song next to this one, made by ' + (blind ? 'a method it does not have yet' : 'the method chosen on the left')
+          : blind ? 'This song is already made with every method' : 'This song is already made with that method: choose another on the left');
+        if (versions(s).length > 1) act(li, 'cmp', 'Compare', false, 'This song by each method, side by side'); } }
     return li; }));
-  $('wheel').hidden = !rows.length; $('home').classList.toggle('solo', !rows.length); }
+  $('wheel').hidden = !rows.length; $('home').classList.toggle('solo', !rows.length); byMethod(); }
+function act(li, a, text, off, title){ const b = Object.assign(document.createElement('button'), {textContent: text, disabled: off, title}); b.dataset.a = a; li.querySelector('.acts').lastChild.before(b); }   // a button before Delete
 function select(id){ openRow = id; render(); const b = $('songs').querySelector('li.on .lvb.on');
   if (b){ b.focus(); b.closest('li').scrollIntoView({block: 'nearest'}); } }
 function wheel(code){   // keys on the song list: up/down picks a song, left/right a level, Enter plays it -> true when used
@@ -463,8 +542,11 @@ $('songs').onclick = async e => { const b = e.target.closest('button'); if (!b) 
   if (a == 'play') select(id);
   if (a == 'zip' || a == 'sm') zipButton(b, id, a == 'sm');
   if (a == 'cut') openTrim(id).catch(e => { $('trimm').textContent = brief(e.message); });
+  if (a == 'more') another(id).catch(e => alert(brief(e.message)));
+  if (a == 'cmp') compare(s, nearest(s.levels, store.get('level', 5)).level);
   if (a == 'del' && confirm(`Delete “${s.title}”?`)){ await del(id); refresh(); } };
 $('dl').onclick = () => song && zipButton($('dl'), song.id);
+$('b-cmp').onclick = () => song && compare(song, cur ? cur.meter : store.get('level', 5));
 
 // ---------------------------------------------------------------- cut: keep only the parts of a song you choose, as a new song
 // Drag across a part to keep it; its ends snap to the song's bar lines (from its chart), so the beat carries on across a
@@ -617,11 +699,12 @@ function seek(t){ const was = !!src; pause(); pausedAt = Math.max(0, Math.min(+t
 const restart = () => seek(0);
 function back(){ pause(); $('stage').hidden = true; $('home').hidden = false; refresh(); }
 $('back').onclick = back;
+const showTitle = () => $('stitle').replaceChildren(song.title, mtag(song));   // with its method's tag
 async function open(id, level){   // the player on this song, at `level` or the written level nearest to it
   const s = await getSong(id), tok = ++openTok; pause();
   song = s; cur = null; setChart(s.chart); buf = null; pausedAt = 0; loadMsg = 'Loading'; $('lmsg').textContent = '';
   $('home').hidden = true; $('stage').hidden = false; if (document.activeElement) document.activeElement.blur();
-  $('stitle').textContent = s.title;
+  showTitle(); $('b-cmp').hidden = METHODS.length < 2 || versions(s).length < 2;
   const want = level == null ? store.get('level', 5) : level;
   if (D && D.charts.length) pick(D.charts.reduce((a, b) => Math.abs(b.meter - want) < Math.abs(a.meter - want) ? b : a)); else { diffButtons(); loadMsg = ''; }
   showVideo(null);
@@ -743,17 +826,21 @@ function syncVideo(force){
 // One to five stars (1 not for me, 3 OK, 5 fun); a click on a star sends it, with any tags and note set before the click.
 // Sent with the rating: the chart as played (its part of the .sm), the song's title, artist, length and tempo, how the play
 // went, the player's options, which chart writer this page runs, a random name for this browser, and a fingerprint (SHA-256)
-// of the audio file so the same song can be recognised. Never the audio.
+// of the audio file so the same song can be recognised. Never the audio. The stars are also kept in this browser (myRatings).
 const TAGS = ['too sparse', 'too dense', 'off the beat', 'awkward arrows', 'repetitive', 'too many jumps', 'too many holds', 'great patterns'];
 const RNOTE = 'A click on a star sends your rating with this chart and the song\u2019s title and artist.';
 $('tags').append(...TAGS.map(t => { const b = document.createElement('button'); b.textContent = t; b.onclick = () => b.classList.toggle('on'); return b; }));
 $('rmsg').textContent = RNOTE;
 const smOf = (sm, meter) => { const [head, ...charts] = sm.split('#NOTES:'), c = charts.find(x => +x.split(':')[3] == meter); return c ? head + '#NOTES:' + c : ''; };   // the .sm with one level's chart
 const hex = async blob => [...new Uint8Array(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer()))].map(x => x.toString(16).padStart(2, '0')).join('');
-let writer = null;   // which chart writer this page runs: the commit its Python is from, the networks, the plain settings
-const writerOf = () => writer || (writer = Promise.all(['py/manifest.json', 'models/meta.json'].map(u => fetch(u).then(r => r.json()))).then(([m, meta]) =>
-  ({commit: m.commit, ...Object.fromEntries(Object.entries(meta).filter(([, v]) => typeof v != 'object')),
-    sources: Object.fromEntries(Object.entries(meta.sources || {}).map(([k, v]) => [k, (v.sha256 || '').slice(0, 12)]))})).catch(() => null));
+const writers = {}, getj = u => fetch(u, {cache: 'no-cache'}).then(r => r.json());
+// Which chart writer made song s (kept per method): the commit this page's Python is from, the plain settings and the
+// networks of the song's own method (its settings file with its "set" laid over), and the method's id, name and "set".
+function writerOf(s){ const id = mOf(s), p = METHODS.find(p => p.id == id);
+  return writers[id || ''] || (writers[id || ''] = (async () => {
+    const m = await getj('py/manifest.json'), meta = id && !p ? {} : {...await getj('models/' + (p ? p.meta : 'meta.json')), ...(p && p.set)};   // (a method no longer on the site: its id alone)
+    return {commit: m.commit, ...Object.fromEntries(Object.entries(meta).filter(([, v]) => typeof v != 'object')), ...(id && {method: id}), ...(p && {method_name: p.name, set: p.set || {}}),
+      sources: Object.fromEntries(Object.entries(meta.sources || {}).map(([k, v]) => [k, (v.sha256 || '').slice(0, 12)]))}; })().catch(() => null)); }
 function ratingOf(r){   // everything about the chart on screen and how its play went (the fingerprint and the writer are added by rate())
   const total = N.filter((n, i) => st[i] !== 3).length, mean = errs.length ? errs.reduce((a, b) => a + b, 0) / errs.length : null;
   return {rating: r, scale: 5, tags: [...$('tags').children].filter(b => b.classList.contains('on')).map(b => b.textContent), note: $('note').value.trim(),
@@ -764,10 +851,13 @@ function ratingOf(r){   // everything about the chart on screen and how its play
     options: {...opt}, rater: store.get('rater') || (r => (store.set('rater', r), r))(Math.random().toString(36).slice(2, 10)), page: location.host}; }
 async function rate(r){
   const s = song, body = ratingOf(r), say = t => { $('rmsg').textContent = t; clearTimeout(say.t); say.t = setTimeout(() => $('rmsg').textContent = RNOTE, 5000); };
+  // kept here too, whether or not it can be sent (the latest for a chart counts); a hidden method shows from now on
+  store.set('ratings', [...myRatings().filter(x => x.id != s.id || x.level != body.level), {id: s.id, method: mOf(s) || DEFM, rating: r, title: s.title, level: body.level, when: new Date().toISOString()}]);
+  if (s.hide){ delete s.hide; put(s).catch(() => {}); if (song === s) showTitle(); }
   $('rmsg').textContent = 'Sending';
   try {
     if (!s.sha){ s.sha = await audioOf(s.id).then(hex).catch(() => ''); if (s.sha) put(s).catch(() => {}); }   // once per song (the file is read whole)
-    Object.assign(body, {sha256: s.sha || null, writer: await writerOf()});
+    Object.assign(body, {sha256: s.sha || null, writer: await writerOf(s)});
     const res = await fetch('rate', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
     if (!res.ok) throw new Error(res.status);
     [...$('tags').children].forEach(b => b.classList.remove('on')); $('note').value = ''; say(`Saved: ${r} of 5, thank you`);
@@ -779,7 +869,7 @@ document.querySelectorAll('#rate [data-r]').forEach(b => b.onclick = () => { if 
 function state(){ const on = !vid.hidden && !!vid.src;
   return {screen: $('stage').hidden ? 'home' : 'play', song: song && song.id, title: song && song.title, playing: !!src, t: +songTime().toFixed(3),
   duration: buf && buf.duration, loaded: !!buf, audio: ac ? ac.state : 'none', level: cur && cur.meter, levels: song ? song.levels.map(l => l.level) : [],
-  written: song ? writtenOf(song) : [], complete: song ? !!song.complete : null, writing: [...pend],
+  written: song ? writtenOf(song) : [], complete: song ? !!song.complete : null, writing: [...pend], method: song && mOf(song), maker: genM,
   notes: N.length, passed: p0, auto, engaged, combo, judged, counts, maxBpm, options: Object.assign({}, opt), pads: PAD, held: [...held],
   video: {on, lead, time: on ? vid.currentTime : null, drift: on && src && !vid.seeking ? +(vid.currentTime - songTime()).toFixed(4) : null,
           paused: vid.paused, seeking: vid.seeking, ready: vid.readyState, width: vid.videoWidth, duration: vid.duration || null}}; }
@@ -807,6 +897,9 @@ async function check(){   // self-check of the pure helpers: ddr.check() -> 'ok'
   eq(Math.round(mono(b)[3] * 1e6), Math.round(0.25 / Math.SQRT2 * 1e6), 'mono');
   const w = new DataView(await wav(b).arrayBuffer()); eq([w.getUint32(24, true), w.getUint16(22, true), w.byteLength, w.getInt16(44, true), w.getInt16(46, true)], [8000, 2, 84, 16384, -8192], 'wav');
   eq(mergeParts([[4, 6], [0, 2], [2, 3], [5, 8]]), [[0, 3], [4, 8]], 'mergeParts');
+  eq(stats({notes: [[4.5, 0, 4, 4.5], [1, 0, 4, 1], [1, 1, 4, 1], [1.5, 2, 8, 3], [4, 0, 4, 4]]}), {steps: 4, rate: 4 / 3.5, peak: 1, first: 1, rest: 1}, 'stats: a jump is one step, a freeze is no rest');
+  eq([sameFile({sha: 'a', file: 'x'}, {sha: 'a', file: 'y'}), sameFile({file: 'x', size: 1}, {file: 'x'}), sameFile({file: 'x', size: 1}, {file: 'x', size: 2}), sameFile({sha: 'a', file: 'x', size: 1}, {file: 'x', size: 1})],
+     [true, true, false, true], 'sameFile');
   const r4 = x => Math.round(x * 1e4) / 1e4, ramp = new AudioBuffer({length: 4000, numberOfChannels: 1, sampleRate: 4000}), flat = new AudioBuffer({length: 4000, numberOfChannels: 1, sampleRate: 4000});
   ramp.getChannelData(0).forEach((_, i, a) => a[i] = i / 4000); flat.getChannelData(0).fill(1);   // 30 ms crossfade = 60 samples either side of a join
   const jr = joinParts(ramp, [[0.1, 0.3], [0.6, 0.8]]).getChannelData(0), jf = joinParts(flat, [[0.1, 0.3], [0.6, 0.8]]).getChannelData(0);
@@ -814,7 +907,8 @@ async function check(){   // self-check of the pure helpers: ddr.check() -> 'ok'
   eq([jf[0], jf[60], r4(jf[760]), r4(jf[800]), r4(jf[840])], [0.5, 1, 1, 1, 1], 'joinParts: the crossfade adds up to one');
   return 'ok'; }
 window.ddr = {makeFromFile, list, open, exportZip, setAuto, state, seek, check, readZip, timing, ratingOf, levels: () => (current() || {}).levels,
+  methods: async () => (await mload, METHODS), setMethod: async id => (await mload, setMethod(id)), another, compare: async (id, level) => sideBySide(await getSong(id), level),
   write: async lv => { const s = await write(current(), lv); if (song === s){ setChart(s.chart); diffButtons(); } return writtenOf(s); }};
 
 showOpts(); refresh(); frame();
-if (!matchMedia('(hover: none) and (pointer: coarse)').matches) worker().catch(() => {});   // loads while the visitor chooses a file; a phone, only once a file is chosen
+mload.then(() => { if (!matchMedia('(hover: none) and (pointer: coarse)').matches) worker(METHODS.length ? method : null).catch(() => {}); });   // loads while the visitor chooses a file; a phone, only once a file is chosen

@@ -92,13 +92,13 @@ def torch_runner(dev, arrow=None, beats="final0"):
     return run
 
 
-def ort_runner(model_dir="web/models"):
+def ort_runner(model_dir="web/models", meta="meta.json"):
     """run(name, inputs) with ONNX Runtime on this computer's CPU, from the files src/export_onnx.py writes (listed in
-    <model_dir>/meta.json "files", each stored in one or more parts): the browser's networks without a browser
+    <model_dir>/<meta> "files", each stored in one or more parts): the browser's networks without a browser
     (generation without PyTorch, and the parity checks). Each network gets only the inputs its file declares (the
     exporter drops inputs a model ignores)."""
     import json, onnxruntime as ort
-    meta = json.load(open(f"{model_dir}/meta.json")); files, sess, kept = meta["files"], {}, {}
+    meta = json.load(open(f"{model_dir}/{meta}")); files, sess, kept = meta["files"], {}, {}
 
     def call(name, x):
         if name not in sess:

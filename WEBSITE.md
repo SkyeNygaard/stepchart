@@ -1,5 +1,19 @@
 # The website
 
+> **Methods side by side, local site only (2026-11-20; Skye: "Build out things on website so when the training is done I
+> can select and compare different methods ... Which is the most fun").** `src/export_onnx.py --half --meta <settings>
+> --as <id>` exports another writer beside the default one (`web/models/meta.<id>.json`; networks with the same content
+> share one file). `src/site_methods.py` writes `web/models/methods.json`: the presets on offer, each a settings file plus
+> settings laid over it. The page shows a Method picker under the file chooser, tags each stored song with its method,
+> starts a worker per method (`worker.js?method=<id>`), and adds "Make with <method>" (the same file again with another
+> method), "Compare" (one song's versions at the level on screen: steps, steps a second, busiest 2 seconds, first step,
+> longest rest, your stars), "Hide the method until I rate" (a random method, shown as "?" until rated) and "Your ratings
+> by method" under the song list. Ratings carry the song's own method. With no `methods.json` the page is as before.
+> Built by a helper session, checked here in the built-in browser with two methods (today's f10d and the 18 November f9t):
+> the test song came out with both, 481 and 482 steps at level 13, and the compare table listed both. **Not deployed:** the
+> two new files are ignored by git, so `src/deploy_web.sh` would publish the picker without asking - decide before deploying.
+> Known: songs stored before this are tagged "Today's" whatever made them; each copy stores the audio or video again.
+
 > **Writer f10d since 2026-11-20 (Skye: "Yes put f10d on the site").** The rhythm writer f9t was replaced by f10d with
 > the density re-write (`fill_refit` 0.05); nothing else changed. In the built-in browser (session window closed, so a
 > background page): 2-minute song 8.5 s, 5-minute song 18.0 s (f9t 7.1 / 13.8 s: some charts are written twice).

@@ -2,6 +2,9 @@
 networks give the same answers as PyTorch. Exits with an error if any check fails.
 
   python src/export_onnx.py [--out web/models] [--half]      then  python src/vendor_web.py  (runtime + Python files)
+  python src/export_onnx.py --meta runs/meta_f9t_before_f10d.json --as f9t --half      another method beside the site's own:
+                      the same from that settings file, written as <out>/meta.f9t.json (src/site_methods.py then lists it
+                      for the page's method picker). Networks two methods share come out under the same name: one file.
 
   <out>/beats arrows dur fill_hear fill_enc fill_step [fill_sure]   the networks (the rhythm writer's as src/writer.py lists
                       them; fill_step and arrows as "one new item"); inputs and outputs as listed in src/nets.py. Each is
@@ -12,7 +15,7 @@ networks give the same answers as PyTorch. Exits with an error if any check fail
   <out>/holds.<hash>.npz    the freeze-length model's weights (runs/<hold_model>.npz), listed under meta "data" likewise
   <out>/meta.json     runs/meta.json with "files": network -> {bytes, sha256, parts}, the arrow model's switches, and which
                       checkpoint files the networks came from
-Earlier exports' network and data files in <out> are deleted.
+Earlier exports' network and data files in <out> are deleted, except those another method's meta*.json there still lists.
 --half: after the checks below pass, store the weights of every network as 16-bit numbers (HALVED):
         half the download, arithmetic still 32-bit. Not exact - the weights lose their last digits - so the halved files are
         compared with PyTorch again, request by request, loosely (scores within 0.05). The beat tracker
@@ -151,11 +154,15 @@ def sm_chart(c, meta, mel):
 def main(a):
     warnings.filterwarnings("ignore", category=torch.jit.TracerWarning)
     out = pathlib.Path(a.out); out.mkdir(parents=True, exist_ok=True)
+    mfile = f"meta.{a.name}.json" if a.name else "meta.json"      # the settings file written: the site's own, or one more method's
+    others = [json.loads(f.read_text()) for f in out.glob("meta*.json") if f.name != mfile]
+    keep = ({p for m in others for x in m.get("files", {}).values() for p in x["parts"]}     # files the other methods' settings list:
+            | {pathlib.Path(u).name for m in others for u in m.get("data", {}).values()})   # never deleted here
     for f in out.iterdir():                                      # an earlier export's files (names change with content)
-        if ".onnx" in f.name or f.suffix == ".npz":
+        if (".onnx" in f.name or f.suffix == ".npz") and f.name not in keep:
             f.unlink()
     cpu = torch.device("cpu")                                    # never the GPU: other jobs may be using it
-    meta = json.load(open("runs/meta.json"))
+    meta = json.load(open(a.meta))
     from beat_this.inference import load_model as load_beats
     bt = load_beats(meta.get("beats", "final0"), "cpu")           # which Beat This! checkpoint (nets.torch_runner reads the same setting)
     arrow = arrows.load_model(meta["arrows"], cpu)
@@ -209,11 +216,11 @@ def main(a):
     def settings(halved=()):
         json.dump(dict(meta, files=files, data=data, arrows_flags={"use_audio": arrow.use_audio, "n_packs": arrow.n_packs, "use_ref": arrow.use_ref},
                        sources={"beats": source(hub), "arrows": source(f"runs/{meta['arrows']}/best.pt"), "fill": source(f"runs/{meta['fill']}/best.pt")},
-                       halved=list(halved), arrows_kv=arrows_kv, fill_step_kv=fill_kv), open(out / "meta.json", "w"), indent=1)
+                       halved=list(halved), arrows_kv=arrows_kv, fill_step_kv=fill_kv), open(out / mfile, "w"), indent=1)
     settings()
 
     # 4. parity: the recorded requests answered again by ONNX Runtime, then every stage run again with ONNX Runtime alone
-    ort = ort_runner(out)
+    ort = ort_runner(out, mfile)
     rows = []
     for name in ("beats", "arrows", "dur") + FILL:
         diff = max(float(np.abs(np.asarray(o) - r).max()) for n, x, got in log if n == name for o, r in zip(ort(name, x), got))
@@ -226,7 +233,7 @@ def main(a):
     # the whole analysis, twice
     # (a) the rhythm writer alone from ONNX Runtime, everything else as in the reference: the same song to the step.
     #     This is the exported "one new item" network with its bookkeeping, running freely on its own output.
-    only = ort_runner(out)
+    only = ort_runner(out, mfile)
     song = drive(generate.timing_steps(mel, wav22, "T", "A", "t.ogg", meta), lambda name, x: only(name, x) if name in FILL else run(name, x))
     levels = [c["level"] for c in song["todo"]]
     differ = sum(int((len(c["beat"]) != len(r["beat"])) or not np.array_equal(c["beat"], r["beat"])) for c, r in zip(song["todo"], ref_song["todo"]))
@@ -248,10 +255,10 @@ def main(a):
     if a.half and all(ok for *_, ok in rows):                    # 5. the same files with 16-bit weights, against PyTorch's answers again
         for n in [n for n in HALVED if n in files]:
             f = out / f"{n}.onnx"; f.write_bytes(b"".join((out / q).read_bytes() for q in files[n]["parts"]))
-            for q in files[n]["parts"]:
+            for q in set(files[n]["parts"]) - keep:               # (a part another method lists stays)
                 (out / q).unlink()
             half(f); files[n] = publish(out, f)
-        settings(HALVED); ort = ort_runner(out)
+        settings(HALVED); ort = ort_runner(out, mfile)
         for name in ("arrows", "dur") + tuple(x for x in FILL if x in HALVED):
             diff = max(float(np.abs(np.asarray(o) - r).max()) for n, x, got in log if n == name for o, r in zip(ort(name, x), got))
             rows.append((f"16-bit weights, {name}: largest output difference from PyTorch, the same requests", f"{diff:.2e}", diff < 0.05))
@@ -272,5 +279,7 @@ def main(a):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default="web/models")
+    ap.add_argument("--meta", default="runs/meta.json", help="the settings to export (which networks, and every dial)")
+    ap.add_argument("--as", dest="name", help="write <out>/meta.<name>.json, a method beside the site's own, instead of <out>/meta.json")
     ap.add_argument("--half", action="store_true", help="weights of every network but the beat tracker in 16 bits: half the download, answers very slightly different (see above)")
     main(ap.parse_args())

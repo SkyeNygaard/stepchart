@@ -1,5 +1,9 @@
 # The website
 
+> **Writer f10d since 2026-11-20 (Skye: "Yes put f10d on the site").** The rhythm writer f9t was replaced by f10d with
+> the density re-write (`fill_refit` 0.05); nothing else changed. In the built-in browser (session window closed, so a
+> background page): 2-minute song 8.5 s, 5-minute song 18.0 s (f9t 7.1 / 13.8 s: some charts are written twice).
+>
 > **Rebuilt and redeployed 2026-11-19 (Skye: "Can you rebuild the website with the latest best code").** The site runs
 > what the local tool runs: beat tracker small0, rhythm writer f9t, arrows a6s, freeze lengths h1 (settings exported
 > from `runs/meta.json`). Before this the live site still ran the 11-14 writer: `DEPLOY_HOLD.txt`, left by the

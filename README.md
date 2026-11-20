@@ -29,10 +29,11 @@ open songs/index.html                                                # list of e
 Each `songs/<title>/` folder (chart `.sm`, Ogg audio, `play.html`) can also be dropped into StepMania / ITGmania /
 Project OutFox under `Songs/<any pack>/`. Generating needs only `runs/` (the trained models), not the training data.
 
-**Status, 2026-11-19.** The generator now uses the small Beat This! beat tracker (**small0**), the rhythm writer
-network **f9t** (`src/writer.py`: hears the song and writes each level's steps itself; it replaced the timing model
-and the half-bar rhythm model described below), arrow model **a6s** and freeze-length model **h1** (`runs/meta.json`).
-The website runs the same since 11-19: a 2-minute song in about 7 s, a 5-minute song in about 14 s, all 19 levels.
+**Status, 2026-11-20.** The generator now uses the small Beat This! beat tracker (**small0**), the rhythm writer
+network **f10d** (`src/writer.py`: hears the song and writes each level's steps itself, told the level's typical steps
+a second; a chart more than 5% off that is written once more, `fill_refit`; it replaced f9t on 11-20 at Skye's word,
+and f9t's settings are in `runs/meta_f9t_before_f10d.json`), arrow model **a6s** and freeze-length model **h1**
+(`runs/meta.json`). The website runs the same: a 2-minute song in about 8.5 s, a 5-minute song in about 18 s, all 19 levels.
 "How it works" and the Results below describe the 11-12 to 11-16 versions (v3e, b5, a4) and are kept as the record;
 `NOTEBOOK.md` has everything since, and `HAND_WRITTEN_RULES.md` the rules still in force.
 `REDDIT_POST.md` is a short plain-language account of the whole project.

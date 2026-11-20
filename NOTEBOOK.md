@@ -5785,6 +5785,34 @@ freeze lengths from h1) is not on the site.
     tempo or with tempo changes or stops in the human chart, so it is lower. Same yardstick on both sides of each arm.
 
 
+- **f10d put on the site (11-20, ~9:50 am; Skye: "Yes put f10d on the site"). Written before running.**
+  *What:* `runs/meta.json` goes from writer f9t to the candidate of 11-19 plan C: writer f10d plus `fill_refit` 0.05
+  (a chart whose steps a second miss its level's by more than 5% is written once more, told the miss). Everything else
+  unchanged (small0, `fill_ends` hearing, a6s, h1, look-back 96, mirror 0.05). The f9t settings are kept as
+  `runs/meta_f9t_before_f10d.json`. Then: `export_onnx.py --half` with its match checks; timed in the Claude app's
+  built-in browser on last night's two songs (`dance.ogg` 2 min, `killers.mp3` 5 min) against f9t's 7.1 s / 13.8 s;
+  committed, deployed, and the live site checked with the 60 s test beat. After that, measured end to end (queue107):
+  today's code with f10d + re-write, `src/endtoend.py 62 val keep=true seed=k`, k = 0-2, scored with the candidate's
+  own 11-19 run r5f10d102 (made before that day's deletions) and with now106 (f9t, today's code) on judge, critic,
+  overlap and the measure table.
+  *Why:* Skye chose to play f10d. Its numbers are from before 11-19's eight deletions; each deletion was tested alone
+  on f10d, and queue106 showed them together costing nothing on f9t, but not together on f10d.
+  *What each outcome means:* a match check fails -> not deployed, reported. Site time: the re-write writes some charts
+  twice (+10% on the test harness); more than 1.5x f9t's times -> deployed anyway (Skye asked) but reported as a cost.
+  Judge, critic and overlap inside r5f10d102's seed range (judge 0.026, critic 0.040 wide) -> the deletions together
+  cost nothing on f10d, and the report quotes today's numbers; worse by more -> reported, each deletion has a switch.
+  *Cost:* export about 5 min of CPU; browser test 5 min; upload under 60 MB; queue107 about 6 min of GPU (3 x 2 min)
+  and 5 min of scoring, about 11 MB.
+  - *Export:* every match check of `export_onnx.py --half` passes (whole analysis identical with ONNX Runtime, 0 charts
+    differ; arrows 0 of 484 / 437 steps differ; 16-bit weights within 0.0045 of PyTorch).
+  - *Timed in the built-in browser* (local site, 12 threads offered, cross-origin isolated; this session's window was
+    closed, so the page ran in the background - the same caveat as 11-19): first run with the new models downloading,
+    2-minute song 9.3 s; warm, **2-minute song 8.5 s** (levels 6.0 s), **5-minute song 18.0 s** (levels 12.3 s), all 19
+    levels with arrows. f9t on 11-19: 7.1 s and 13.8 s, so +19% and +30%, inside the 1.5x set above.
+  - *Seen on the way:* the levels now climb in order on dance.ogg (steps 69 ... 717 / 752 / 754 for levels 17-19 on the
+    first run, 720 / 765 / 856 on the second; f9t had 616 at 18 and 291 at 19). On killers.mp3 levels 1-3 climb
+    (196 / 247 / 288; f9t 244 / 174 / 168), but 19 sits under 18 (1,896 against 2,030). Three draws, not a measure.
+
 ## Measuring mistakes made, so they are not repeated
 
 1. **The critic miscounted bar lines** (R8, 11-13). Positions read back from a written file were off by a hair, so

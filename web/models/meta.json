@@ -354,10 +354,11 @@
   ]
  },
  "beats": "small0",
- "fill": "f9t",
+ "fill": "f10d",
  "fill_ends": "hearing",
  "arrows_look": 96,
  "echo_mirror": 0.05,
+ "fill_refit": 0.05,
  "files": {
   "beats": {
    "bytes": 6361395,
@@ -382,35 +383,35 @@
   },
   "fill_hear": {
    "bytes": 125413,
-   "sha256": "415942bf156b60460878058902129050a7e6a46ad53e1a42c8a4c7d225eb139d",
+   "sha256": "e8c583be6985242abc750bd6df10776acb62ecdea613e9e6861953ba7d57e6b1",
    "parts": [
-    "fill_hear.415942bf156b.onnx"
+    "fill_hear.e8c583be6985.onnx"
    ]
   },
   "fill_enc": {
-   "bytes": 5044885,
-   "sha256": "fca5093f1fee931c54efccf2c8d2a834b90ad85fcc838e96e81f1a46f5b461bf",
+   "bytes": 5047380,
+   "sha256": "ad2122566165d8209d26ebf4086d3ac0047cf0a6bc008ea7b315db97a3d485be",
    "parts": [
-    "fill_enc.fca5093f1fee.onnx"
+    "fill_enc.ad2122566165.onnx"
    ]
   },
   "fill_step": {
    "bytes": 11218754,
-   "sha256": "a275ca6f41975f1ebf97012b1783e010b73443d057a44fa70a4fd598a6e1adfa",
+   "sha256": "1dc73b1895e1b6eefba952a2d0dcefcbe03c8c411866b71a5d4fab7041ec59a2",
    "parts": [
-    "fill_step.a275ca6f4197.onnx"
+    "fill_step.1dc73b1895e1.onnx"
    ]
   },
   "fill_sure": {
    "bytes": 21567,
-   "sha256": "29e7f27ef05b23213389171a764b9c466336f3f50f38eae196e77a7d39deb8c5",
+   "sha256": "f3206d822616b7962657b2c1c2804bb732acce01208f6c809eebf1f38c64abaf",
    "parts": [
-    "fill_sure.29e7f27ef05b.onnx"
+    "fill_sure.f3206d822616.onnx"
    ]
   }
  },
  "data": {
-  "runs/f9t/writer.npz": "models/writer.3a92c3cf9e1e.npz",
+  "runs/f10d/writer.npz": "models/writer.3a92c3cf9e1e.npz",
   "runs/h1.npz": "models/holds.9303a83b331a.npz"
  },
  "arrows_flags": {
@@ -432,10 +433,10 @@
    "sha256": "6c95b3287d28d9bc35ffe586906e59bf3437495dcdb8f8871ec669af306ed8a0"
   },
   "fill": {
-   "file": "runs/f9t/best.pt",
-   "bytes": 37449863,
-   "modified": "2026-11-18T19:04:53",
-   "sha256": "abb7a57a7f2a40e4445eeb3273176f58d7fedc1e9206ca9afcf52419429371c6"
+   "file": "runs/f10d/best.pt",
+   "bytes": 37452413,
+   "modified": "2026-11-19T08:30:47",
+   "sha256": "db28b74c0ffe0d2b2cf44021152db75c350b030af8c7309b1918937e7e99433a"
   }
  },
  "halved": [

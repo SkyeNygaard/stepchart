@@ -11,9 +11,15 @@ import sys, pathlib, os
 sys.path[:0] = ["src", "research/scratch"]
 import numpy as np, torch, torch.nn as nn, torch.nn.functional as F, bars
 P = int(os.environ.get("GRID", 24))                              # positions a half bar: 24 (12 a beat), or 48 (24 a beat: 32nds and 48ths too; 11-18)
-S, M, E, DATA = 96, 4, 32, "data/bars24hf" if P == 24 else "data/bars48hf"
+S, M, E, DATA = 96, 4, 32, "data/bars24hf" if P == 24 else "data/bars48w" if os.environ.get("WHOLE") else "data/bars48hf"      # WHOLE=1 (11-20): rows over the whole audio (prep_whole.py)
+DYN = 8_000_000                                                  # numbers from here on: half bars made for one batch (fill.py's stretches without music), set by dynamic()
 ST = S // P; KER, OFF, LEN = (4, M - 2, S) if ST == 4 else (3, M - 1, S + 1)    # the last layer: position k sits on slice M + ST k and reads OFF + ST k ..
 STORE = []                                                       # (first number, uint8 [half bars, S + 2M, 40]) per split; number 0 = no half bar
+
+
+def dynamic(arr):
+    """This batch's made half bars [k, S + 2M, 40] uint8: numbers DYN, DYN + 1, ..."""
+    STORE[:] = [e for e in STORE if e[0] != DYN] + [(DYN, arr)]
 
 
 class Front(nn.Module):

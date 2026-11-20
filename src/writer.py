@@ -55,6 +55,8 @@ def write(c, table, seed, d):
     told = {k: np.array([c[k]], np.int64) for k in ("slot", "meter", "pack", "fam", "code")}
     told["tempo"] = np.array([c["tempo"]], np.float32)             # f8: log2(BPM / 150); networks without the input never read it
     told["dens"] = np.array([c["dens"]], np.float32)               # f10d (11-19): log2(steps a second / 3); likewise
+    told["peak"] = np.array([c["peak"]], np.float32)               # f11 (11-20): log2(steps a second in the busiest 2 s / 6); likewise
+    told["quiet"] = np.array([c["quiet"]], np.float32)             # f11: the pace in the song's quietest fifth as a share of the chart's own; likewise
     es = []                                                        # the listening layers' output per half bar (c["E"]: the combined model's arrows read it)
     for a in range(0, n, CTX):
         w = min(n - a, CTX); idx = np.zeros(CTX + 1, np.int64); idx[:w] = np.arange(a + 1, a + w + 1); idx[CTX] = a + CTX + 1 if a + CTX < n else 0
@@ -69,7 +71,9 @@ def write(c, table, seed, d):
             s = (yield "fill_step", {"e": e[:, :k + 1], "prev": prev[:, :k + 1], "ref": ref[:, :k + 1], "refsim": refsim[:, :k + 1], "bef": bef[:, :k + 1],
                                      "level": told["meter"]})[0][0].astype(np.float64)
             s[0] = -1e9                                            # the stock's "other" rhythm (bars.OTHER) is never written
-            lp = s - s.max(); lp -= np.log(np.exp(lp).sum())
+            lp = s - s.max()
+            if c.get("cool"): lp = lp / c["cool"]                  # meta "fill_cool" under 1: the draw leans toward the likelier rhythms (unset: a plain draw)
+            lp -= np.log(np.exp(lp).sum())
             lp[(d["vp"] & ~c["allowed"][j]) != 0] = -np.inf         # positions this difficulty may not use
             toks[j] = int((lp + g.gumbel(size=V)).argmax())
     c["E"] = np.concatenate(es) if es else np.zeros((0, 256), np.float32)
@@ -111,6 +115,7 @@ def rhythms(meta, wanted, grid, mel, seed, title, pack, style):
         ok = (fr >= first) & (fr <= last)     # inside the chart (Beginner quarter notes and Easy eighths only went on 11-19: off, ours were nearer human charts)
         c = dict(twin=twin, alike=alike, allowed=bits(ok), slot=slot, meter=level, pack=pack, fam=STYLES[style], code=code, b0=u0, tempo=lt,
                  dens=np.log2(meta["level_nps"][str(level)] / 3.0),      # f10d: the level's typical steps a second (human arcade median), whatever the tempo
+                 peak=np.log2(meta.get("level_peak", {}).get(str(level), 6.0) / 6.0), quiet=float(meta.get("fill_quiet", 0.5)), cool=meta.get("fill_cool"),      # f11; the draw
                  below=np.zeros((nu, P + 3), np.float32) if prev is None else bars.below_feats(prev[0], u0, prev[1], nu, u0, P))
         on = lambda pat: tick[((pat[:, None] >> np.arange(P)) & 1).astype(bool).ravel()]
         pat = yield from write(c, table, [seed, crc, level], d); want = meta["level_nps"][str(level)]
@@ -125,7 +130,7 @@ def rhythms(meta, wanted, grid, mel, seed, title, pack, style):
 
 
 # ---------------------------------------------------------------- PyTorch: the network, and answers to its requests
-def build(V, n_packs, point=True, like=False, tempo=False, P=24, dens=False):
+def build(V, n_packs, point=True, like=False, tempo=False, P=24, dens=False, peak=False, quiet=False):
     """The network as research/scratch/fill.py trains it (fine_lib.build + the hearing layers; point: the bar-before input;
     like: f7's likeness in ranges). Its training-only parts are built too, so the saved weights load as they are."""
     import torch.nn as nn
@@ -158,6 +163,8 @@ def build(V, n_packs, point=True, like=False, tempo=False, P=24, dens=False):
         m.tempo = nn.Linear(1, 256)                              # f8: the song's tempo
     if dens:                                                     # f10d: the chart's steps a second (only with tempo: enc takes them in that order)
         assert tempo; m.dens = nn.Linear(1, 256)
+    if peak: m.peak = nn.Linear(1, 256)                           # f11: the chart's busiest 2 seconds
+    if quiet: m.quiet = nn.Linear(1, 256)                         # f11: how sparse it is in the song's quietest fifth
     return m
 
 
@@ -168,7 +175,7 @@ def load(name):
         from place3 import PACK_INDEX
         ck = torch.load(f"runs/{name}/best.pt", map_location="cpu", weights_only=False)["model"]
         arr = {k[4:]: v for k, v in ck.items() if k.startswith("arr.")}; ck = {k: v for k, v in ck.items() if not k.startswith("arr.")}   # a combined model's arrow part
-        m = build(ck["out.weight"].shape[0], len(PACK_INDEX), any(k.startswith("more.") for k in ck), any(k.startswith("likebin.") for k in ck), "tempo.weight" in ck, ck["feat.where.weight"].shape[0], "dens.weight" in ck)
+        m = build(ck["out.weight"].shape[0], len(PACK_INDEX), any(k.startswith("more.") for k in ck), any(k.startswith("likebin.") for k in ck), "tempo.weight" in ck, ck["feat.where.weight"].shape[0], "dens.weight" in ck, "peak.weight" in ck, "quiet.weight" in ck)
         m.load_state_dict(ck)
         if arr:
             from arrows import ArrowPart
@@ -177,12 +184,12 @@ def load(name):
     return _NETS[name]
 
 
-def enc(m, heard, below, pos, phase, slot, meter, pack, fam, code, pad, tempo=None, dens=None):
+def enc(m, heard, below, pos, phase, slot, meter, pack, fam, code, pad, tempo=None, dens=None, peak=None, quiet=None):
     """fill_enc in PyTorch (also what src/export_onnx.py exports)."""
     import torch
     L = heard.shape[1] - 1
     told = (m.slot(slot) + m.meter(meter) + m.pack(pack) + m.fam(fam) + m.code(code) + (m.tempo(tempo[:, None]) if hasattr(m, "tempo") else 0) +
-            (m.dens(dens[:, None]) if hasattr(m, "dens") else 0)).unsqueeze(1)
+            (m.dens(dens[:, None]) if hasattr(m, "dens") else 0) + (m.peak(peak[:, None]) if hasattr(m, "peak") else 0) + (m.quiet(quiet[:, None]) if hasattr(m, "quiet") else 0)).unsqueeze(1)
     return m.enc(m.feat.lin(torch.cat([heard[:, :L], heard[:, 1:], below], -1)) + m.pos(pos) + m.phase(phase) + told, src_key_padding_mask=pad > 0.5)
 
 
@@ -215,4 +222,4 @@ def torch_answers(m):
                 return [f(*(ten(x[k]) for k in names)).numpy()]
         return run
     return {"fill_hear": plain(m.feat.hear, ["mel"]), "fill_step": step, "fill_sure": plain(m.feat.steps, ["heard", "meter"]),
-            "fill_enc": plain(lambda *a: enc(m, *a), ["heard", "below", "pos", "phase", "slot", "meter", "pack", "fam", "code", "pad"] + [k for k in ("tempo", "dens") if hasattr(m, k)])}
+            "fill_enc": plain(lambda *a: enc(m, *a), ["heard", "below", "pos", "phase", "slot", "meter", "pack", "fam", "code", "pad"] + [k for k in ("tempo", "dens", "peak", "quiet") if hasattr(m, k)])}

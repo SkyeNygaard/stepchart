@@ -5968,6 +5968,36 @@ freeze lengths from h1) is not on the site.
     and were not used as a test set.
   - *What would change this reading:* stored charts of more of Skye's songs showing the old pipeline no sparser in
     quiet parts than f10d; a whole-song-trained writer that still fills quiet passages.
+  - **Added ~12:10 pm, after Skye asked what separates f5/f6 from f10d and whether arcade charts have a standard gap
+    before the first step. All from stored results and `data/index.pkl`; nothing written or trained.**
+    - *Which change moved the detector (observed; one sitting, same songs):* f6 at 6:50 pm on 11-17 (g6, three draws)
+      0.680; f6 at 9:14 pm (e6a, one draw, the product's intro setting) **0.771**; f6 on 11-18 (id98) 0.762; f6 with
+      arrows a6s 0.747; f9 0.754; f9t 0.758; f10d today 0.742. So the whole loss sits at the change of where charts
+      start, with the network unchanged; f6 -> f9t -> f10d are level with each other, f10d slightly ahead. **Item 1
+      above is true as a table and misleading as a story: later networks are not worse; the detector spots the steps
+      in the intro.** The rhythm-only part moved the same way (0.67 -> 0.74).
+    - *f5 / f6 / f9t / f10d, the networks:* one design and size throughout. f5: the standard song set, 24 positions a
+      half bar. f6: f5's recipe on 22,290 charts of 6,611 songs (wider music), stock of 732 rhythms. f9t: f6's recipe
+      on 48 positions a half bar (32nd notes writable; stock 2,360) and told the tempo. f10d: f9t also told the
+      chart's steps a second, and written a second time when over 5% off. Around them since the f5/f6 play sets:
+      start and end from the writer's own hearing instead of the timing network (charts now run to the song's end),
+      arrows a4 -> a6s, five style rules deleted on 11-19.
+    - *When human charts start (observed; first step of a song's earliest chart, 10th / 50th / 90th percentile):*
+      official arcade DDR (1,389 songs) 4.5 / 7.7 / 11.2 s = 10 / 20 / 28 beats; none under 2 s, 8% under 4 s; 89% on a
+      bar line; a song's charts start within 1 s of each other in 90% of songs; last step 4.4 s before the audio ends
+      (median). By tempo the median is 9.3 s under 120 BPM down to 6.7 s over 180, 16-21 beats: a count of bars, not
+      of seconds. Home DDR the same. Fan-made (9,036 songs): 0.5 / 6.2 / 10.8 s, 22% under 2 s, 74% on a bar line.
+      So: a convention with a floor in official charts (wait four to seven bars, never under 2 s), no convention in
+      fan charts.
+    - *What a level number is, physically (observed; official arcade, 5,727 charts):* the level is explained 82% by
+      the chart's average steps a second, 86% by its busiest 2 seconds, 87% by both; tempo adds nothing beyond them.
+      Level 13: average 4.29 a second (middle 80% of charts 3.67-4.79), busiest 2 s 7.0 a second (90% of charts under
+      8.0); level 15: 5.29 and 9.0. Fan-made level 13: average 5.89 (middle 80% 3.63-8.27) - the number means
+      something different from pack to pack. On Skye's No Role Modelz, f10d's level 13 peaks at 9.0 a second, an
+      arcade 15's typical; f6's at 10.5; the old pipeline's at 7.0.
+    - *Not usable from this pass:* "steps under 0.1 s apart" in item 5 counts ordinary 16th notes at 150 BPM and up
+      (53% of arcade 13s have some), so it is a count of bursts only on slow songs; "busiest 2 s" in steps a second is
+      the tempo-free one. Three-panels-at-once and jump shares were not read (the index holds no panel states).
 ## Measuring mistakes made, so they are not repeated
 
 1. **The critic miscounted bar lines** (R8, 11-13). Positions read back from a written file were off by a hair, so

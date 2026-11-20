@@ -6056,6 +6056,46 @@ freeze lengths from h1) is not on the site.
     The quiet dial moves Skye's songs toward the sparse end -> taste is a setting; it does not -> a loudness rule is
     Skye's call. Detector worse than f10d's 0.742 by more than its draws differ (0.030) with nothing gained -> not
     adopted.
+- **Skye (11-20, ~11:30 am), verbatim: "The reality is that I am putting unedited music videos into my thing and hoping
+  it works. These have sections that really aren't music and don't show up in the training data. I am hoping things
+  kinda generalize and have long rests or holds but that is a big reason my test data is way more sparse. Different
+  than actual data."**
+  - *What this changes:* the quiet-part complaint is mostly not about quiet MUSIC (where human charters keep 80-94% of
+    their pace, and f10d matches them) but about stretches that are not music at all - talk, skits, silence between
+    pieces. Every training and test song is an edited track, so no human chart shows what to do there; a writer that
+    imitates has nothing to imitate. The "quiet share" number proposed an hour ago is learned from edited songs and is
+    withdrawn as the answer for these stretches. The old pipeline emptied them only as a side effect of its loudness
+    rule. The videos themselves are not in this folder (the site reads them in the browser); the library holds album
+    tracks, three with spoken or near-silent stretches.
+  - **Can the beat finder we already run tell such stretches? (observed; `research/scratch/music_here.py`, small0 on
+    the processor, per 10 s of audio: beats marked of those expected at the song's tempo, mean sureness of its surest
+    frames, loudness against the song; three library tracks.)**
+
+    | stretch | beats marked (of expected) | sureness | loudness | steps there, stored chart at 13 |
+    |---|---|---|---|---|
+    | These Walls 0:00-0:30, before the beat comes in | 13, 13, 3 (of 18) | 0.71, 0.79, 0.47 | at the floor | 0, 1, 2 (old pipeline) |
+    | These Walls 0:40-3:10, the song | 18 (of 18) | 1.00 | | |
+    | These Walls 4:30-5:00, the fade | 13, 6, 2 | 0.67, 0.60, 0.44 | low | 0, 0, 5 (old pipeline) |
+    | No Role Modelz 2:40-3:00, the talking part | 9, 6 (of 17) | 0.72, 0.72 | low | 28, 9 (f10d) |
+    | No Role Modelz 4:20-4:50, the quiet ending | 17, 17, 16 (of 17) | 0.98, 1.00, 0.96 | at the floor | 18, 17, 28 (f10d) |
+    | G.O.M.D. 3:50-4:20 | 18, 20, 15 (of 21) | 0.98, 0.77, 0.81 | low | 2, 31, 29 (old pipeline) |
+
+    Two different things hide under "not really music": (1) no beat - the beat finder notices (sureness 0.45-0.8
+    against 0.9-1.0, a third to three quarters of the beats), though it still marks some beats in speech, so a
+    cut-off would sit close to the edge; (2) quiet music that still has a beat (No Role Modelz's ending: every beat
+    found, fully sure) - only loudness tells, and whether to step there is taste. Three songs, read by eye: a pointer.
+    Also seen: on G.O.M.D. the beat finder marks every second beat from 1:30 to 3:30 (10-12 of 21), still sure.
+  - *Open and likely related:* when music stops and starts again the beat grid has to be found again; Skye's 11-16
+    rating note "switched partway through to always be on the off beat" was such a case.
+  - **Options for stretches without music (nothing chosen):**
+    (A) teach it with made examples: splice stretches of speech, noise and silence into training songs with the chart
+    empty there - learned, no rule when writing; needs non-music audio (a download, or spoken stretches from songs
+    here) and the joins are not like real videos; (B) hand the writer the beat finder's sureness per half bar -
+    information, but it means nothing without (A), since no training song has a low-sureness stretch; (C) a rule: no
+    steps where the beat finder is unsure for some bars - works today with no training, a cut-off to set, misses
+    quiet music with a beat; (D) a loudness rule for quiet music, as the old pipeline had - a hand-set strength;
+    (E) cutting the video by hand with the site's cut tool - no model change, but not "unedited".
+    Any of them needs a test set of Skye's real videos with the non-music stretches marked; none exists yet.
 ## Measuring mistakes made, so they are not repeated
 
 1. **The critic miscounted bar lines** (R8, 11-13). Positions read back from a written file were off by a hair, so

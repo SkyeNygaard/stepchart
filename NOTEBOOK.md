@@ -6341,6 +6341,21 @@ freeze lengths from h1) is not on the site.
     LOUD=1`; f13 and f14 have `LEVEL=1 LOUD=1 BEAT=1`. So f12t against f12l is still one change (two bars); f12l
     against f13 with the beat number not told is the lean question; f13 against f11 is relative sound plus the beat
     number. f12l against f11 is no longer one change.
+- **Skye after playing on the site (11-20, ~2:50 pm): "I played the browser version, I think you updated with latest
+  train, it is wildly better." And on scaling the sound by a song's spread: "No that's fine I think, you added the best
+  idea of the options" (no such run).**
+  - *What Skye played (observed):* not the new training. At 2:51 pm f11 was at round 10,500 of 12,000 and not on the
+    site; the picker listed f10d ("Today's") and f9t ("18 Nov"); the default on the local and the public site was
+    f10d with the second try, as deployed at 9:55 am. The helper's rebuild of the local site's Python at ~1:50 pm
+    changes no f10d chart (identity checked).
+  - *What it means (inferred):* "wildly better" is f10d against what Skye had played before, mostly f9t. The list of
+    complaints of ~10:05 am came ten minutes after f10d went live, so it was probably formed on f9t; which of those
+    complaints f10d already answers is not known until Skye says or rates. f10d differs from f9t in two things: it is
+    told the level's pace whatever the tempo, and it writes a chart a second time when the pace misses by over 5% -
+    the second try that the new runs drop. If "New" (f11) feels less even than "Today's", that is the first suspect
+    (level 13's spread across songs: 0.67 steps a second with the second try, 1.19 without, human 1.04).
+  - *Asked of Skye:* to rate on the site, where every rating now carries its method, and to make one video with
+    "Today's", "18 Nov" and, when it appears, "New".
 ## Measuring mistakes made, so they are not repeated
 
 1. **The critic miscounted bar lines** (R8, 11-13). Positions read back from a written file were off by a hair, so

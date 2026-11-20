@@ -6112,6 +6112,33 @@ freeze lengths from h1) is not on the site.
   rests in most confirmed stretches -> the complaint is narrower than thought (name the videos); it steps there at
   near its usual pace -> confirmed with numbers, and that number is the one any fix has to move.
   *Cost:* about 10 minutes of processor and GPU, about 150 MB in `runs/videos` (ignored by git). No training.
+  - **Result of the automatic pass (11:35-12:05; `runs/video_marks.log`, `runs/videos/candidates.json`). Guesses, not
+    yet checked by ear.** Cut-offs, by eye from three library tracks: a 10 s window is "no beat" when the beat finder's
+    surest frames average under 0.85 AND it marks under 70% of the beats expected at the song's tempo; "quiet, with a
+    beat" when loudness sits at -0.8 or lower with the beat present. 40 candidate stretches in 22 of 23 videos: 30 "no
+    beat" (420 s) and 10 "quiet, with a beat" (120 s). Nearly all sit in a video's first 10-20 s or last 10-30 s; three
+    videos have one mid-way (Jay-Z/Kanye 1:30-1:40, ADELA 1:50-2:10, I'm In It 2:50-3:00 and 3:30-3:40).
+  - **What today's site settings (f10d, second try, a6s, h1; all 19 levels, 2 s lead-in) write there, level 13 (level
+    9 alike):** in the 30 "no beat" candidates the chart runs at a median 18% of its own pace - under 15% in 15 of
+    them, 15-50% in 8, 50% or more in 7 (542 steps in all). In the 10 "quiet, with a beat" candidates: median 50%, none
+    under 15%. The fullest: I'm In It 3:30-3:40 (114%), Jay-Z/Kanye 1:30-1:40 (97%), ADELA 0:00-0:10 (80%) and
+    1:50-2:10 (67%), PUP 0:00-0:10 (73%), Harry Styles 3:50-4:20 (66%). So the writer already rests in half of the
+    beatless candidates (mostly silent tails) and steps on in a quarter of them - if the guesses are right; a
+    candidate that is really music should be stepped. Every chart's pace at 13 is 3.85-4.51 steps a second.
+  - **Seen on the way, not looked for: the music leaves the tempo grid for long stretches in several videos
+    (observed from the beat finder's own beats against the grid built from them; not checked by ear).** Median
+    lateness of the marked beats against the nearest grid beat or half beat, per 10 s: ADELA +5 to +27 ms before the
+    break at 1:50, then -53 to -66 ms for the 70 s after it; Hilltop Hoods +3 to +29 ms until 3:00, then +116 to +141
+    ms for the last 30 s; Alvvays drifting +10 to +45 ms, then about +80 ms for the last 40 s. Steps there would be off
+    the beat whatever the writer does. The one rule for it (12, one beat-jump per song) is held for Skye's decision.
+  - **For Skye to correct:** `runs/videos/marks.html` (source `research/scratch/video_marks.html`, launcher
+    "video-marks", http://localhost:8825/marks.html): each video's sound, the candidates as blocks, times and kinds
+    editable, "Copy marks" gives the result. Checked in the built-in browser: 23 videos, 40 rows, sound loads and
+    plays from a stretch's start, no console errors.
+  - **Skye (~11:40 am): "I would lean towards A as the best solution"** - stretches without music taught with made
+    examples (speech, everyday sounds, silence spliced into training songs, chart empty there). Asked of Skye, not
+    yet answered: downloading LibriSpeech dev-clean (read speech, about 340 MB) and ESC-50 (everyday sounds, about
+    600 MB, non-commercial licence) as the source; the 23 videos stay test-only.
 ## Measuring mistakes made, so they are not repeated
 
 1. **The critic miscounted bar lines** (R8, 11-13). Positions read back from a written file were off by a hair, so

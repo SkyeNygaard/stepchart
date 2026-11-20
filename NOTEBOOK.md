@@ -5567,6 +5567,24 @@ freeze lengths from h1) is not on the site.
     - Freeze lengths still worse: h1 stays whatever happens to the arrows.
   - *Cost:* 0.45 s a round (j1's rate, checks included) x 48,000 = about 6 h of GPU; started ~6:30 pm, done ~0:30.
     No other GPU work until then. Disk: one 53 MB file.
+  - *Result (checked 11:30 pm at round 42,000 of 48,000; the remaining rounds cannot change it, because the rhythm
+    part has been above its limit since round 8,000 and is still climbing - 6.15 choices at 42,000):* **longer
+    training does not close the gap. The combined model is dropped; f10d + a6s + h1 stay.**
+    - Kept round 6,500: rhythm 2.61 choices (kept), arrows 1.085 (worse: a6s 1.024, "the same" needed at most
+      1.044), freeze lengths 0.981 (worse: h1 0.859). j1 at 8,000 rounds had 2.55 / 1.102 / 0.938.
+    - Best each part reached anywhere in the run, ignoring the rhythm limit: rhythm 2.56 at round 5,000, arrows
+      1.054 at round 10,500, freeze lengths 0.936 at round 35,500. Even the arrows' best moment is worse than a6s, and
+      by then the rhythm part was already past its limit.
+    - Both parts memorise their training charts. Rhythm: the training score keeps falling (0.75 to 0.17) while the
+      held-out one rises from 2.56 to 6.15 choices. Arrows: held out flat at 1.06 from round 10,500 to 16,500, then
+      rising to 1.21. So the exception in the "arrows still worse" outcome (still clearly falling at 48,000) does
+      not apply.
+    - Pre-written outcomes that apply: "arrows still worse" (drop the combined model for arrows), "rhythm only
+      within its limit early" (the two parts want different training lengths: rhythm peaks near 5,000, arrows near
+      10,500), and "freeze lengths still worse" (h1 stays).
+    - *How broadly this closes it:* this recipe and size (13.3M weights, one training schedule). Not closed: the
+      combined network with each part stopped at its own best round. Not worth running - even the arrows' best,
+      1.054, misses a6s, so it could not replace any shipped part.
 - **Old pipeline deleted (11-19 evening; Skye: "Feel free to commit current state then clean up old code").**
   - *What went:* everything the shipped settings (writer f9t, `fill_ends` hearing, arrows a6s, h1, beats small0)
     never reach. The step-by-step rhythm chooser (`src/rhythm.py`) and the local app's "steady / both" menu; the

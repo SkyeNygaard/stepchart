@@ -47,6 +47,7 @@ def band(L, back, ahead, device):       # an attention mask: half bar i may look
     d = torch.arange(L, device=device)[:, None] - torch.arange(L, device=device)[None]
     return torch.zeros(L, L, device=device).masked_fill((d > back) | (d < -ahead), float("-inf"))
 LEVEL = bool(os.environ.get("LEVEL"))   # f13 (11-20): every song's sound moved to one loudness (its loud parts to the training median: prep_level.py); kept in the saved file
+LOUD = bool(os.environ.get("LOUD"))     # 11-20: per half bar, its loudness against its own song (writer.loud_of: 0 = the song's typical half bar, 1 = its loud ones); set by load()
 BEAT = bool(os.environ.get("BEAT"))     # f13: per half bar, the beat finder's sureness at its two beats and of a bar start (prep_beatfeat.py); not told for 15% of training charts (set by load())
 SELF = float(os.environ.get("SELF", 0)) # f14, training only: after 1,000 rounds, this share of the half bars a chart is continued from are the network's own draws, not the human's
 INSERT = float(os.environ.get("INSERT", 0))     # f11, training only: the chance that a chart is given a made stretch without music (data/nonmusic), empty in the chart
@@ -100,6 +101,10 @@ def prepare(rows):
         if PEAK: r["lp"] = np.float32(np.log2(max(r["peak"], 0.5) / 6.0))
         if QUIET: r["lq"] = np.float32(min(max(r["quiet"], 0.0), 1.5))
         if LEVEL: r["gain"] = np.float32(_LEVELS()["ref"] - _LEVELS()["song"][r["song"]])
+        if LOUD:
+            import writer
+            if "ld" not in _KEPT: _KEPT["ld"] = np.load(f"{DATA}/loud.npy")
+            r["loud"], r["lmed"], r["lspread"] = writer.loud_of(_KEPT["ld"][r["idx"].round().astype(np.int64)])
         if BEAT: b = _BEATS().get(key(r)); r["beat"] = np.zeros((len(r["pat"]), 4), np.float32) if b is None else b.astype(np.float32) / 255
 
 
@@ -126,6 +131,7 @@ def with_insert(r, g, dyn):
     e = np.zeros((K, P + 3), np.float32)
     if r["below"][:, P].any(): e[:, P] = 1; e[:, P + 1] = 1; e[:, P + 2] = r["below"][:, P + 2].max()                      # the easier chart is there, and empty too
     q["below"] = cat(r["below"], e); q["ins"] = (j, K)
+    if LOUD: q["loud"] = cat(r["loud"], np.clip((dyn[-1].astype(np.float32).mean((1, 2)) * (12 / 255) - 6.0 - r["lmed"]) / r["lspread"], -4, 2).astype(np.float32))      # the made stretch against the song it is put into
     if BEAT:
         if "nb" not in _NM: _NM["nb"] = np.load("data/nonmusic/stream_beats.npy", mmap_mode="r")      # the beat finder on the scenes, 50 frames a second, as bytes
         import writer
@@ -162,14 +168,15 @@ def net():
     if PEAK: m.peak = torch.nn.Linear(1, 256)
     if QUIET: m.quiet = torch.nn.Linear(1, 256)
     if BEAT: m.beat = torch.nn.Linear(4, 256)
+    if LOUD: m.loud = torch.nn.Linear(1, 256)
     m.feat.levelled = LEVEL
     return m.to(dev)
 
 
 def load(name):
     """The trained network `name`, ready to write; with the extra pointers if it was trained with them."""
-    global POINT, LTR, LIKE, TEMPO, DENS, PEAK, QUIET, LEAN, TWO, LEVEL, BEAT
-    saved = torch.load(f"runs/{name}/best.pt", map_location="cpu", weights_only=False); ck = saved["model"]; LEAN, TWO, LEVEL, BEAT = bool(saved.get("lean")), bool(saved.get("two")), bool(saved.get("level")), "beat.weight" in ck; POINT = any(k.startswith("more.") for k in ck); LTR = any(k.startswith("enc.") for k in ck); LIKE = any(k.startswith("likebin.") for k in ck); TEMPO = "tempo.weight" in ck; DENS = "dens.weight" in ck; PEAK = "peak.weight" in ck; QUIET = "quiet.weight" in ck
+    global POINT, LTR, LIKE, TEMPO, DENS, PEAK, QUIET, LEAN, TWO, LEVEL, BEAT, LOUD
+    saved = torch.load(f"runs/{name}/best.pt", map_location="cpu", weights_only=False); ck = saved["model"]; LEAN, TWO, LEVEL, BEAT = bool(saved.get("lean")), bool(saved.get("two")), bool(saved.get("level")), "beat.weight" in ck; LOUD = "loud.weight" in ck; POINT = any(k.startswith("more.") for k in ck); LTR = any(k.startswith("enc.") for k in ck); LIKE = any(k.startswith("likebin.") for k in ck); TEMPO = "tempo.weight" in ck; DENS = "dens.weight" in ck; PEAK = "peak.weight" in ck; QUIET = "quiet.weight" in ck
     m = net(); m.load_state_dict(ck); m.eval(); return m
 
 
@@ -182,6 +189,7 @@ def run(m, x):
         meta = meta.unsqueeze(1)
         e = m.feat(x[0]) + m.pos(x[4]) + m.phase(x[5]) + meta; L = e.shape[1]
         if BEAT: e = e + m.beat(m.feat.beat_in)
+        if LOUD: e = e + m.loud(m.feat.loud_in)
         if TWO:                                                     # two bars: each layer's reach limited (what lies past the chart's end is "no half bar", heard as such)
             for layer, w in zip(m.enc.layers, HEAR): e = layer(e, src_mask=band(L, w, w, e.device))
         else: e = m.enc(e, src_key_padding_mask=x[11])
@@ -208,6 +216,7 @@ def pack_rows(rows, toks, a0s, drop=None, code=None):
         n = min(len(r["tok"]) - a, L); idx = np.r_[r["idx"], 0.0]
         feat[i, :n, 0] = idx[a:a + n]; feat[i, :n, P] = idx[a + 1:a + n + 1]         # the store numbers of this half bar and the next (fine_lib.Front)
         feat[i, :n, 2 * P:] = 0 if (drop is not None and drop[i, 0]) else r["below"][a:a + n]
+        if LOUD: feat[i, :n, 6] = r["loud"][a:a + n]
         if LEVEL: feat[i, :n, 1] = r["gain"]                       # (slots 1-5 of a half bar's row were unused: the level shift, the beat finder's four numbers)
         if BEAT and not (drop is not None and drop.shape[1] > 3 and drop[i, 3]): feat[i, :n, 2:6] = r["beat"][a:a + n]
         tok[i, :n] = np.r_[t[a - 1] if a else MASK, t[a:a + n - 1]] if LTR else t[a:a + n]; pad[i, :n] = False      # LTR: what the network is shown at a half bar is the one before it

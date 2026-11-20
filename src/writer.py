@@ -56,6 +56,16 @@ def beat_feats(p, t1, t2, reach=3):
     return np.stack([at(t1, 0), at(t2, 0), at(t1, 1), np.ones(len(t1), np.float32)], 1)
 
 
+def loud_of(L):
+    """Each half bar's loudness against its own song (f12/f13, 11-20; Skye: "taking stdev of volume or something and
+    passing that in, rather than the absolute value"). L [n]: the mean of each half bar's sound bytes in the stored log
+    units, over the whole song. -> ([n]: 0 = the song's typical half bar (its median), 1 = its loud ones (95th
+    percentile), below 0 = quieter, kept to -4..2; the median; the spread). The median and a percentile rather than the
+    mean and standard deviation, which a silent or spoken stretch of a video would drag about."""
+    L = np.asarray(L, np.float32); med = float(np.median(L)); spread = max(float(np.percentile(L, 95)) - med, 0.25)
+    return np.clip((L - med) / spread, -4, 2).astype(np.float32), med, spread
+
+
 def hear(slices, shift=0.0):
     """Generator: [N, 104, 40] uint8 -> the network's hearing of each half bar [N + 1, 768], row 0 = no half bar."""
     x = np.concatenate([np.zeros((1,) + slices.shape[1:], np.uint8), slices]).astype(np.float32); out = []
@@ -82,9 +92,10 @@ def write(c, table, seed, d):
         w = min(n - a, CTX); idx = np.zeros(CTX + 1, np.int64); idx[:w] = np.arange(a + 1, a + w + 1); idx[CTX] = a + CTX + 1 if a + CTX < n else 0
         below, pos, phase, pad = np.zeros((1, CTX, c["below"].shape[1]), np.float32), np.zeros((1, CTX), np.int64), np.zeros((1, CTX), np.int64), np.ones((1, CTX), np.float32)
         beat = np.zeros((1, CTX, 4), np.float32); beat[0, :w] = c["beat"][a:a + w]      # f13: the beat finder's sureness per half bar (zeros = not told)
+        loud = np.zeros((1, CTX, 1), np.float32); loud[0, :w, 0] = c["loud"][a:a + w]   # each half bar's loudness against its song (loud_of)
         below[0, :w] = c["below"][a:a + w]; pos[0, :w] = np.minimum(np.arange(a, a + w), 255); phase[0, :w] = (c["b0"] + np.arange(a, a + w)) % 8; pad[0, :w] = 0
         if lean: below[:] = 0; pos[:] = 0; phase %= 2             # no easier chart, no place in the song; which half of the bar only
-        e = (yield "fill_enc", dict(told, heard=table[idx][None], below=below, pos=pos, phase=phase, pad=pad, beat=beat))[0]; es.append(e[0, :w])
+        e = (yield "fill_enc", dict(told, heard=table[idx][None], below=below, pos=pos, phase=phase, pad=pad, beat=beat, loud=loud))[0]; es.append(e[0, :w])
         prev, ref, bef = (np.full((1, w), NONE, np.int64) for _ in range(3)); refsim = np.zeros((1, w, 2), np.float32)
         for k in range(w):                                         # a half bar's inputs: only half bars written before it
             j = a + k; tw = int(c["twin"][j]); has = tw >= a
@@ -130,7 +141,8 @@ def rhythms(meta, wanted, grid, mel, seed, title, pack, style, beat=None):
     u0, nu = 2 * b0, 2 * nb; tick = 192 * b0 + tk * np.arange(nu * P)
     fr = np.clip(np.round(grid.time_at(tick / TICKS) * FPS).astype(int), 0, T - 1)
     bits = lambda mk: (mk.reshape(nu, P).astype(np.int64) << np.arange(P)).sum(1)
-    table = yield from hear(cut(u0, nu), shift)
+    sound = cut(u0, nu); table = yield from hear(sound, shift)
+    loud = loud_of(sound.astype(np.float32).mean((1, 2)) * (12 / 255) - 6.0)[0]
     told_beat = np.zeros((nu, 4), np.float32)                     # f13: the beat finder's logits [frames at 50 a second, 2] -> its sureness at each half bar's beats (meta "fill_beat": false = not told)
     if int(d.get("beat", 0)) and beat is not None and meta.get("fill_beat", True):
         told_beat = beat_feats(1 / (1 + np.exp(-np.asarray(beat, np.float32))), grid.time_at(2.0 * (u0 + np.arange(nu))), grid.time_at(2.0 * (u0 + np.arange(nu)) + 1.0))
@@ -140,7 +152,7 @@ def rhythms(meta, wanted, grid, mel, seed, title, pack, style, beat=None):
         if not meta.get("style_code"):
             code = style_for(d, STYLES[style], slot, level, np.random.default_rng([seed, crc, level, 1]))
         ok = (fr >= first) & (fr <= last)     # inside the chart (Beginner quarter notes and Easy eighths only went on 11-19: off, ours were nearer human charts)
-        c = dict(twin=twin, alike=alike, beat=told_beat, allowed=bits(ok), slot=slot, meter=level, pack=pack, fam=STYLES[style], code=code, b0=u0, tempo=lt,
+        c = dict(twin=twin, alike=alike, beat=told_beat, loud=loud, allowed=bits(ok), slot=slot, meter=level, pack=pack, fam=STYLES[style], code=code, b0=u0, tempo=lt,
                  dens=np.log2(meta["level_nps"][str(level)] * meta.get("pace_scale", 1.0) / 3.0),      # f10d: the level's typical steps a second (human arcade median), whatever the tempo; "pace_scale" 0.9 = a tenth lighter
                  peak=np.log2(meta.get("level_peak", {}).get(str(level), 6.0) * meta.get("pace_scale", 1.0) / 6.0), quiet=float(meta.get("fill_quiet", 0.5)), cool=meta.get("fill_cool"),      # f11; the draw
                  below=np.zeros((nu, P + 3), np.float32) if prev is None else bars.below_feats(prev[0], u0, prev[1], nu, u0, P))
@@ -157,7 +169,7 @@ def rhythms(meta, wanted, grid, mel, seed, title, pack, style, beat=None):
 
 
 # ---------------------------------------------------------------- PyTorch: the network, and answers to its requests
-def build(V, n_packs, point=True, like=False, tempo=False, P=24, dens=False, peak=False, quiet=False, beat=False):
+def build(V, n_packs, point=True, like=False, tempo=False, P=24, dens=False, peak=False, quiet=False, beat=False, loud=False):
     """The network as research/scratch/fill.py trains it (fine_lib.build + the hearing layers; point: the bar-before input;
     like: f7's likeness in ranges). Its training-only parts are built too, so the saved weights load as they are."""
     import torch.nn as nn
@@ -193,6 +205,7 @@ def build(V, n_packs, point=True, like=False, tempo=False, P=24, dens=False, pea
     if peak: m.peak = nn.Linear(1, 256)                           # f11: the chart's busiest 2 seconds
     if quiet: m.quiet = nn.Linear(1, 256)                         # f11: how sparse it is in the song's quietest fifth
     if beat: m.beat = nn.Linear(4, 256)                           # f13: the beat finder's sureness per half bar
+    if loud: m.loud = nn.Linear(1, 256)                           # each half bar's loudness against its song
     return m
 
 
@@ -203,7 +216,7 @@ def load(name):
         from place3 import PACK_INDEX
         saved = torch.load(f"runs/{name}/best.pt", map_location="cpu", weights_only=False); ck = saved["model"]
         arr = {k[4:]: v for k, v in ck.items() if k.startswith("arr.")}; ck = {k: v for k, v in ck.items() if not k.startswith("arr.")}   # a combined model's arrow part
-        m = build(ck["out.weight"].shape[0], len(PACK_INDEX), any(k.startswith("more.") for k in ck), any(k.startswith("likebin.") for k in ck), "tempo.weight" in ck, ck["feat.where.weight"].shape[0], "dens.weight" in ck, "peak.weight" in ck, "quiet.weight" in ck, "beat.weight" in ck)
+        m = build(ck["out.weight"].shape[0], len(PACK_INDEX), any(k.startswith("more.") for k in ck), any(k.startswith("likebin.") for k in ck), "tempo.weight" in ck, ck["feat.where.weight"].shape[0], "dens.weight" in ck, "peak.weight" in ck, "quiet.weight" in ck, "beat.weight" in ck, "loud.weight" in ck)
         m.load_state_dict(ck); m.two = bool(saved.get("two"))       # f12t: hears and builds on two bars only (TWO in research/scratch/fill.py)
         if arr:
             from arrows import ArrowPart
@@ -212,7 +225,7 @@ def load(name):
     return _NETS[name]
 
 
-def enc(m, heard, below, pos, phase, slot, meter, pack, fam, code, pad, tempo=None, dens=None, peak=None, quiet=None, beat=None):
+def enc(m, heard, below, pos, phase, slot, meter, pack, fam, code, pad, tempo=None, dens=None, peak=None, quiet=None, beat=None, loud=None):
     """fill_enc in PyTorch (also what src/export_onnx.py exports)."""
     import torch
     L = heard.shape[1] - 1
@@ -220,6 +233,7 @@ def enc(m, heard, below, pos, phase, slot, meter, pack, fam, code, pad, tempo=No
             (m.dens(dens[:, None]) if hasattr(m, "dens") else 0) + (m.peak(peak[:, None]) if hasattr(m, "peak") else 0) + (m.quiet(quiet[:, None]) if hasattr(m, "quiet") else 0)).unsqueeze(1)
     e = m.feat.lin(torch.cat([heard[:, :L], heard[:, 1:], below], -1)) + m.pos(pos) + m.phase(phase) + told
     if hasattr(m, "beat"): e = e + m.beat(beat)
+    if hasattr(m, "loud"): e = e + m.loud(loud)
     if getattr(m, "two", False):                                  # each hearing layer's reach limited, as it was trained (fill.py HEAR)
         d = torch.arange(L)[:, None] - torch.arange(L)[None]
         for layer, w in zip(m.enc.layers, TWO_HEAR): e = layer(e, src_mask=torch.zeros(L, L).masked_fill(d.abs() > w, float("-inf")))
@@ -256,4 +270,4 @@ def torch_answers(m):
                 return [f(*(ten(x[k]) for k in names)).numpy()]
         return run
     return {"fill_hear": plain(m.feat.hear, ["mel"]), "fill_step": step, "fill_sure": plain(m.feat.steps, ["heard", "meter"]),
-            "fill_enc": plain(lambda *a: enc(m, *a), ["heard", "below", "pos", "phase", "slot", "meter", "pack", "fam", "code", "pad"] + [k for k in ("tempo", "dens", "peak", "quiet", "beat") if hasattr(m, k)])}
+            "fill_enc": plain(lambda *a: enc(m, *a), ["heard", "below", "pos", "phase", "slot", "meter", "pack", "fam", "code", "pad"] + [k for k in ("tempo", "dens", "peak", "quiet", "beat", "loud") if hasattr(m, k)])}

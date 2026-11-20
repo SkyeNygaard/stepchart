@@ -6321,6 +6321,26 @@ freeze lengths from h1) is not on the site.
     runs -> it becomes the standard recipe and the leaning draw matters less; it does not -> the bursts are not from
     building on its own writing, and a ceiling on pace per level is the fallback.
   - *Cost:* f13 about 80 minutes of GPU, f14 about 110; 37 MB each. Disk 41 GB free.
+- **Skye (11-20, ~2:40 pm) on levelling: "I guess I meant like taking stdev of volume or something and passing that in,
+  rather than the absolute value?"** So: the network should be given loudness relative to the song, not raw loudness.
+  - *What was already built:* the song's sound moved by one amount so its loud parts sit at a common level (`LEVEL`).
+    That removes the absolute level and nothing else.
+  - *Added (`LOUD=1`; `prep_loud.py`, `writer.loud_of`):* one number per half bar, its loudness against its own song:
+    0 at the song's typical half bar (the median), 1 at its loud ones (the 95th percentile), below 0 when quieter, kept
+    to -4..2. The median and a percentile rather than the mean and standard deviation, which a silent or spoken
+    stretch of a video would drag about. A made stretch without music is measured against the song it is put into.
+    The writer works the same number out from the song when it writes. *Identity:* today's settings write the same
+    .sm as before. *Trial:* 40 rounds, lean two-bar with both switches, on the processor: runs.
+  - *Not done, on purpose:* dividing the SOUND itself by the song's spread. That would also change how sharp every
+    drum hit looks, by an amount set by how much the whole song's loudness varies. The number says the same thing
+    without reshaping the sound. Offered to Skye as a further run if wanted.
+  - *What the record says:* a loudness-against-the-song number was given to the whole-song writer on 11-19 (f10e) and
+    changed nothing - but it sat beside the raw sound, and it was floored at -1, so quiet and silent looked alike. Its
+    clear use is the two-bar writer, which cannot work out "quiet for this song" from two bars.
+  - **Queued runs amended before any of them started:** f12l and f12t (lean; lean two-bar) now also have `LEVEL=1
+    LOUD=1`; f13 and f14 have `LEVEL=1 LOUD=1 BEAT=1`. So f12t against f12l is still one change (two bars); f12l
+    against f13 with the beat number not told is the lean question; f13 against f11 is relative sound plus the beat
+    number. f12l against f11 is no longer one change.
 ## Measuring mistakes made, so they are not repeated
 
 1. **The critic miscounted bar lines** (R8, 11-13). Positions read back from a written file were off by a hair, so

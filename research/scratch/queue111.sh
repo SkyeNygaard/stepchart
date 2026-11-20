@@ -7,7 +7,7 @@ R=research/scratch; PY=".venv/bin/python -W ignore"
 while pgrep -f "fill.py train" > /dev/null || pgrep -f "queue1(08|09|10).sh" > /dev/null || pgrep -f "python -W ignore (research/scratch|src)/" > /dev/null; do sleep 20; done
 echo "starts $(date +%H:%M)"
 [ -f data/bars48w/beat.pkl ] && [ -f data/bars48w/level.pkl ] && [ -f data/nonmusic/stream_beats.npy ] || { echo "the levels or the beat numbers are not there: not started"; exit 1; }
-for v in "f13:LEVEL=1 BEAT=1" "f14:LEVEL=1 BEAT=1 SELF=0.3"; do
+for v in "f13:LEVEL=1 LOUD=1 BEAT=1" "f14:LEVEL=1 LOUD=1 BEAT=1 SELF=0.3"; do
   n=${v%%:*}; sw="${v#*:} $(cat runs/base_next.txt 2>/dev/null)"
   [ "$(df -g /System/Volumes/Data | tail -1 | awk '{print $4}')" -ge 30 ] || { echo "under 30 GB free: $n not started"; exit 1; }
   echo "$n: $sw, from $(date +%H:%M)"

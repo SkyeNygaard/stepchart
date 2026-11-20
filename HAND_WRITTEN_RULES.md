@@ -479,7 +479,7 @@ filter (20), the loudness push (24), the density dial and its drafts (37), the s
 | Writer | the rare-rhythm bucket ("other", 0.5% of half bars) is never drawn (31) | never measured |
 | Writer | at least 8 steps, or the chart is dropped (40) | plumbing |
 | Writer | no arrow in the first 2 s (64) | 11-19: costs the judge exactly its noise; Skye: keep (empty opening, as arcade) |
-| Writer, candidate f10d only | one re-write if the chart is over 5% off its level's typical steps a second | added 11-19, measured (level 13 spread across songs 2.36 -> 0.67) |
+| Writer (f10d; live since 11-20) | one re-write if the chart is over 5% off its level's typical steps a second (`fill_refit` 0.05) | added 11-19, measured (level 13 spread across songs 2.36 -> 0.67); shipped 11-20 at Skye's word |
 | Arrows | each chart's own share of jumps and freezes, from the human spread; a song's levels share it at 0.45 / 0.65 (45) | earns its place |
 | Arrows | mirror a repeated bar 5% (48); ~~repeat a bar's jump-and-freeze shape 12% / 50% (50)~~ | mirror earns its place again 11-19; **shape deleted 11-19** at Skye's word (mixed by band) |
 | Arrows | their fixed parts: look 1, 2, 4, 8 bars back, likeness 0.7, pull 4.0 (51) | never measured |
@@ -527,7 +527,10 @@ extra custom rule"). Open: h1 freeze network (j1 has its own freeze part).
 **Count after these (each line of this table that is still live, 62 and 63 as one):** 12 after the grid - style 5 (start/end,
 lead-in, shares, mirror, mirror's fixed parts), open 1 (h1), playability 5 (at least 8 steps; never a held panel or three
 feet; freeze ends a 16th early; freezes end before the audio, short ones become taps; the never-drawn bucket), speed 1
-(look-back 96) - plus the tempo grid's 14: 26 live. The f10d re-write is a 27th once f10d ships (live writer: f9t).
+(look-back 96) - plus the tempo grid's 14: 26 live. The f10d re-write is a 27th once f10d ships (live writer: f9t; it
+shipped 11-20, see the last line).
 After the grid's own test the same evening the grid has 12 (1 beat picking, 3 shift, 4 no-beat fallback, 5 tempo scan,
 6 round tempo (Skye's word), 7 doubling, 8 steady or wandering, 10 slide onto the audio, 11 bar vote, 12 beat-jump, 13 wandering grid, 14 second
 opinion): **24 live** (12 + 12). Two of the grid's (5, 14) are Skye's call and one (12) is held for Skye.
+**11-20: writer f10d shipped (Skye: "Yes put f10d on the site"), and with it the density re-write: 25 live (12 grid + 13
+after).**

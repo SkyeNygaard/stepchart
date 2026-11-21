@@ -77,5 +77,20 @@ for want in ("Jay Z Kanye", "Harry Styles Satellite", "Latto Big Energy"):
         t = np.unique([n[0] for n in min(chart_json(sm)["charts"], key=lambda c: abs(c["meter"] - 13))["notes"]]); out.append(f"{tag} {T - t.max():.1f} s / {int((t >= T - 10).sum())}")
     print(f"  {want}: " + " | ".join(out))
 P
+echo "=== the break Skye named: Mike D Tiny Desk, 4:30-5:10 (the beat finder marks no beat there), steps at level 13; and the whole video"
+NETS="$NETS" .venv/bin/python -W ignore - <<'P' 2>&1 | grep -v -i "warn\|pkg_res"
+import sys, os, pathlib, numpy as np
+sys.path[:0] = ["src", "research/scratch"]
+from preview import chart_json
+want = "Mike D Tiny Desk Concert"
+for tag, f in [("Today's", "runs/videos"), ("f11", "runs/videos_f11"), ("f13, beat not told", "runs/videos_f13_nobeat")] + [(n, f"runs/videos_{n}") for n in os.environ["NETS"].split()]:
+    d = pathlib.Path(f) / want; sm = next(d.glob("*.sm"), None) if d.exists() else None
+    if sm is None: continue
+    t = np.unique([n[0] for n in min(chart_json(sm)["charts"], key=lambda c: abs(c["meter"] - 13))["notes"]])
+    print(f"  {tag:20s} in the break: {int(((t >= 270) & (t < 310)).sum()):4d} steps | whole video {len(t)} steps, {len(t) / max(t.max() - t.min(), 1):.2f} a second | in the four later breaks (8:40-10:10, 13:50-15:00, 18:10-18:50): {int((((t >= 520) & (t < 610)) | ((t >= 830) & (t < 900)) | ((t >= 1090) & (t < 1130))).sum())}")
+P
+echo "--- Skye's videos again with the Tiny Desk video in (24): f10d, then f11"
+$PY $R/video_marks.py charts 2>&1 | clean | grep -A3 "^SUMMARY"
+VIDEO_OUT=runs/videos_f11 VIDEO_META=runs/meta_f11.json $PY $R/video_marks.py charts 2>&1 | clean | grep -A3 "^SUMMARY"
 for d in runs/eval_f11s?_val $(for n in $NETS; do echo runs/eval_${n}s?_val; done); do find $d -name "*.ogg" -delete 2>/dev/null; done
 echo "finished $(date +%H:%M)"

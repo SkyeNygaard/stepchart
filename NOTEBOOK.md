@@ -6426,6 +6426,21 @@ freeze lengths from h1) is not on the site.
   -> the fade is read from relative loudness and no rule is needed; they do not -> the ending needs something of its
   own, the cheapest being the old rule kept for the END only. *Cost:* about 25 minutes of GPU a writer; each run's
   copies of the songs' audio are deleted after scoring.
+- **The Tiny Desk break (11-20, ~9:40 pm; `Mike D Tiny Desk Concert` in `DDRVideos`, 23.5 min; written by f10d and f11
+  on the processor, level 13; observed).** The first song ends at about 4:28; from 4:30 to 5:12 the beat finder marks
+  no beat at all (0 of about 11 per 5 s, sureness 0.00-0.32); the second song starts at 5:15.
+  - *Steps per 5 s from 4:30 to 5:10:* Today's (f10d) 5, 5, 31, 32, 30, 27, 21, 3 = **154**; New (f11) 0, 0, 5, 12, 13,
+    10, 6, 0 = **46**. So f11 writes 70% fewer steps into the break than f10d and still 46 where nothing has a beat:
+    the "weird spam of notes" Skye saw. In the three later breaks (8:40-10:10, 13:50-15:00, 18:10-18:50) f11 is empty
+    or nearly so where f10d keeps most of its pace ("Waited for most of the breaks").
+  - *Whole video:* f10d 6,316 steps, 4.60 a second, first step at 2 s; f11 4,677 steps, 3.38 a second, first step at
+    9 s, last step 20 s before the end.
+  - *What it points to (inferred):* the made examples taught f11 most of it but not all; the beat finder is certain
+    there is no beat in that stretch, and f13 (training now) is the first writer told that number. Added to tonight's
+    checks (queue112) as a count for every writer: steps in 4:30-5:10 and in the later breaks.
+  - *Disk:* free space fell to 29-31 GB with 11 GB of swap in use. Deleted, all re-makeable and made by this session:
+    the two downloaded archives and their unpacked sets (the mixed scenes stay), and the audio copies beside this
+    session's test charts. 33 GB free after. The queued runs refuse to start under 30 GB.
 ## Measuring mistakes made, so they are not repeated
 
 1. **The critic miscounted bar lines** (R8, 11-13). Positions read back from a written file were off by a hair, so

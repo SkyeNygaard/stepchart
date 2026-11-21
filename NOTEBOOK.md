@@ -6407,10 +6407,14 @@ freeze lengths from h1) is not on the site.
     Styles: 43 steps in the last 10 s against 0), and stops 12-29 s earlier than f10d on 3 (Latto, ADELA, Alvvays).
   - *What it means (inferred):* "left empty outside the human's chart 99.1%" was counted with the human's chart in
     view, where stopping is easy once the chart has stopped; writing alone, it has to decide by itself, and on a fade
-    with a steady beat it does not. The test songs did not show it (ends 0.0 s from the human's). So the measured
-    gains of f11 are real on the test songs and Skye still has "no reason to prefer one": the third time numbers and
-    play disagree. What Skye feels are single moments - an ending, a break - and those are now the yardstick.
-  - *Tiny Desk:* not in `DDRVideos`; which method and where in the video is not known. Asked.
+    with a steady beat it does not. The test songs did not show it (ends 0.0 s from the human's).
+    **Corrected by Skye the same evening (my misreading):** "no reason to prefer one" was about the VARIANTS of New
+    (likelier, lighter, no freeze model), which felt alike. Of New against Today's: "New is different and better",
+    "generally new is working better", "Start and end are good with new", and on the 23-minute Tiny Desk video "it was
+    really pretty good. Waited for most of the breaks". So this time the scores and the play agree: f11 is better
+    than f10d. The two faults named are single moments: the Paris ending, and one break on Tiny Desk.
+  - *Tiny Desk:* added by Skye to `DDRVideos` at 8:43 pm (Mike D, 1,412 s): "after the first song, maybe 3-5 minutes
+    in", played with New.
   - *Fan style:* dropped as a direction (the family setting on this network; Skye's taste for fan charts stands).
   - Local ratings store: nothing from today (Skye played without rating).
 - **Tonight (queue112, after f13 and f14; written before it runs):** f12l, f12t, f13, f14 each write the 62 test songs

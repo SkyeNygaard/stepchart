@@ -264,10 +264,12 @@ def torch_answers(m):
             h = step_through(m.tf.layers, step_in(m, *(ten(x[k][:, lo:]) for k in FILL_SEQ)), kv, n, back=TWO_BACK if getattr(m, "two", False) else None)
             return [m.out(m.norm(h[:, -1])).numpy()]
 
+    told = [k for k in ("tempo", "dens", "peak", "quiet", "beat", "loud") if hasattr(m, k)]      # by name: a network may have a later one without an earlier one (11-20: f12l has "loud", no "beat")
+
     def plain(f, names):
         def run(x):
             with torch.no_grad():
                 return [f(*(ten(x[k]) for k in names)).numpy()]
         return run
     return {"fill_hear": plain(m.feat.hear, ["mel"]), "fill_step": step, "fill_sure": plain(m.feat.steps, ["heard", "meter"]),
-            "fill_enc": plain(lambda *a: enc(m, *a), ["heard", "below", "pos", "phase", "slot", "meter", "pack", "fam", "code", "pad"] + [k for k in ("tempo", "dens", "peak", "quiet", "beat", "loud") if hasattr(m, k)])}
+            "fill_enc": plain(lambda *a: enc(m, *a[:10], **dict(zip(told, a[10:]))), ["heard", "below", "pos", "phase", "slot", "meter", "pack", "fam", "code", "pad"] + told)}

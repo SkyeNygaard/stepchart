@@ -197,7 +197,7 @@ def main(a):
     # the rhythm writer: hearing (once a song), the window (once per window and level), one new half bar
     export(Wrap(fill_net, lambda m, mel: m.feat.hear(mel)), ex("fill_hear"), ["mel"], ["heard"], {"mel": b, "heard": b}, out / "fill_hear.onnx")
     enc_in = ["heard", "below", "pos", "phase", "slot", "meter", "pack", "fam", "code", "pad"] + [k for k in ("tempo", "dens", "peak", "quiet", "beat", "loud") if hasattr(fill_net, k)]
-    export(Wrap(fill_net, writer.enc), ex("fill_enc"), enc_in, ["e"], {}, out / "fill_enc.onnx")
+    export(Wrap(fill_net, lambda m, *a: writer.enc(m, *a[:10], **dict(zip(enc_in[10:], a[10:])))), ex("fill_enc"), enc_in, ["e"], {}, out / "fill_enc.onnx")      # the told numbers by name
     xf, fill_kv = kept_example(ex("fill_step"), writer.FILL_SEQ, fill_net)
     export(Wrap(fill_net, fill_step_out), xf, list(writer.FILL_SEQ) + ["kv"], ["scores", "kv_out"], {**{k: bl for k in writer.FILL_SEQ}, "scores": b, **kept_dyn}, out / "fill_step.onnx")
     if "fill_sure" in FILL:                                      # its listening layers' step head: where charts start and end

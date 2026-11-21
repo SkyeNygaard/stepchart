@@ -6363,6 +6363,65 @@ freeze lengths from h1) is not on the site.
   0.9941 of the time (f10d 0.9941). Marks 5-8 (written charts, Skye's videos, the told numbers) are running on their
   own (queue109); the export to the site's picker follows it (site_add.sh); then the lean runs (queue110) and f13, f14
   (queue111). Not yet read: any of those.
+- **f11, the charts it writes (queue109, 15:01-15:39; `runs/queue109.log`). Marks 5 and 6 pass clearly; 7 and 8 miss
+  by the letter.** `fill_ends=song` (no start/end rule), no second try, plain draw; one sitting with the fixed baselines.
+  - *Mark 5, where charts start and end (62 test songs):* first step against the human's, median 0.0 s (f10d 6.2 s
+    early; old pipeline 0.7 s late); steps outside the human's span 0.6-0.8% of all (f10d 4.8%, old pipeline 0.4%).
+    **Pass.** The start/end rule is not needed on these songs.
+  - *Mark 6:* detector **0.650** (0.651, 0.672, 0.626) against f10d 0.742, f6 of 11-17 0.680, old pipeline 0.713 - the
+    lowest any version has scored; rhythm part 0.619 (f10d 0.706). Overlap **0.731** (f10d 0.711). Critic 0.557 (f10d
+    0.584; its floor 0.533). Steps follow loudness 0.695 / 0.704 over the whole chart (f10d 0.560 / 0.619; human 0.705 /
+    0.734); spread 0.335 / 0.329 (human 0.328); quietest fifth of the audio at 47% of the chart's pace (human 49%,
+    f10d 72%). **Pass.**
+  - *Mark 7, Skye's 23 videos, level 13:* in the 30 "no beat" candidates the pace is a median 0% of the chart's (f10d
+    18%; mark 10%: pass), 21 under 15% (f10d 15), but 5 at half pace or more (f10d 7; mark 2: **miss**). Steps outside
+    all candidates 17,749 against f10d's 19,027, 6.7% fewer (mark 5%: **miss**) - f11's pace is 4.13 a second against
+    4.34: without the second try it writes about 5% fewer steps everywhere, so this is mostly that, not music emptied.
+    In the 10 "quiet, with a beat" candidates: median 6% (f10d 50%). First step on the videos: median 12.9 s in (f10d
+    2.6 s).
+  - *Mark 8, the told numbers:* the busiest 2 s asked 30% lower -> written 7.50 -> 6.50 a second, 13% lower (mark 15%:
+    **miss**, narrowly; right direction). A quiet share of 0.1 asked instead of 0.5 -> written 47% -> 33%, 30% lower
+    (mark a third: **miss**, narrowly; right direction).
+  - On the site's picker since 15:02 as "New", with "fan style", "likelier", "lighter", "no freeze model".
+- **The lean runs trained (queue110).** f12l (lean, levelled, loudness told; 15:39-16:55), round kept 4,500: inside the
+  human's chart 71.7% exact, 2.68 choices (f11 73.2%, 2.55; not a mark - f11 sees the human's easier chart); outside
+  left empty 97.6%; made stretches 99.6%; the human's steps left empty by mistake 2.71% (mark 2.75: pass, just).
+  f12t (the same, two bars; 16:55-20:58, the machine slowed to 1.2 s a round with 8.6 GB of swap in use), round kept
+  4,500: 64.9% exact, 3.35 choices; outside 98.0%; made stretches 99.7%; mistakes **3.62% (mark 2.75: miss)**. So with
+  two bars it guesses the human's half bar 7 points less often than with the whole song and rests in music more: on
+  these counts the long view earns its place. What they write is measured tonight (queue112). f12l is on the site's
+  picker as "Simpler" since 21:18 (checked in the built-in browser: 385 steps at level 13 on the test song, no
+  errors); f12t is not - its export for the site is not built.
+  - *Bug found exporting f12l, fixed:* the told numbers were handed to the network by position, so a network with
+    "loudness" but no "beat" input got its loudness in the beat slot and stopped with an error (it could not have run
+    wrongly in silence: the missing input was `None`). Now by name. f10d writes the same .sm after the fix.
+- **Skye after playing the picker (11-20, evening), their notes:** "Weird spam of notes during break on tiny desk";
+  "Today's had a better ending for n words in paris than either of the new"; "Fan style was kinda bad"; "All the new
+  were kinda the same otherwise. No reason to prefer one".
+  - *The Paris ending (observed; `Jay Z Kanye` in `DDRVideos`, 251 s, level 13).* Today's (f10d) writes its last step
+    at 4:02.8, a freeze held 6.9 s into the fade, 8.6 s before the file ends; 7 steps in the last 10 s. f11 writes on
+    to 4:11.3, the last instant of the file: 34 steps in the last 10 s, no closing hold. In those seconds the music
+    fades (loudness -0.5, then the floor) but the beat finder still marks every beat, fully sure. f10d's chart is cut
+    there by the start/end rule that f11 dropped. Across the 23 videos the two end alike at the median (6.3 and 6.1 s
+    before the end), but f11 is erratic: it writes through an ending f10d leaves alone on 2 videos (this one; Harry
+    Styles: 43 steps in the last 10 s against 0), and stops 12-29 s earlier than f10d on 3 (Latto, ADELA, Alvvays).
+  - *What it means (inferred):* "left empty outside the human's chart 99.1%" was counted with the human's chart in
+    view, where stopping is easy once the chart has stopped; writing alone, it has to decide by itself, and on a fade
+    with a steady beat it does not. The test songs did not show it (ends 0.0 s from the human's). So the measured
+    gains of f11 are real on the test songs and Skye still has "no reason to prefer one": the third time numbers and
+    play disagree. What Skye feels are single moments - an ending, a break - and those are now the yardstick.
+  - *Tiny Desk:* not in `DDRVideos`; which method and where in the video is not known. Asked.
+  - *Fan style:* dropped as a direction (the family setting on this network; Skye's taste for fan charts stands).
+  - Local ratings store: nothing from today (Skye played without rating).
+- **Tonight (queue112, after f13 and f14; written before it runs):** f12l, f12t, f13, f14 each write the 62 test songs
+  three times and Skye's videos once; scored in one sitting with the old pipeline, f6, f10d and f11; the marks set in
+  their notes above; f13 written from one video as it is and 10 dB quieter (levelling); f13 with the beat number told
+  and not told. **Added from Skye's notes, as counts for every writer:** on the Paris and Harry Styles videos, seconds
+  from the last step to the end of the audio and steps in the last 10 s (f10d: 8.6 s / 7 and 15.8 s / 0; f11: 0.1 s /
+  34 and 3.9 s / 43). *What each outcome means:* f13 or f14 (told loudness against the song) ends them as f10d does
+  -> the fade is read from relative loudness and no rule is needed; they do not -> the ending needs something of its
+  own, the cheapest being the old rule kept for the END only. *Cost:* about 25 minutes of GPU a writer; each run's
+  copies of the songs' audio are deleted after scoring.
 ## Measuring mistakes made, so they are not repeated
 
 1. **The critic miscounted bar lines** (R8, 11-13). Positions read back from a written file were off by a hair, so

@@ -6533,6 +6533,13 @@ freeze lengths from h1) is not on the site.
   feel, and this says whether the numbers agree. *Outcomes:* detector within the wobble of f11's 0.650 (under 0.680) ->
   nothing lost, the code can go; clearly higher -> freeze lengths are a giveaway again, worth telling Skye before
   shipping, though play still decides. *Cost:* about 10 minutes of GPU; the songs' audio copies deleted after.
+  - *Result (12:16-12:26; observed):* detector seed mean **0.676** without the freeze model against 0.650 with it
+    (seeds 0.697, 0.664, 0.668 against 0.651, 0.672, 0.626; wobble 0.01-0.02 each); arrow measures alone 0.625 against
+    0.588; rhythm measures alone 0.628 against 0.619; overlap 0.730 against 0.731. Whole-chart critic **0.602** against
+    0.557. By the pre-set line (under 0.680) it passes, narrowly. *Reading:* a small cost both checkers see, and it sits
+    where freeze lengths live (the arrow measures, the critic), not in the rhythms; Skye could not feel it in play. The
+    removal stands (Skye's call); if the ship version is to be the most human by the numbers, h1 back is worth about
+    0.03 on the detector and 0.045 on the critic.
 ## Measuring mistakes made, so they are not repeated
 
 1. **The critic miscounted bar lines** (R8, 11-13). Positions read back from a written file were off by a hair, so

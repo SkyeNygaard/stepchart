@@ -6452,6 +6452,51 @@ freeze lengths from h1) is not on the site.
     New while Skye finds it a good amount worse, they are blind to whatever lean loses, and the measure table has to
     show where (how much of a chart reappears in the next harder one, levels out of order, repeats).
   - *Not done:* New is not yet the default anywhere; the public site still runs f10d.
+- **Overnight results (queue111 and queue112, 11-20 evening; read 11-21, 9 am; observed unless marked).** Three
+  seeds per writer on the 62 test songs, all scored in one sitting with the old pipeline, f6, f10d and f11; Skye's 24
+  videos once, level 13.
+  - **f13 ("Levelled": f11's recipe + level shift + loudness against the song + beat sureness) trained** (round 5,000:
+    73.1% exact, 2.55 choices; made stretches empty 100%; outside the human's chart empty 98.9%; steps left empty by
+    mistake 2.13%). Training marks: all pass.
+  - *Written charts, seed means:* detector (0.5 = cannot tell ours from human) f13 0.655, f11 0.650, f10d 0.742, old
+    pipeline 0.713; overlap with the human's steps f13 0.726, f11 0.731; whole-chart critic 0.552, f11 0.557. Marks
+    (detector within 0.030, overlap within 0.006): both pass, overlap by 0.001. **f13 writes like f11 on the test songs.**
+  - *Fast bursts:* Hard's longest run of 16ths f13 14.6, f11 19.0, f10d 13.4, human 8.1. Not one of f13's marks, but
+    it is Skye's "inhuman fast" complaint, and it is a quarter shorter than New's.
+  - *Levelling (one video as it is and 10 dB quieter, level 13, steps the same):* f13 93%, f11 51%, lean 95%. Mark 95%:
+    **missed by 2 points**, though far better than before. Remaining difference (inferred): the quietest sounds fall
+    below the bottom of the stored scale when 10 dB quieter and are lost, which no shift brings back.
+  - *Beat sureness told vs not told, Skye's videos:* "no beat" candidates median 6% of the chart's pace both ways;
+    50% and over: 5 told, 8 not told; steps outside candidates 22,561 vs 22,552. Tiny Desk break (4:30-5:10): **129
+    steps told, 99 not told** (f11 46, f10d 154); its four later breaks 88 told, 148 not told (f11 106). Mixed: fewer
+    bad stretches overall when told, and worse in the one break Skye named. Mark not met cleanly.
+  - *Endings (last step to end of audio / steps in the last 10 s):* Paris f13 0.9 s / 43 (Today's 8.6 / 7, f11 0.1 /
+    34); Harry Styles 9.1 / 5 (Today's 15.8 / 0, f11 3.9 / 43); Latto 24.0 / 0 (Today's 1.0 / 25, f11 28.8 / 0). Not
+    fixed: by the pre-set reading the ending needs something of its own (cheapest: the old rule for the END only).
+  - *Lean as a check on the yardsticks:* lean (f12l) detector 0.661, overlap 0.711, critic 0.572, i.e. level with New
+    on the detector, while Skye found it "a good amount worse". **The detector is blind to what lean loses.** Overlap
+    and the Hard measures see a little (overlap 0.711 vs 0.731). Two-bar (f12t) 0.826: clearly worse, as in training.
+  - **f14 ("Practised") did not train: it crashed at round 1,000**, the first round of own-writing practice. The
+    practice draw ran the network with dropout on (training mode) inside a no-gradient block, and the Mac's fast
+    attention refuses that. The CPU trial before queueing could not catch it (memory: GPU-only failures). Fix: the
+    draw runs in writing mode (no dropout), which is also what practice means: it practises on what it would write.
+    40-round trial on the GPU with practice from round 0: runs (0.84 s a round, against 0.40 without practice).
+- **f14 rerun (queue113, written before it runs, 11-21 ~9:05 am).** *What:* f14 exactly as planned (f13's switches +
+  `SELF=0.3`), 12,000 rounds, then its checks: three seeds on the 62 test songs scored in one sitting with f11 and
+  f13, Skye's videos, levelling, endings, the Tiny Desk break. *Why:* practice is the one idea aimed at the inhuman
+  fast bursts at their cause, and Skye liked it best of the seven. *Outcomes:* Hard's longest 16th run at least 2
+  shorter than f13's (under 12.6) and busiest 2 s on the videos below f13's 7.50 -> practice becomes the recipe;
+  not -> the bursts are not from building on its own writing, and a pace ceiling per level is the fallback; detector
+  worse than f13 by over 0.030 -> practice hurts more than it helps, dropped. *Cost:* about 2.5 hours of GPU, then
+  about 30 minutes of checks; 37 MB plus scored charts. Disk 30.7 GB free at start (another session's 3.6 GB of
+  scratch work took it down overnight); the queue stops itself under 30 GB.
+  - *Meanwhile:* f13 goes on the local site's picker as "Levelled" for Skye to play against New.
+  - *09:04, not started:* the f13 export for the site took free space to 29.9 GB and the queue refused f14 (its own
+    30 GB floor). f14 needs about 1 GB to train and be checked. Waiting on Skye for room (the Trash holds 8 GB; the
+    shelved b12s stores `data/bars48y` + `data/bars24hy` are 1.1 GB and can be rebuilt).
+  - *f13 on the local picker ("Levelled"), checked in the built-in browser:* 17 of 17 parity lines between the
+    exported copy and the trained network; a 40 s made click track at 120 beats a minute: tempo read as 120, all 19
+    levels written in 4.7 s, 48 steps at level 9, no console errors.
 ## Measuring mistakes made, so they are not repeated
 
 1. **The critic miscounted bar lines** (R8, 11-13). Positions read back from a written file were off by a hair, so

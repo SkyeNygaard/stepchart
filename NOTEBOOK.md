@@ -6441,6 +6441,17 @@ freeze lengths from h1) is not on the site.
   - *Disk:* free space fell to 29-31 GB with 11 GB of swap in use. Deleted, all re-makeable and made by this session:
     the two downloaded archives and their unpacked sets (the mixed scenes stay), and the audio copies beside this
     session's test charts. 33 GB free after. The queued runs refuse to start under 30 GB.
+- **Skye after playing "Simpler" (f12l) on the picker (11-20, ~10 pm): "Lean feels a good amount worse. I think new is
+  the best so far."**
+  - *Standing by play:* New (f11) > Today's (f10d) > 18 Nov (f9t); lean (f12l) a good amount worse than New; the
+    variants of New (likelier, lighter, no freeze model) alike; fan style bad.
+  - *What it settles:* the nine things lean is not told earn their place by play, so the full recipe stays the base
+    (f13 and f14 already use it; no `runs/base_next.txt`). The two-bar writer, which is lean with less heard and worse
+    on every training count, gets no site export.
+  - *What tonight's numbers are now for:* a check on the yardsticks. If the detector and overlap put lean level with
+    New while Skye finds it a good amount worse, they are blind to whatever lean loses, and the measure table has to
+    show where (how much of a chart reappears in the next harder one, levels out of order, repeats).
+  - *Not done:* New is not yet the default anywhere; the public site still runs f10d.
 ## Measuring mistakes made, so they are not repeated
 
 1. **The critic miscounted bar lines** (R8, 11-13). Positions read back from a written file were off by a hair, so

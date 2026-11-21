@@ -11,18 +11,10 @@ or "style"), about (one plain sentence under the picker). Only methods whose set
 import json, pathlib
 
 MODELS = pathlib.Path(__file__).resolve().parent.parent / "web" / "models"
-METHODS = [   # id, name, meta, set, about
-    ("f10d", "Today's", "meta.json", {}, "Today's site."),
-    ("f9t", "18 Nov", "meta.f9t.json", {}, "The 18 November writer."),
+METHODS = [   # id, name, meta, set, about. 11-21: freeze lengths from the arrow writer in all (the freeze model h1 removed)
+    ("f10d", "Today's", "meta.json", {}, "This morning's public site, without the freeze model."),
     ("f11", "New", "meta.f11.json", {}, "New: trained to rest where there is no music."),
-    ("f11-fan", "New, fan style", "meta.f11.json", {"style": "community", "pack": None}, "New, in fan-chart style instead of arcade style."),
-    ("f11-likely", "New, likelier", "meta.f11.json", {"fill_cool": 0.7}, "New, picking the likelier rhythm more often."),
-    ("f11-lighter", "New, lighter", "meta.f11.json", {"pace_scale": 0.9}, "New, a tenth fewer steps at every level."),
-    ("f11-nofreeze", "New, no freeze model", "meta.f11.json", {"hold_model": None}, "New, with freeze lengths from the arrow writer instead of the separate freeze model."),
-    ("lean", "Simpler", "meta.lean.json", {}, "Simpler: told only tempo, pace and style."),
-    ("lean2", "Simpler, two bars", "meta.lean2.json", {}, "Simpler, hearing two bars at a time."),
-    ("f13", "Levelled", "meta.f13.json", {}, "Hears every song at the same loudness, and is told how sure the beat finder is."),
-    ("f13-nobeat", "Levelled, beat not told", "meta.f13.json", {"fill_beat": False}, "The same, without the beat finder's sureness."),
+    ("f13", "Levelled", "meta.f13.json", {}, "New, hearing every song at the same loudness and told how sure the beat finder is."),
     ("f14", "Practised", "meta.f14.json", {}, "Levelled, and practised continuing its own writing (aimed at the fast bursts)."),
 ]
 

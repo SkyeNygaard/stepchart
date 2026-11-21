@@ -6497,6 +6497,42 @@ freeze lengths from h1) is not on the site.
   - *f13 on the local picker ("Levelled"), checked in the built-in browser:* 17 of 17 parity lines between the
     exported copy and the trained network; a 40 s made click track at 120 beats a minute: tempo read as 120, all 19
     levels written in 4.7 s, 48 steps at level 9, no console errors.
+- **f14 ("Practised") trained and checked (queue113, 09:12-11:09; observed).** Kept round 8,500: 72.3% exact, 2.56
+  choices; made stretches empty 100%; outside the human's chart empty 99.1%; steps left empty by mistake 2.36%. Practice
+  rounds cost 0.47 s, not the trial's 0.84 (that included start-up).
+  - *Marks:* training marks pass. **Detector: fails** - seed mean 0.734 against f13's 0.655 and f11's 0.650 (mark: no
+    worse than f13 by over 0.030); rhythm measures alone 0.716 against 0.649. Overlap with the human's steps **better**,
+    0.736 against 0.726 (the best of any writer). Critic 0.569 (f13 0.552, f11 0.557). Hard's longest run of 16ths
+    **12.9** against f13 14.6, f11 19.0, f10d 13.4, human 8.1: 1.7 shorter than f13 (mark 2: a narrow miss). Busiest
+    2 s on the videos 7.50, the same as f13 (mark: lower; miss). Bars repeating an earlier bar 20.8% (human 29.9, f13
+    24.6): fewer repeats than any writer, further from the human.
+  - *Skye's complaints:* Tiny Desk break **54 steps** (f13 129, f11 46, f10d 154), the four later breaks 61 (the
+    fewest of any writer). Levelling 84% of steps the same at 10 dB quieter (f13 93%). Endings not fixed: Paris 0.9 s /
+    38 steps in the last 10 s, Harry Styles 4.8 s / 26, Latto 30.5 s / 0.
+  - *Reading (inferred):* practice did what it was aimed at, partly - shorter bursts and the breaks emptied - and the
+    detector finds its charts less human, chiefly in rhythm, with fewer repeated bars as one visible cause. By the
+    pre-set reading practice is dropped; the detector was shown last night to miss what Skye disliked in lean, so
+    Skye's play decides between New, Levelled and Practised.
+- **Freeze model removed (Skye, 11-21 ~12:10: "I think its fine to remove the freeze model").** `hold_model` set to
+  null in `runs/meta.json` (Today's; the old file kept as `runs/meta_f10d_with_freeze.json`), `meta_f11`, `meta_f13`,
+  `meta_f14`: freeze lengths come from the arrow writer's own length head (`dur`), as "New, no freeze model" did on the
+  picker, which Skye could not tell from New. The code (`src/holdlen.py`, the `hold_model` branches) stays until the
+  ship version is chosen. *What it may cost:* on 11-14 the critics knew our charts by freeze lengths (0.871) until h1;
+  not measured since with today's writers - see the check below.
+  - *Site picker trimmed to four* (`src/site_methods.py`): Today's (f10d), New (f11), Levelled (f13), Practised (f14),
+    all without the freeze model; fan style, likelier, lighter, no freeze model, Simpler, two-bar, 18 Nov and "beat
+    not told" removed (Skye has judged them, or they lost). Exports: parity 18 of 18 lines (f10d), 17 of 17 (f11, f13,
+    f14); export files nothing uses deleted from `web/models`. Built-in browser: a 40 s made click track written by
+    each method at 120 beats a minute, all four in 3-4.3 s, no console errors. Public site unchanged (f10d with h1).
+  - *Disk:* 27-28 GB free at 12:10. Another session's scratch folder (the podcast-ad work) grew from 3.7 to 8.8 GB
+    since 9 am; not touched. Deleted this session's chart copies of the closed lean, two-bar and beat-not-told runs
+    (300 MB, re-makeable).
+- **Check: does removing the freeze model bring a giveaway back? (queue114, written before it runs, 11-21 ~12:20.)**
+  *What:* New (f11) without the freeze model writes the 62 test songs three times; judged in one sitting with f11 (with
+  it) and the fixed baselines. *Why:* freeze lengths were the strongest giveaway on 11-14; Skye removed the model by
+  feel, and this says whether the numbers agree. *Outcomes:* detector within the wobble of f11's 0.650 (under 0.680) ->
+  nothing lost, the code can go; clearly higher -> freeze lengths are a giveaway again, worth telling Skye before
+  shipping, though play still decides. *Cost:* about 10 minutes of GPU; the songs' audio copies deleted after.
 ## Measuring mistakes made, so they are not repeated
 
 1. **The critic miscounted bar lines** (R8, 11-13). Positions read back from a written file were off by a hair, so

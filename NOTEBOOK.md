@@ -6540,6 +6540,20 @@ freeze lengths from h1) is not on the site.
     where freeze lengths live (the arrow measures, the critic), not in the rhythms; Skye could not feel it in play. The
     removal stands (Skye's call); if the ship version is to be the most human by the numbers, h1 back is worth about
     0.03 on the detector and 0.045 on the critic.
+- **Freeze model back; wrapping up (Skye, 11-22: "Add back the freeze model. I want to get wrapping up this project.").**
+  - `hold_model` "h1" again in `runs/meta.json`, `meta_f11`, `meta_f13`, `meta_f14`; all four re-exported for the local
+    picker (parity 18 of 18 lines for f10d, 17 of 17 for the others); built-in browser: the 40 s click track written
+    by each, 2.9-4.2 s, 120 beats a minute. (Yesterday's silent export failure, and today's first attempt, were the
+    shell passing `--as f11` as one argument: zsh does not split words.)
+  - *What making charts needs from `runs/`:* a6s (arrows), h1.npz (freeze lengths), the rhythm writer (f10d, f11, f13
+    or f14) and the settings files: about 165 MB. The beat finder (Beat This! small0) downloads itself.
+  - *Disk (observed 11-22):* project 109 GB: data/raw 48 (song packs, fetched again with src/fetch.py), data/feat 27
+    (rebuilt from the packs), data/bars48w 6.3 (the writer's training data), data/bars24hf 5.7, data/hear 5.5
+    (separated drums, closed experiments), data/bars24hs 2.4 and ten older bar stores 3.9 (superseded training data),
+    runs 4.7, data/critic 0.6, songs 0.4, DDRVideos 0.6, .venv 1.2.
+  - *The Hugging Face backup* (`skyenyg/stepchart-backup`, private) was last refreshed on 11-14 (1.39 GB, no audio).
+    `src/backup.sh` narrowed: its patterns had come to match every bar store (14 GB); now runs/ and the costly small
+    data, 5.8 GB, audio excluded by extension (runs/videos* hold 384 MB of copies of Skye's videos' sound). Not run yet.
 ## Measuring mistakes made, so they are not repeated
 
 1. **The critic miscounted bar lines** (R8, 11-13). Positions read back from a written file were off by a hair, so

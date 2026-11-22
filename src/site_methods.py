@@ -11,8 +11,8 @@ or "style"), about (one plain sentence under the picker). Only methods whose set
 import json, pathlib
 
 MODELS = pathlib.Path(__file__).resolve().parent.parent / "web" / "models"
-METHODS = [   # id, name, meta, set, about. 11-21: freeze lengths from the arrow writer in all (the freeze model h1 removed)
-    ("f10d", "Today's", "meta.json", {}, "This morning's public site, without the freeze model."),
+METHODS = [   # id, name, meta, set, about. 11-22: all with the freeze model h1 (removed 11-21, put back by Skye)
+    ("f10d", "Today's", "meta.json", {}, "The public site's writer (f10d)."),
     ("f11", "New", "meta.f11.json", {}, "New: trained to rest where there is no music."),
     ("f13", "Levelled", "meta.f13.json", {}, "New, hearing every song at the same loudness and told how sure the beat finder is."),
     ("f14", "Practised", "meta.f14.json", {}, "Levelled, and practised continuing its own writing (aimed at the fast bursts)."),

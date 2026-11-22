@@ -6584,7 +6584,7 @@ freeze lengths from h1) is not on the site.
   new spectrogram recipe, or the beat finder run again on training songs, needs the packs fetched again
   (`src/fetch.py`); the beat finder's output for every song is kept (data/beats_small0). *Check after:* training
   starts; three test songs end to end; detector 0.651 / 0.665, critic 0.583 and span_fit as before. Project folder
-  87 -> 36 GB.
+  87 -> 40 GB (as `du` counts; my estimate of 36 mixed two ways of counting a gigabyte).
 ## Measuring mistakes made, so they are not repeated
 
 1. **The critic miscounted bar lines** (R8, 11-13). Positions read back from a written file were off by a hair, so

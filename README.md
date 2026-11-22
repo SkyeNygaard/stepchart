@@ -1916,7 +1916,9 @@ Backup of what git leaves out: every trained model (`runs/`) and the small or co
 quality weights, pack list, picks, beat-tracker output, parsed charts) are in the private Hugging Face dataset
 `skyenyg/stepchart-backup`; `sh src/backup.sh` refreshes it (only changes upload), and
 `.venv/bin/hf download skyenyg/stepchart-backup --repo-type dataset --local-dir .` restores them into a clone, then `for t in data/packed/*.tar; do tar -xf $t; done` unpacks the four folders of many small files (parsed charts, both beat finders' output, follow_probs) that go up as one archive each. The packs
-themselves (`data/raw`) are fetched again with `src/fetch.py`; the spectrograms are rebuilt from them.
+themselves (`data/raw`) are fetched again with `src/fetch.py`; the spectrograms are rebuilt from them. Since 11-22 the
+local `data/raw` keeps only the chart files and the audio of the validation, test and copy songs (what scoring reads);
+the training songs' audio was removed (training reads spectrograms), so a new spectrogram recipe needs the packs again.
 
 ## Credits
 

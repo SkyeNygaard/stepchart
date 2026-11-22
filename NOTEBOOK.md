@@ -6574,6 +6574,17 @@ freeze lengths from h1) is not on the site.
   - *Check after the move (`runs/cleanup_check_2026-11-22.log`):* 40 rounds of Levelled's recipe train; three
     test songs written end to end; the detector on f11s0 and f13s0 gives 0.651 and 0.665 as before; the critic on
     f13s0 0.583 as before; span_fit on f13s0 as before.
+- **Song audio trimmed (11-22; Skye: "Both groups (51 GB)", after asking whether spectrograms change: they have
+  not since 11-12, one recipe, made in three batches 11-12 to 11-16).** Moved to `~/.Trash/stepchart-cleanup-2026-11-22b`
+  (15,512 files, 51 GB): the audio of the 10,320 training songs (35.4 GB; training reads spectrograms and bar stores,
+  never audio), and the audio (3,040 files, 11.2 GB) and spectrograms (2,152, 4.4 GB) of songs not in the song list
+  (duplicates of songs kept from another pack, and the three long-version packs of the cut study). *Kept:* the
+  audio of every validation, test and copy song (4.8 GB; scoring writes charts from it), every chart file, and the
+  spectrogram of every song in the list. `src/index.py` now skips a song whose spectrogram is gone. *Given up:* a
+  new spectrogram recipe, or the beat finder run again on training songs, needs the packs fetched again
+  (`src/fetch.py`); the beat finder's output for every song is kept (data/beats_small0). *Check after:* training
+  starts; three test songs end to end; detector 0.651 / 0.665, critic 0.583 and span_fit as before. Project folder
+  87 -> 36 GB.
 ## Measuring mistakes made, so they are not repeated
 
 1. **The critic miscounted bar lines** (R8, 11-13). Positions read back from a written file were off by a hair, so

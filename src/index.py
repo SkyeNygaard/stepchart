@@ -20,7 +20,7 @@ NOT_TRAINING = {4874, 2470, 10579}   # long versions of DDR songs, fetched only 
 
 def load(path):
     d = json.loads(path.read_text())
-    if d["pack"] in NOT_TRAINING:
+    if d["pack"] in NOT_TRAINING or not (ROOT / "feat" / f"{d['id']}.npy").exists():   # 11-22: songs left out of the list had their audio and spectrograms removed
         return None
     mel = np.load(ROOT / "feat" / f"{d['id']}.npy", mmap_mode="r")
     charts = []

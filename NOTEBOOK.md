@@ -6554,6 +6554,26 @@ freeze lengths from h1) is not on the site.
   - *The Hugging Face backup* (`skyenyg/stepchart-backup`, private) was last refreshed on 11-14 (1.39 GB, no audio).
     `src/backup.sh` narrowed: its patterns had come to match every bar store (14 GB); now runs/ and the costly small
     data, 5.8 GB, audio excluded by extension (runs/videos* hold 384 MB of copies of Skye's videos' sound). Not run yet.
+- **Backup refreshed and old data cleared (11-22; Skye: "Yes, delete those", after "I want to be able to slightly
+  iterate and train more models").**
+  - *Backup:* first run rejected by Hugging Face (at most 10,000 files in one folder; data/beats has 11,699) after
+    uploading only small pieces. `src/backup.sh` now packs data/charts, data/beats, data/beats_small0 and
+    runs/follow_probs into one archive each (data/packed/*.tar, made at each run, deleted locally after). Second run:
+    56,174 files checked, 3.3 GB sent; the backup now holds 74,054 files, 6.7 GB, no audio. Checked file by file:
+    every file of the 365 run folders removed below (51,086) and of what stays (1,576) online at the same size; the
+    six old song lists too (two uploaded by hand: the narrowed patterns no longer covered them).
+  - *Moved to the Trash* (`~/.Trash/stepchart-cleanup-2026-11-22`, 21 GB; space returns when the Trash is emptied):
+    eleven older bar stores (data/bars, bars24h, bars24hz, bars48, bars48z, bars24hx, bars48x, bars24hy, bars48y,
+    bars24hs, bars24hf), data/hear, data/critic, six old song lists, and 365 old run folders. *Kept:* data/bars48w (the
+    current writers' training data) and data/bars48hf (what it is cut from; `prep_whole.py` now skips its one-off
+    byte check when bars24hf is gone), data/feat, data/raw, and in runs/ the models a6s, f10d, f11, f13, f14, s_base
+    (fill.py reads its rhythm list), the critic c_pipe2, the scored charts of dwn, g6, now107, f11, f11nf, f13 and f14,
+    the video charts and features, and every top-level file (1.3 GB).
+  - *My mistake, caught by the check:* I had said data/critic was only for training critics. Scoring with c_pipe2
+    reads `data/critic/{val,test}_{human,arc}.pkl` and `data/bars48/{val,test}.pkl`; those six files (64 MB) are back.
+  - *Check after the move (`runs/cleanup_check_2026-11-22.log`):* 40 rounds of Levelled's recipe train; three
+    test songs written end to end; the detector on f11s0 and f13s0 gives 0.651 and 0.665 as before; the critic on
+    f13s0 0.583 as before; span_fit on f13s0 as before.
 ## Measuring mistakes made, so they are not repeated
 
 1. **The critic miscounted bar lines** (R8, 11-13). Positions read back from a written file were off by a hair, so

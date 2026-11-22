@@ -1915,7 +1915,7 @@ One GPU job at a time on this machine. `data/`, `runs/`, `songs/`, `Music/` and 
 Backup of what git leaves out: every trained model (`runs/`) and the small or costly parts of `data/` (index, splits,
 quality weights, pack list, picks, beat-tracker output, parsed charts) are in the private Hugging Face dataset
 `skyenyg/stepchart-backup`; `sh src/backup.sh` refreshes it (only changes upload), and
-`.venv/bin/hf download skyenyg/stepchart-backup --repo-type dataset --local-dir .` restores them into a clone. The packs
+`.venv/bin/hf download skyenyg/stepchart-backup --repo-type dataset --local-dir .` restores them into a clone, then `for t in data/packed/*.tar; do tar -xf $t; done` unpacks the four folders of many small files (parsed charts, both beat finders' output, follow_probs) that go up as one archive each. The packs
 themselves (`data/raw`) are fetched again with `src/fetch.py`; the spectrograms are rebuilt from them.
 
 ## Credits

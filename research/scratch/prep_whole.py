@@ -22,7 +22,7 @@ PATCH = np.arange(S + 2 * M); SPLITS = ("val", "train", "valx", "extra"); G = {}
 
 def start():
     G["index"] = {s["id"]: s for s in pickle.load(open("data/index.pkl", "rb"))}; first = 1; G["old"] = []
-    for s in SPLITS:                                               # the old store, numbered as fine_lib.use numbers it
+    for s in SPLITS if OLD.exists() else ():                    # the byte-for-byte check (passed 11-20) is skipped once data/bars24hf is gone (11-22)                                               # the old store, numbered as fine_lib.use numbers it
         mel = np.load(OLD / f"{s}_mel.npy", mmap_mode="r"); G["old"].append((first, mel)); first += len(mel)
 
 
@@ -66,7 +66,7 @@ def one(job):
         old = np.asarray(r["feats"][:, 0, 0]).round().astype(np.int64); was = np.zeros((n0, S + 2 * M, NB), np.uint8)
         for first, om in G["old"]:
             k = (old >= first) & (old < first + len(om)); was[k] = om[old[k] - first]
-        same = float(np.mean(was != segs[g[4]][b0 - lo:b0 - lo + n0]))      # share of bytes that differ (0 = byte for byte)      # the sound of the old half bars, byte for byte
+        same = float(np.mean(was != segs[g[4]][b0 - lo:b0 - lo + n0])) if G["old"] else 0.0      # share of bytes that differ (0 = byte for byte)      # the sound of the old half bars, byte for byte
         ts = np.unique(np.asarray(c["t"], np.float64)[c["is_step"]]); pace = len(ts) / max(ts[-1] - ts[0], 1.0); ta = ts + lag / 100
         peak = float((np.searchsorted(ts, ts + 2.0, "left") - np.arange(len(ts))).max() / 2.0)
         quiet = float(np.mean([((ta >= 5 * k) & (ta < 5 * k + 5)).sum() / 5.0 for k in quietest]) / pace) if quietest is not None else 0.5

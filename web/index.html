@@ -121,11 +121,12 @@
  #queue{margin-top:12px;display:flex;flex-wrap:wrap;align-items:center;gap:2px} #queue>span:first-child{margin-right:6px}
  #trimd{width:min(960px,calc(100vw - 32px))} #trimd form{display:flex;flex-direction:column;gap:10px}
  #trimc{display:block;width:100%;height:150px;background:var(--panel2);cursor:crosshair;touch-action:none}
+ #trimv{display:block;width:100%;max-height:min(42vh,400px);background:#000;object-fit:contain} #trimp .chip{cursor:pointer} #trimt{font-variant-numeric:tabular-nums;margin-left:auto}
  #ptab{width:100%;border-collapse:collapse;margin-bottom:6px} #ptab th{text-align:left;width:44px;padding:6px 0;font-size:22px;color:var(--dim)} #ptab td{padding:3px 0}
  #ptab td:last-child{width:40px;text-align:right} #ptab tr.lit th{color:var(--acc)}
  .cap{min-height:24px;display:flex;gap:8px;align-items:center;color:var(--acc);font-weight:700;font-style:normal;text-transform:uppercase} #cap:empty+kbd{display:none}
  #gpseen{min-height:16px;margin-bottom:12px}
- .touch{display:none;margin:0 0 12px;text-align:center;color:var(--dim)} @media (hover:none) and (pointer:coarse){.touch{display:block} header button{display:none} .keys,.hud kbd{display:none} #stage.run .hud{pointer-events:none}}
+ .touch{display:none;margin:0 0 12px;text-align:center;color:var(--dim)} @media (hover:none) and (pointer:coarse){.touch{display:block} header button{display:none} .keys,.hud kbd,.kb{display:none} #stage.run .hud{pointer-events:none}}
  [hidden]{display:none!important}
 </style></head><body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="ar" viewBox="-32 -32 64 64"><path d="M0 28L-26 2H-11V-26H11V2H26Z" fill="currentColor" stroke="#0b0c14" stroke-width="3.5" stroke-linejoin="round"/></symbol></svg>
@@ -199,11 +200,13 @@
 </form></dialog>
 <dialog id="trimd" aria-labelledby="trim-h"><form method="dialog">
  <h2 id="trim-h">Cut</h2>
- <p class="dim small">Drag across the parts to keep; they snap to bar lines. Click to listen from there.</p>
+ <p class="dim small">Choose the parts to keep: drag across them, or play and press Start part and End part as you listen. Parts snap to bar lines. A click plays from there.<span class="kb"> Keys: Space play or pause, ← → a bar, I start, O end.</span></p>
+ <video id="trimv" muted playsinline preload="auto" hidden></video>
  <canvas id="trimc"></canvas>
+ <div class="row"><button type="button" id="trimpl">Play</button><button type="button" id="trimin">Start part</button><button type="button" id="trimout">End part</button><span id="trimt" class="dim small"></span></div>
  <div id="trimp" class="row"></div>
  <p id="trimm" class="dim small"></p>
- <div class="row"><button type="button" id="trimplay">Play cut</button><button type="button" id="trimstop">Stop</button><span class="grow"></span><button type="button" class="primary" id="trimgo">Make chart</button><button>Close</button></div>
+ <div class="row"><button type="button" id="trimplay">Play cut</button><span class="grow"></span><button type="button" class="primary" id="trimgo">Make chart</button><button>Close</button></div>
 </form></dialog>
 <dialog id="cmpd" aria-labelledby="cmp-h"><form method="dialog">
  <h2 id="cmp-h">Compare</h2>

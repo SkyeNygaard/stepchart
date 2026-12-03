@@ -6594,6 +6594,15 @@ freeze lengths from h1) is not on the site.
   scripted touches: 12 of 12 taps Marvelous on time, freezes held to the end score OK, a freeze let go early scores
   NG, a step does not pause; keyboard and mouse play unchanged; the page's self-check passes. Not checked: a real
   phone's touch delay (the Options' timing offset covers it) and whether a phone writes charts fast enough.
+- **Cut editor: video and sound preview (12-03; Skye: "Have video and sound preview that you can go through as you
+  cut things").** The Cut dialog (`web/app.js`, section "cut") now shows a music video above the loudness picture,
+  following what is heard, or the frame under the pointer when stopped. It has a playhead with Play/Pause, Start part and
+  End part buttons to press while listening (snapped to bar lines, the part being marked shown in green), a drag that
+  plays each bar line it crosses and shows that frame, kept parts that play when clicked, and keys (Space, the left and
+  right arrows by a bar, I and O). *Checked* in the built-in browser with a 60-second test video (frame counter and
+  clicks) at desktop and phone size: the video stays within about 0.1 s of the sound and jumps at the joins of a played
+  cut, the marked and dragged parts snap to the right bar lines, and "Make chart" made a 14-second cut with 18 levels.
+  The cut song keeps only the sound, as before.
 
 ## Measuring mistakes made, so they are not repeated
 

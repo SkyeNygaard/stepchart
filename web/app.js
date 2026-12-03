@@ -551,12 +551,14 @@ $('dl').onclick = () => song && zipButton($('dl'), song.id);
 $('b-cmp').onclick = () => song && compare(song, cur ? cur.meter : store.get('level', 5));
 
 // ---------------------------------------------------------------- cut: keep only the parts of a song you choose, as a new song
-// Drag across a part to keep it; its ends snap to the song's bar lines (from its chart), so the beat carries on across a
-// join. A click plays the song from there. "Make chart" joins the parts with a 30 ms crossfade and queues the result as a
-// new song, "<title> (cut)", listened to and written from scratch: it gets its own levels and plays and downloads like
-// any other. Only the sound is kept, also from a music video.
+// Choose parts to keep by dragging across them, or by playing and pressing Start part and End part as you listen. Their
+// ends snap to the song's bar lines (from its chart), so the beat carries on across a join. A click plays from there; a
+// drag plays each bar line it crosses and shows that frame of a music video, which otherwise follows what is heard.
+// "Make chart" joins the parts with a 30 ms crossfade and queues the result as a new song, "<title> (cut)", listened to
+// and written from scratch: it gets its own levels and plays and downloads like any other. Only the sound is kept.
 const XF = 0.03;   // seconds of crossfade at each join
-const TR = {s: null, b: null, env: null, bars: [], parts: [], drag: null, src: null, t0: 0, from: 0, map: null};
+const TR = {s: null, b: null, env: null, bars: [], parts: [], drag: null, src: null, t0: 0, from: 0, map: null,
+  at: 0, mark: null, look: null, edge: null, blip: null, url: null};   // at: the playhead when stopped; mark: a part's start, waiting for its end; look: the time under a hovering or dragging pointer
 const mmss = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 function mergeParts(ps){   // sorted, with overlapping or touching parts made one
   const out = [];
@@ -581,23 +583,47 @@ function snap(t){   // the nearest bar line (or the song's start or end)
   return [0, ...TR.bars.filter(x => x > 0 && x < TR.b.duration), TR.b.duration].reduce((a, x) => Math.abs(x - t) < Math.abs(a - t) ? x : a); }
 function showParts(){ const D = TR.b ? TR.b.duration : 0, kept = TR.parts.reduce((s, [a, b]) => s + b - a, 0);
   $('trimp').replaceChildren(...TR.parts.map((p, i) => chip(`${mmss(p[0])}–${mmss(p[1])}`, () => { TR.parts.splice(i, 1); showParts(); })));
-  $('trimm').textContent = !TR.b ? 'Loading' : (TR.parts.length ? `Keeping ${mmss(kept)} of ${mmss(D)}` : `${mmss(D)} · nothing chosen yet`) + (TR.bars.length ? '' : ' · no bar lines known: parts do not snap');
-  $('trimgo').disabled = $('trimplay').disabled = !TR.parts.length; }
+  $('trimp').querySelectorAll('.chip').forEach((c, i) => { c.title = 'Play this part'; c.onclick = e => { if (e.target == c) playTrim(TR.b, TR.parts[i][0]); }; });
+  $('trimm').textContent = !TR.b ? 'Loading' : (TR.mark != null ? `Part starts at ${mmss(TR.mark)}: press End part where it should stop · ` : '')
+    + (TR.parts.length ? `Keeping ${mmss(kept)} of ${mmss(D)}` : `${mmss(D)} · nothing chosen yet`) + (TR.bars.length ? '' : ' · no bar lines known: parts do not snap');
+  $('trimgo').disabled = $('trimplay').disabled = !TR.parts.length; $('trimpl').disabled = $('trimin').disabled = !TR.b; $('trimout').disabled = TR.mark == null; }
 async function openTrim(id){
   const s = await getSong(id); stopTrim();
-  Object.assign(TR, {s, b: null, env: null, parts: [], drag: null, bars: s.chart ? s.chart.beats.filter(x => x[1]).map(x => x[0]) : []});
+  Object.assign(TR, {s, b: null, env: null, parts: [], drag: null, at: 0, mark: null, look: null, bars: s.chart ? s.chart.beats.filter(x => x[1]).map(x => x[0]) : []});
   $('trim-h').textContent = 'Cut · ' + s.title; showParts(); $('trimd').showModal(); trimLoop();
-  const b = await soundOf(await audioOf(id), s.file, 48000);
+  const f = await audioOf(id), v = $('trimv'); dropTrimVideo();
+  if (s.video && TR.s === s){ TR.url = URL.createObjectURL(f); v.src = TR.url; v.hidden = false; v.play().catch(() => {}); }   // phones load a video only once it plays (muted, it may); trimVideo pauses it
+  const b = await soundOf(f, s.file, 48000);
   if (TR.s === s){ Object.assign(TR, {b, env: envelope(b)}); showParts(); } }
-function stopTrim(){ const s = TR.src; TR.src = null; if (s) try { s.stop(); } catch (e) {} }
-function playTrim(buf, from, map = null){ stopTrim(); ac = ac || new AudioContext(); ac.resume();
-  const s = ac.createBufferSource(); s.buffer = buf; s.connect(ac.destination); s.start(0, from); s.onended = () => { if (TR.src === s) TR.src = null; };
+function dropTrimVideo(){ const v = $('trimv'); v.pause(); v.hidden = true; v.removeAttribute('src'); v.load(); if (TR.url) URL.revokeObjectURL(TR.url); TR.url = null; }
+function stopTrim(){ const s = TR.src, t = s ? trimNow() : null; TR.src = null; if (s) try { s.stop(); } catch (e) {} if (t != null) TR.at = t; }   // the playhead stays where it stopped
+function playTrim(buf, from, map = null){ stopTrim(); ac = ac || new AudioContext(); ac.resume(); if (!map) TR.at = from;
+  const s = ac.createBufferSource(); s.buffer = buf; s.connect(ac.destination); s.start(0, from); s.onended = () => { if (TR.src === s) stopTrim(); };
   Object.assign(TR, {src: s, t0: ac.currentTime, from, map}); }
-function trimNow(){   // where in the song the sound being played comes from
-  const u = TR.from + ac.currentTime - TR.t0; if (!TR.map) return u;
+function trimNow(){   // where in the song the sound being heard comes from (null: past the end of a played cut)
+  const u = Math.max(TR.from, TR.from + ac.currentTime - TR.t0 - (ac.outputLatency || 0)); if (!TR.map) return Math.min(u, TR.b.duration);
   const m = TR.map.find(([a, b, o]) => u < o + b - a); return m ? m[0] + u - m[2] : null; }
+const trimPos = () => TR.src ? trimNow() : TR.at;
+const toggleTrim = () => { if (!TR.b) return; if (TR.src) stopTrim(); else playTrim(TR.b, TR.at >= TR.b.duration - 0.05 ? 0 : TR.at); };
+function bar(d){   // the playhead to the next (d = 1) or previous (-1) bar line; 2 seconds when there are none
+  const t = trimPos(); if (t == null || !TR.b) return; const D = TR.b.duration, L = [0, ...TR.bars.filter(x => x > 0 && x < D), D];
+  const to = !TR.bars.length ? Math.max(0, Math.min(D, t + 2 * d)) : d > 0 ? L.find(x => x > t + 0.05) ?? D : L.findLast(x => x < t - 0.05) ?? 0;
+  if (TR.src) playTrim(TR.b, to); else TR.at = to; }
+function blip(t){   // a short taste of the sound at t, as a drag moves: each bar line once, or every 80 ms without bar lines
+  const e = snap(t), n = performance.now(); if (TR.bars.length ? e === TR.edge : n - TR.edge < 80) return; TR.edge = TR.bars.length ? e : n;
+  if (TR.blip) try { TR.blip.stop(); } catch (x) {}
+  ac = ac || new AudioContext(); ac.resume(); const s = ac.createBufferSource(), g = ac.createGain(), c = ac.currentTime, len = TR.bars.length ? 0.4 : 0.12;
+  g.gain.setValueAtTime(0, c); g.gain.linearRampToValueAtTime(1, c + 0.01); g.gain.setValueAtTime(1, c + len - 0.03); g.gain.linearRampToValueAtTime(0, c + len);
+  s.buffer = TR.b; s.connect(g); g.connect(ac.destination); s.start(c, Math.min(e, TR.b.duration - 0.01), len); TR.blip = s; }
+function trimVideo(){   // the music video shows what is heard, or the frame under the pointer when nothing plays
+  const v = $('trimv'); if (v.hidden || v.readyState < 1 || v.seeking || !TR.b) return;
+  const t = TR.src ? trimNow() : TR.look ?? TR.at; if (t == null) return;
+  if (TR.src){ if (v.paused){ v.currentTime = t; v.play().catch(() => {}); } else if (Math.abs(v.currentTime - t) > 0.2) v.currentTime = t; }   // a join of a played cut jumps
+  else { if (!v.paused) v.pause(); if (Math.abs(v.currentTime - t) > 0.03) v.currentTime = t; } }
 const trimAt = e => { const r = $('trimc').getBoundingClientRect(); return Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * TR.b.duration; };
-function trimLoop(){ if ($('trimd').open){ drawTrim(); requestAnimationFrame(trimLoop); } }
+function trimLoop(){ if (!$('trimd').open) return; drawTrim(); trimVideo();
+  const p = $('trimpl'), t = $('trimt'), pl = TR.src ? 'Pause' : 'Play', tt = TR.b ? `${mmss(trimPos() ?? TR.at)} / ${mmss(TR.b.duration)}` : '';
+  if (p.textContent != pl) p.textContent = pl; if (t.textContent != tt) t.textContent = tt; requestAnimationFrame(trimLoop); }
 function drawTrim(){   // the song's loudness, bar lines, the kept parts lit, the part being dragged, where it plays
   const c = $('trimc'), w = c.clientWidth, h = c.clientHeight, k = devicePixelRatio || 1;
   if (c.width != Math.round(w * k) || c.height != Math.round(h * k)){ c.width = Math.round(w * k); c.height = Math.round(h * k); }
@@ -611,17 +637,31 @@ function drawTrim(){   // the song's loudness, bar lines, the kept parts lit, th
     let m = 0; for (let j = j0; j < j1; j++) m = Math.max(m, E[j]);
     x.fillStyle = TR.parts.some(([a, b]) => t >= a && t < b) ? '#f2f2f2' : sel && t >= sel[0] && t < sel[1] ? '#bdbdbd' : '#5c5c5c';
     const y = Math.max(1, m * (h / 2 - 4)); x.fillRect(i, h / 2 - y, 1, 2 * y); }
-  const now = TR.src ? trimNow() : null; if (now != null){ x.fillStyle = '#ff5470'; x.fillRect(X(now) - 1, 0, 2, h); } }
+  const now = trimPos();
+  if (TR.mark != null){ if (now != null){ x.fillStyle = 'rgba(63,208,126,.14)'; x.fillRect(X(Math.min(TR.mark, now)), 0, Math.abs(X(now) - X(TR.mark)), h); }   // the part being marked
+    x.fillStyle = '#3fd07e'; x.fillRect(X(TR.mark) - 1, 0, 2, h); }
+  if (TR.look != null && !TR.drag){ x.fillStyle = 'rgba(255,255,255,.35)'; x.fillRect(Math.round(X(TR.look)), 0, 1, h); }
+  if (now != null){ x.fillStyle = TR.src ? '#ff5470' : '#ffffff'; x.fillRect(X(now) - 1, 0, 2, h); } }
 $('trimc').onpointerdown = e => { if (!TR.b) return; $('trimc').setPointerCapture(e.pointerId); TR.drag = {x: e.clientX, t: trimAt(e), to: null}; };
-$('trimc').onpointermove = e => { if (TR.drag && Math.abs(e.clientX - TR.drag.x) > 4) TR.drag.to = trimAt(e); };
-$('trimc').onpointerup = e => { const d = TR.drag; TR.drag = null; if (!d) return;
+$('trimc').onpointermove = e => { if (!TR.b) return; const t = trimAt(e), d = TR.drag;
+  if (d && (d.to != null || Math.abs(e.clientX - d.x) > 4)){ if (d.to == null){ stopTrim(); TR.edge = null; } d.to = t; TR.look = snap(t); blip(t); }   // a drag: hear and see where it ends
+  else if (!d && e.pointerType == 'mouse') TR.look = t; };
+$('trimc').onpointerleave = () => { if (!TR.drag) TR.look = null; };
+$('trimc').onpointerup = e => { const d = TR.drag; TR.drag = null; TR.look = e.pointerType == 'mouse' && TR.b ? trimAt(e) : null; if (!d) return;
   if (d.to == null) return playTrim(TR.b, trimAt(e));   // a click: listen from there
-  const a = snap(Math.min(d.t, d.to)), b = snap(Math.max(d.t, d.to));
-  if (b - a > 0.5){ TR.parts = mergeParts([...TR.parts, [a, b]]); showParts(); } };
-$('trimc').onpointercancel = () => { TR.drag = null; };
+  d.to = trimAt(e); const a = snap(Math.min(d.t, d.to)), b = snap(Math.max(d.t, d.to));
+  if (b - a > 0.5){ TR.parts = mergeParts([...TR.parts, [a, b]]); TR.at = a; showParts(); } };   // the playhead to the new part's start: Play hears it
+$('trimc').onpointercancel = () => { TR.drag = null; TR.look = null; };
+$('trimpl').onclick = toggleTrim;
+$('trimv').onerror = () => { if (TR.url) $('trimv').hidden = true; };   // a picture this browser cannot show: the sound alone
+$('trimin').onclick = () => { const t = trimPos(); if (t != null){ TR.mark = snap(t); showParts(); } };
+$('trimout').onclick = () => { const t = trimPos(); if (t == null || TR.mark == null) return; const a = Math.min(TR.mark, snap(t)), b = Math.max(TR.mark, snap(t));
+  if (b - a > 0.5){ TR.parts = mergeParts([...TR.parts, [a, b]]); TR.mark = null; showParts(); } };
 $('trimplay').onclick = () => { let o = 0; const map = TR.parts.map(([a, b]) => [a, b, (o += b - a) - (b - a)]); playTrim(joinParts(TR.b, TR.parts), 0, map); };
-$('trimstop').onclick = stopTrim;
-$('trimd').addEventListener('close', stopTrim);
+$('trimd').addEventListener('keydown', e => {   // Space plays or pauses, ← → a bar, I and O start and end a part
+  const k = {Space: toggleTrim, ArrowLeft: () => bar(-1), ArrowRight: () => bar(1), KeyI: () => $('trimin').click(), KeyO: () => $('trimout').click()}[e.code];
+  if (!k || e.repeat || e.metaKey || e.ctrlKey || e.target.matches('input, select, textarea')) return; e.preventDefault(); if (e.target.tagName == 'BUTTON') e.target.blur(); k(); });
+$('trimd').addEventListener('close', () => { stopTrim(); dropTrimVideo(); });
 $('trimgo').onclick = () => { const s = TR.s;
   const f = new File([wav(joinParts(TR.b, TR.parts))], `${safeName(s.title)} (cut).wav`, {type: 'audio/wav'});
   $('trimd').close(); choose([f], {title: s.title + ' (cut)', artist: s.artist}); };

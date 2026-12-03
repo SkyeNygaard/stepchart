@@ -92,11 +92,12 @@ async def drive(gen, run, clock, on_request=lambda name, x: None):
         return e.value
 
 
-async def analyse(id, wav, rate, title, artist, music, run, progress):
+async def analyse(id, wav, rate, title, artist, music, run, progress, beats=None):
     """wav: Float32Array, the song in mono at `rate` Hz, mixed down as ffmpeg's -ac 1 does ((L+R)/sqrt 2) and not resampled
     by the browser (see resample); made into the 32 kHz and 22.05 kHz versions the models read here.
     progress(stage, done, total, text): stages resample, spectrogram, beats, then steps (done/total = levels); total 0 =
-    not known. Returns JSON {"levels": [{level, slot, difficulty, steps, steps_per_second}], "info"}: the levels this
+    not known. beats: JSON [[seconds, 1 at a bar start else 0], ...] when the beat is known already (a cut of a song heard
+    before, web/app.js "cut"): used instead of the beats found here. Returns JSON {"levels": [{level, slot, difficulty, steps, steps_per_second}], "info"}: the levels this
     song carries, easiest first (difficulty = the StepMania name of slot 0-4: Beginner ... Challenge)."""
     SONG.clear(); KEPT.clear()
     clock, t0 = {}, time.perf_counter()
@@ -118,7 +119,7 @@ async def analyse(id, wav, rate, title, artist, music, run, progress):
             progress("beats", seen[name] - 1, nbeat, "finding the beat")
         elif name == "fill_enc" and int(x["meter"][0]) not in levels_begun:      # the rhythm writer: one level after another
             levels_begun.add(int(x["meter"][0])); progress("steps", len(levels_begun) - 1, nlev, f"level {len(levels_begun)} of {nlev}")
-    song = await drive(timing_steps(mel, w22, title, artist, music, meta, style=meta.get("style", "ddr_ac")), run, clock, on_request)   # "style": a method's own (src/site_methods.py)
+    song = await drive(timing_steps(mel, w22, title, artist, music, meta, style=meta.get("style", "ddr_ac"), known=json.loads(beats) if beats else None), run, clock, on_request)   # "style": a method's own (src/site_methods.py)
     SONG.update(id=id, song=song, written={}, clock=clock)
     levels = [dict(level=c["level"], slot=c["slot"], difficulty=SLOT_NAMES[c["slot"]], steps=len(c["t"]), steps_per_second=round(float(c["nps"]), 2))
               for c in song["todo"]]

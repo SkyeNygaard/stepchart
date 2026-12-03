@@ -18,7 +18,7 @@ from nets import drive, torch_runner
 from place import STYLES, FPS
 from place3 import PACK_INDEX
 from arrows import arrow_steps, step_audio, load_model as load_arrows
-from chart import tempo_map, chart_rows, sm_text, onset_strength, sync_check, TICKS, SLOT_NAMES
+from chart import tempo_map, chart_rows, sm_text, onset_strength, sync_check, TICKS, SLOT_NAMES, GRID_SHIFT
 
 READY = 2.0                                    # seconds before a chart's first arrow, so the player sees it coming
 QUIET = -1.0                                   # the lowest the intensity curve goes (intensity: a measure the tests use)
@@ -117,13 +117,16 @@ def style_shares(meta, slot, level, seed, title):
     return tuple(float(np.interp(v, np.linspace(0.05, 0.95, 19), q)) for v, q in zip(u, spread))
 
 
-def timing_steps(mel, wav22, title, artist, music, meta, style="ddr_ac", seed=0, levels=None):
+def timing_steps(mel, wav22, title, artist, music, meta, style="ddr_ac", seed=0, levels=None, known=None):
     """Generator (nets.drive): everything before the arrows - beats, tempo grid, and the steps of every level asked for
     (the rhythm writer, src/writer.py). Returns the song for arrow_charts / sm_of: song["todo"] holds one chart per level
-    with at least 8 steps, each with its "level" and named difficulty "slot"."""
+    with at least 8 steps, each with its "level" and named difficulty "slot". known: [[seconds, 1 at a bar start], ...], beats
+    already known (a cut of a song written before, its grid carried across the joins): used instead of the tracked ones."""
     import writer
     title, artist = clean(title), clean(artist)
     logits, beats, downs = yield from track_steps(wav22)
+    if known:                                                     # (less the shift tempo_map adds again: the grid comes out as it was)
+        k = np.asarray(known, float); beats = k[:, 0] - GRID_SHIFT; downs = beats[k[:, 1] > 0]
     grid, info = tempo_map(beats, downs, onset=onset_strength(mel), **({"double_below": meta["double_below"]} if "double_below" in meta else {}))
     pack = PACK_INDEX.get(meta.get("pack"), 0)                    # the game release whose style is asked for
     events = audible(mel)                                         # (for the reported share of steps on a sound)

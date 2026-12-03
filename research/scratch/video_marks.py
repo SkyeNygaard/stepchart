@@ -75,7 +75,7 @@ if __name__ == "__main__":
         meta = json.load(open(META)); dev = torch.device("mps"); arrow = load_arrows(meta["arrows"], dev)
         for name, f in V.items():
             if not list((OUT / name).glob("*.sm")) if (OUT / name).exists() else True:
-                make(f, title=name, out=str(OUT), meta=meta, arrow=arrow, dev=dev); print("written", name, flush=True)
+                make(f, title=name, out=str(OUT), meta=meta, arrow=arrow, dev=dev, seed=int(os.environ.get("VIDEO_SEED", 0))); print("written", name, flush=True)   # VIDEO_SEED (12-03): another draw by the same writer
         from preview import chart_json
     marks = {}; tot = {"N": [], "q": []}; rest = []
     for name, f in V.items():

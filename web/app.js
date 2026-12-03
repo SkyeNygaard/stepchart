@@ -198,14 +198,15 @@ function readZip(u){   // for checks: [{name, data}], verifying signatures, name
     out.push({name, data}); p += 46 + nl + v.getUint16(p + 30, true) + v.getUint16(p + 32, true); }
   return out; }
 function download(blob, name){ const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
-const folderOf = s => s.music.replace(/\.[^.]+$/, '').replace(/\.app$/i, '');   // no trailing .app: Finder shows such a folder as an application
+const byWhom = s => METHODS.length > 1 && !(s.hide && hideOn()) ? mName(mOf(s)) : '';   // the writer, for names on the way out (not while hidden)
+const folderOf = s => s.music.replace(/\.[^.]+$/, '').replace(/\.app$/i, '') + (byWhom(s) ? ` (${byWhom(s)})` : '');   // no trailing .app: Finder shows such a folder as an application; the writer named, so two versions unzip side by side
 // A music video is the song's background in ITGmania, its first frame at the moment the music starts (audio time 0, which
 // is beat b0 of the chart). Fields as ITGmania reads them (NotesLoaderSM LoadFromBGChangesVector): beat, file, rate,
 // crossfade, rewind, loop, effect, file2, transition, color1, color2. "-nosongbg-" keeps ITGmania from switching to the
 // still song background at the last beat.
 const bgChanges = (file, b0) => `#BGCHANGES:${b0.toFixed(3)}=${file}=1.000=0=0=0=StretchNoLoop====,\n99999=-nosongbg-=1.000=0=0=0=====;`;
 function smOut(s, music = s.music){   // the .sm as downloaded: the song's title and artist as last typed, its music file, and the video as its background
-  const t = s.sm.replace(/^#TITLE:[^;]*;/m, () => `#TITLE:${s.title};`).replace(/^#ARTIST:[^;]*;/m, () => `#ARTIST:${s.artist};`).replace(/^#MUSIC:[^;]*;/m, () => `#MUSIC:${music};`);
+  const t = s.sm.replace(/^#TITLE:[^;]*;/m, () => `#TITLE:${s.title};`).replace(/^#SUBTITLE:[^;]*;/m, () => `#SUBTITLE:${byWhom(s)};`).replace(/^#ARTIST:[^;]*;/m, () => `#ARTIST:${s.artist};`).replace(/^#MUSIC:[^;]*;/m, () => `#MUSIC:${music};`);
   return s.video ? t.replace(/^#STOPS:[^;]*;/m, x => x + '\n' + bgChanges(`${folderOf(s)}.${s.video}`, beatAt(0, s.chart.beats.map(b => b[0])))) : t; }
 async function exportZip(id, show = () => {}){   // show(text, fraction or null): how far it got
   const s = await getSong(id);
@@ -391,7 +392,7 @@ async function analyse(s, f, show, sound){   // decode in the page (or take the 
   show({stage: 'decode', done: 0, total: 0});
   const w = await (sound || decode(f, s.file));
   const a = s.asked || s;   // listening again uses the title it first had, so the stored .sm stays the same
-  return ask({type: 'analyse', id: s.id, wav: w, rate: 48000, title: a.title, artist: a.artist, music: s.music}, show, [w.buffer], mOf(s)); }
+  return ask({type: 'analyse', id: s.id, wav: w, rate: 48000, title: a.title, artist: a.artist, music: s.music, beats: s.grid || null}, show, [w.buffer], mOf(s)); }   // grid: a cut's beats, from the song it came from
 const again = new Map();   // id -> the analysis being redone, shared by every write that found it missing
 let writing = Promise.resolve();   // one write at a time: another song's re-analysis must not land between this one's and its write
 const serial = f => { const p = writing.then(f); writing = p.catch(() => {}); return p; };
@@ -416,7 +417,10 @@ const nearest = (levels, want) => levels.reduce((a, b) => Math.abs(b.level - wan
 
 // ---------------------------------------------------------------- making a song: choose a file, listen, pick a level
 function guess(name){   // title and artist from a file name, tidied like generate.tags' fallback
-  let s = name.replace(/\.[^.]+$/, '').replace(/_/g, ' '); const stem = s;
+  let s = name.replace(/\.[^.]+$/, '').replace(/^YTDown\.com_YouTube_Media_[\w-]{11}_/, '').replace(/_\d{3}_\d+[pk]( \(\d+\))?$/, '')   // a downloader's prefix, video id, number and quality
+    .replace(/[-_ ]+SnapYT\.App$/i, '').replace(/[-_ (]+official[-_ ]+(hd[-_ ]+)?(music[-_ ]+|lyric[-_ ]+)?(video|audio|visualizer)\)?$/i, '');
+  if (!/[\s_]/.test(s)) s = s.replace(/\b([Ii])-m\b/g, "$1'm").replace(/-/g, ' ');   // words joined by hyphens only
+  s = s.replace(/_/g, ' '); const stem = s;
   s = s.replace(/^\s*(\d{1,3}\s*[-._ ]\s*)+/, '').trim() || stem;
   s = s.replace(/\(ID[:\s]*\d+\)/g, '').split(' // ')[0].replace(/^[\s*|\-_~]+|[\s*|\-_~]+$/g, '') || stem;
   const m = s.match(/^(.+?)\s+-\s+(.+)$/);   // "Artist - Title"
@@ -448,7 +452,7 @@ async function makeSong(f, o = {}){   // -> the saved song, its levels known and
     const title = clean($('title').value) || 'Untitled', artist = clean($('artist').value) || 'Unknown artist', safe = safeName(title).replace(/\.app$/i, '');
     const s = {id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), title, artist, asked: {title, artist}, file: f.name, size: f.size, video,
                music: safe + (/\.og[ga]$/i.test(f.name) && !/OpusHead/.test(new TextDecoder('latin1').decode(await f.slice(0, 80).arrayBuffer())) ? '.ogg' : '.wav'), levels: null, sm: '', chart: null, info: {}, complete: false, created: Date.now()};
-    TM.id = s.id; if (m) Object.assign(s, {method: m}, blind && {hide: true}); if (o.sha) s.sha = o.sha;
+    TM.id = s.id; if (m) Object.assign(s, {method: m}, blind && {hide: true}); if (o.sha) s.sha = o.sha; if (o.grid) s.grid = o.grid;
     const r = await serial(() => analyse(s, f, listening, sound));
     TM.levels = performance.now();
     if (!r.levels.length) throw new Error('No steps found');
@@ -662,9 +666,13 @@ $('trimd').addEventListener('keydown', e => {   // Space plays or pauses, ← �
   const k = {Space: toggleTrim, ArrowLeft: () => bar(-1), ArrowRight: () => bar(1), KeyI: () => $('trimin').click(), KeyO: () => $('trimout').click()}[e.code];
   if (!k || e.repeat || e.metaKey || e.ctrlKey || e.target.matches('input, select, textarea')) return; e.preventDefault(); if (e.target.tagName == 'BUTTON') e.target.blur(); k(); });
 $('trimd').addEventListener('close', () => { stopTrim(); dropTrimVideo(); });
-$('trimgo').onclick = () => { const s = TR.s;
+$('trimgo').onclick = () => { const s = TR.s, grid = [];
+  // the song's own beats carried across the joins (parts start and end on its bar lines): a short cut, or one of a part where
+  // the beat is hard to hear, is not heard again from scratch (a 27 s cut of Bonfire came out at 101 BPM, not 81, 12-03)
+  if (TR.bars.length) for (let i = 0, o = 0; i < TR.parts.length; o += TR.parts[i][1] - TR.parts[i][0], i++)
+    for (const [t, d] of s.chart.beats) if (t >= TR.parts[i][0] - 1e-3 && t < TR.parts[i][1] - 1e-3) grid.push([+(t - TR.parts[i][0] + o).toFixed(4), d ? 1 : 0]);
   const f = new File([wav(joinParts(TR.b, TR.parts))], `${safeName(s.title)} (cut).wav`, {type: 'audio/wav'});
-  $('trimd').close(); choose([f], {title: s.title + ' (cut)', artist: s.artist}); };
+  $('trimd').close(); choose([f], {title: s.title + ' (cut)', artist: s.artist, grid: grid.length >= 8 ? grid : null}); };
 
 // ---------------------------------------------------------------- the player
 const cv = $('c'), g = cv.getContext('2d');
@@ -684,7 +692,7 @@ cv.addEventListener('pointermove', e => { cv.style.cursor = opt.drag && (drag ||
 // Touch screens: while the song plays, the screen below its top fifth is four tap zones, a quarter of its width each
 // (← ↓ ↑ → from left to right; a finger kept down holds a freeze). A tap in the top fifth is a click: it pauses.
 cv.addEventListener('pointerdown', e => { if (e.pointerType != 'touch' || !src || e.clientY < H / 5) return;
-  const c = Math.min(3, e.clientX / W * 4 | 0), was = isDown(c); taps.set(e.pointerId, c); tapAt = performance.now(); if (!was) step(c, e.timeStamp); });
+  const c = Math.min(3, e.clientX / W * 4 | 0); taps.set(e.pointerId, c); tapAt = performance.now(); step(c, e.timeStamp); });   // every finger a step: two thumbs may drum one arrow
 for (const t of ['pointerup', 'pointercancel']) cv.addEventListener(t, e => { if (taps.delete(e.pointerId)) tapAt = performance.now(); });
 cv.addEventListener('contextmenu', e => e.preventDefault());   // a long press is a held freeze, not a menu
 const letGo = () => { if (drag && drag.was) play(); drag = null; };
@@ -926,6 +934,8 @@ const current = () => song || mem.get(TM.id);
 async function check(){   // self-check of the pure helpers: ddr.check() -> 'ok' or throws
   const eq = (a, b, m) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${m}: got ${JSON.stringify(a)}, want ${JSON.stringify(b)}`); };
   eq(guess('03 - Some Artist - A Song (ID: 12).mp3'), {artist: 'Some Artist', title: 'A Song'}, 'guess'); eq(guess('Dance_Music.ogg'), {artist: '', title: 'Dance Music'}, 'guess2');
+  eq([guess('YTDown.com_YouTube_Media_gNi_6U5Pm_o_Olivia-Rodrigo-good-4-u-Official-Video_003_480p.mp4').title, guess('YTDown.com_YouTube_Media__jZuz3NEr18_I-m-In-It_009_128k.mp3').title,
+      guess('Jay-Z-Kanye-SnapYT.App.mp4').title, guess('Olivia Rodrigo - good 4 u (Official Video).mp4').title], ['Olivia Rodrigo good 4 u', "I'm In It", 'Jay Z Kanye', 'good 4 u'], 'guess: downloaded videos');
   eq(safeName('AC/DC: Thunder?'), 'AC_DC_ Thunder_', 'safe'); eq([safeName('..'), safeName('Hello, Goodbye'), safeName('con'), safeName(' a. ')], ['song', 'Hello_ Goodbye', 'con_', 'a'], 'safe2'); eq(clean(' a;b:c#d\\e '), 'a b c d e', 'clean');
   eq([beatAt(0.5, [1, 1.5, 2]), beatAt(1.25, [1, 1.5, 2]), beatAt(2.5, [1, 1.5, 2])], [-1, 0.5, 3], 'beatAt');
   eq(crc32(new TextEncoder().encode('123456789')), 0xCBF43926, 'crc32');
@@ -936,10 +946,10 @@ async function check(){   // self-check of the pure helpers: ddr.check() -> 'ok'
   const z = readZip(new Uint8Array(await (await zip([['é/a.sm', '#TITLE:x;'], ['é/b.bin', new Blob([new Uint8Array([1, 2, 3])])], ['é/c.bin', new Blob([big])]])).arrayBuffer()));
   eq(z.slice(0, 2).map(f => [f.name, [...f.data]]), [['é/a.sm', [...new TextEncoder().encode('#TITLE:x;')]], ['é/b.bin', [1, 2, 3]]], 'zip');
   eq([z[2].name, z[2].data.length, crc32(z[2].data) == crc32(big)], ['é/c.bin', 9e6, true], 'zip in pieces');
-  const sm = '#TITLE:Old;\n#ARTIST:A;\n#MUSIC:My Song.wav;\n#OFFSET:0.5;\n#BPMS:0.000=120.000;\n#STOPS:;\n\n#NOTES:\n';
-  eq(smOut({sm, title: 'New $& title', artist: 'B', music: 'My Song.wav', video: 'mp4', chart: {beats: [[-0.5, 1], [0, 0], [0.5, 0]]}}),
-     '#TITLE:New $& title;\n#ARTIST:B;\n#MUSIC:My Song.wav;\n#OFFSET:0.5;\n#BPMS:0.000=120.000;\n#STOPS:;\n#BGCHANGES:1.000=My Song.mp4=1.000=0=0=0=StretchNoLoop====,\n99999=-nosongbg-=1.000=0=0=0=====;\n\n#NOTES:\n', 'smOut');
-  eq(smOut({sm, title: 'Old', artist: 'A', music: 'My Song.wav', video: ''}), sm, 'smOut audio');
+  const sm = '#TITLE:Old;\n#SUBTITLE:;\n#ARTIST:A;\n#MUSIC:My Song.wav;\n#OFFSET:0.5;\n#BPMS:0.000=120.000;\n#STOPS:;\n\n#NOTES:\n', who = byWhom({method: 'f13'});   // (no writer named on a site without methods)
+  eq(smOut({sm, title: 'New $& title', artist: 'B', music: 'My Song.wav', video: 'mp4', method: 'f13', chart: {beats: [[-0.5, 1], [0, 0], [0.5, 0]]}}),
+     `#TITLE:New $& title;\n#SUBTITLE:${who};\n#ARTIST:B;\n#MUSIC:My Song.wav;\n#OFFSET:0.5;\n#BPMS:0.000=120.000;\n#STOPS:;\n#BGCHANGES:1.000=My Song${who ? ` (${who})` : ''}.mp4=1.000=0=0=0=StretchNoLoop====,\n99999=-nosongbg-=1.000=0=0=0=====;\n\n#NOTES:\n`, 'smOut');
+  eq(smOut({sm, title: 'Old', artist: 'A', music: 'My Song.wav', video: '', method: 'f13'}), sm.replace('#SUBTITLE:;', `#SUBTITLE:${who};`), 'smOut audio');
   const b = new AudioBuffer({length: 10, numberOfChannels: 2, sampleRate: 8000}); b.getChannelData(0).fill(0.5); b.getChannelData(1).fill(-0.25);
   eq(Math.round(mono(b)[3] * 1e6), Math.round(0.25 / Math.SQRT2 * 1e6), 'mono');
   const w = new DataView(await wav(b).arrayBuffer()); eq([w.getUint32(24, true), w.getUint16(22, true), w.byteLength, w.getInt16(44, true), w.getInt16(46, true)], [8000, 2, 84, 16384, -8192], 'wav');

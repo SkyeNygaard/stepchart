@@ -144,7 +144,7 @@ onmessage = ({ data: m }) => {
     const webgen = await ready;
     const progress = (stage, done, total, text) => postMessage({ type: "progress", id: m.id, stage, done, total, text });
     if (m.type === "analyse") {
-      const out = JSON.parse(await webgen.analyse(m.id, m.wav, m.rate, m.title ?? "", m.artist ?? "", m.music, run, progress));
+      const out = JSON.parse(await webgen.analyse(m.id, m.wav, m.rate, m.title ?? "", m.artist ?? "", m.music, run, progress, m.beats ? JSON.stringify(m.beats) : null));
       postMessage({ type: "levels", id: m.id, ...out });
     } else if (m.type === "tags") {
       postMessage({ type: "tags", id: m.id, ...JSON.parse(webgen.tags(m.file)) });

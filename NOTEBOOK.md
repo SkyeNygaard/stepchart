@@ -6585,6 +6585,16 @@ freeze lengths from h1) is not on the site.
   (`src/fetch.py`); the beat finder's output for every song is kept (data/beats_small0). *Check after:* training
   starts; three test songs end to end; detector 0.651 / 0.665, critic 0.583 and span_fit as before. Project folder
   87 -> 40 GB (as `du` counts; my estimate of 36 mixed two ways of counting a gigabyte).
+- **Public site: four writers with players' names, and phones can play (12-03; Skye: "come up with names for the
+  different options and publish everything to public website so I can play on my phone").** Names in
+  `src/site_methods.py`: Classic (f10d), Breather (f11), Steady (f13), Flow (f14); new visitors start on Classic.
+  Phones: the page said "Desktop only" because there was no way to step without keys or a pad. Now, while a song
+  plays, the screen below its top fifth is four tap zones (a quarter of the width per arrow, a finger held down holds a
+  freeze) and a tap in the top fifth pauses (`web/app.js`). *Checked* in the built-in browser at phone size with
+  scripted touches: 12 of 12 taps Marvelous on time, freezes held to the end score OK, a freeze let go early scores
+  NG, a step does not pause; keyboard and mouse play unchanged; the page's self-check passes. Not checked: a real
+  phone's touch delay (the Options' timing offset covers it) and whether a phone writes charts fast enough.
+
 ## Measuring mistakes made, so they are not repeated
 
 1. **The critic miscounted bar lines** (R8, 11-13). Positions read back from a written file were off by a hair, so

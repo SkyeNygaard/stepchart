@@ -22,7 +22,6 @@ function showOpts(){ const [lo, hi, step] = LIM[opt.mod]; $('o-mod').value = opt
 $('opts').addEventListener('input', () => {
   const was = opt.turn, m = $('o-mod').value, v = +$('o-speed').value;
   Object.assign(opt, {mini: +$('o-mini').value, reverse: $('o-rev').checked, turn: $('o-turn').value, filter: +$('o-filter').value, offset: +$('o-off').value || 0, drag: $('o-drag').checked});
-  cv.style.touchAction = opt.drag ? 'none' : '';
   if (m != opt.mod){ opt.mod = m; showOpts(); } else if (v >= LIM[m][0] && v <= LIM[m][1]) opt[m] = v;   // half-typed numbers wait
   $('o-miniv').value = opt.mini + '%'; $('o-filterv').value = opt.filter + '%';
   store.set('options', opt); if (opt.turn != was && cur) reset(); });
@@ -33,6 +32,8 @@ const PANELS = ['←', '↓', '↑', '→'];
 const PAD_DEF = [['key:ArrowLeft', 'key:KeyA', 'pad:b14'], ['key:ArrowDown', 'key:KeyS', 'pad:b13'], ['key:ArrowUp', 'key:KeyW', 'pad:b12'], ['key:ArrowRight', 'key:KeyD', 'pad:b15']];
 let PAD, panelOf, capture = null;            // capture: panels still to map, in order, while the mapping screen listens
 const held = new Set();                      // inputs down right now
+const taps = new Map();                      // fingers down on the field: pointerId -> panel
+let tapAt = -1e9;                            // when a finger last stepped: the click that follows must not pause
 let padDown = new Set(), padSeen = new Set();
 const ARROW = {ArrowLeft: '←', ArrowDown: '↓', ArrowUp: '↑', ArrowRight: '→'};
 const label = b => b.startsWith('key:') ? ARROW[b.slice(4)] || b.slice(4).replace(/^(Key|Digit)/, '')
@@ -53,11 +54,12 @@ $('mapall').onclick = () => listen([0, 1, 2, 3]);
 $('preset').onclick = () => { setPads(PAD_DEF.map(q => q.slice())); listen(null); };
 $('pads').addEventListener('cancel', e => { if (capture){ e.preventDefault(); listen(null); } });
 $('pads').addEventListener('close', () => listen(null));
-const isDown = c => PAD[c].some(b => held.has(b));
+const isDown = c => PAD[c].some(b => held.has(b)) || [...taps.values()].includes(c);
 function press(b, when){
   if (capture) return bind(b);
   const c = panelOf[b]; if (c === undefined) return;
-  const was = isDown(c); held.add(b); if (was) return;
+  const was = isDown(c); held.add(b); if (!was) step(c, when); }
+function step(c, when){   // panel c pressed, by a key, a pad or a finger
   if (!$('stage').hidden && !document.querySelector('dialog[open]') && src && !auto){ if (!engaged) for (let i = 0; i < p0; i++) if (st[i] === 0) st[i] = 3;   // went by before the first step: not scored
     engaged = true; hit(c, songTime(when) - opt.offset / 1000); } }
 function pollPads(){   // gamepads have no events for buttons: look every frame and act on changes
@@ -629,17 +631,22 @@ const cv = $('c'), g = cv.getContext('2d');
 let W = 0, H = 0, dpr = 1;
 function fit(){ dpr = Math.max(1, devicePixelRatio || 1); W = innerWidth; H = innerHeight; cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
 addEventListener('resize', fit); fit();
-cv.addEventListener('click', () => { if (dragged){ dragged = false; return; } if (cur && buf) src ? pause() : play(); });   // as Space (and the only way on a touch screen)
+cv.addEventListener('click', () => { if (dragged){ dragged = false; return; } if (performance.now() - tapAt < 600) return; if (cur && buf) src ? pause() : play(); });   // as Space (and the only way on a touch screen)
 // Drag to seek (Options, off by default): press on the progress bar along the top (drawn thicker) and move: the song
 // follows the pointer across the screen's width, paused while held and playing again on release if it was. A press
 // elsewhere still plays or pauses.
 const BAR = 16;   // px from the top that count as the bar
 let drag = null, dragged = false;
-cv.style.touchAction = opt.drag ? 'none' : '';
 const scrub = e => { pausedAt = Math.max(0, Math.min(buf.duration, e.clientX / W * buf.duration)); rewind(pausedAt); syncVideo(true); };
 cv.addEventListener('pointerdown', e => { if (!opt.drag || !cur || !buf || e.clientY >= BAR) return;
   drag = {was: !!src}; dragged = true; cv.setPointerCapture(e.pointerId); pause(); reset(); scrub(e); });
 cv.addEventListener('pointermove', e => { cv.style.cursor = opt.drag && (drag || e.clientY < BAR) ? 'ew-resize' : ''; if (drag) scrub(e); });
+// Touch screens: while the song plays, the screen below its top fifth is four tap zones, a quarter of its width each
+// (← ↓ ↑ → from left to right; a finger kept down holds a freeze). A tap in the top fifth is a click: it pauses.
+cv.addEventListener('pointerdown', e => { if (e.pointerType != 'touch' || !src || e.clientY < H / 5) return;
+  const c = Math.min(3, e.clientX / W * 4 | 0), was = isDown(c); taps.set(e.pointerId, c); tapAt = performance.now(); if (!was) step(c, e.timeStamp); });
+for (const t of ['pointerup', 'pointercancel']) cv.addEventListener(t, e => { if (taps.delete(e.pointerId)) tapAt = performance.now(); });
+cv.addEventListener('contextmenu', e => e.preventDefault());   // a long press is a held freeze, not a menu
 const letGo = () => { if (drag && drag.was) play(); drag = null; };
 cv.addEventListener('pointerup', letGo); cv.addEventListener('pointercancel', () => { letGo(); dragged = false; });   // no click follows a cancel
 // The field is drawn in StepMania's units: a 480-unit-high screen, 64-unit lanes, 64 units per beat at X1.

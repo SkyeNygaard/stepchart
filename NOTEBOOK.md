@@ -6603,6 +6603,58 @@ freeze lengths from h1) is not on the site.
   clicks) at desktop and phone size: the video stays within about 0.1 s of the sound and jumps at the joins of a played
   cut, the marked and dragged parts snap to the right bar lines, and "Make chart" made a 14-second cut with 18 levels.
   The cut song keeps only the sound, as before.
+- **Every part of the site tried on Skye's own videos (12-03; Skye: "test every function of the website with real
+  videos").** In the built-in browser against the local site (ratings stubbed so none reached the real store; downloads
+  caught, not saved): uploading by picker and by dragging two files at once, the name read into title and artist,
+  writing with each of the four writers and comparing them, playing with keys (41 of 41 Marvelous) and with scripted
+  touches (35 of 35, freezes held), every play option, the results screen, rating, both downloads (the zip's .sm holds
+  19 charts, its sound decodes back to 201 s, its video is the original), blind mode, reload (all songs and settings
+  kept), the 23.5-minute Tiny Desk video (opens in 2.3 s, video in step), and the cut editor on a real music video.
+  Today's test songs and ratings were deleted afterwards. *Four faults found and fixed* (`web/app.js`, `src/webgen.py`,
+  `src/generate.py`, `web/worker.js`):
+  - **A short cut lost its tempo.** Bonfire cut to 6 s + 21 s came out at 100.7 beats a minute, wobbling (11 tempo
+    changes) and different on a second try (90.6); the song is 81. The beat finder had only 27 s to go on, and the
+    second part alone reads as 163. A cut now keeps the whole song's beats for the parts kept (when at least 8 fall in
+    them) instead of finding them again: the same cut is a steady 81.
+  - **Downloads from different writers had the same name**, so a second one overwrote the first in a game's song
+    folder. The folder and file now carry the writer ("Bonfire (Steady)"), also shown in the game as the subtitle.
+  - **Titles kept the download site's clutter** ("YTDown.com_YouTube_Olivia-Rodrigo-good-4-u-Official-Video_...").
+    The name reader now drops the site, the video id, the quality and "Official Video"-type endings: "Olivia Rodrigo",
+    "good 4 u". Added to the page's self-check.
+  - **Two fingers on one arrow** counted only the first; a phone player tapping one arrow with two thumbs lost the
+    second step. Each finger is now its own step.
+- **How the four writers differ, on Skye's 24 videos (12-03; written before running: what = every video written again
+  by each writer with today's settings, plus Classic a second time with another random draw as the yardstick for
+  chance; why = Skye asked what separates them, and the site's one-line descriptions came from the 62 test songs, not
+  from Skye's music; a dull result (no differences beyond the second draw's) would say the names promise more than the
+  writers deliver; cost = about 25 minutes of GPU, 5 per writer, a few MB).** `research/scratch/videos_all4.sh`
+  (writing), `research/scratch/writers_compare.py` (measuring; `runs/writers_compare.txt`, `.json`, `.png`). Levels 5,
+  9, 13, 17; each measure compared song by song against Classic, and counted as a difference only when it beats
+  Classic's own second draw. *Observed:*
+  - **Breather, Steady and Flow wait for the music.** Their first step comes about 8-9 s later than Classic's, in 23 of
+    24 songs (the second draw: 4 of 24). Classic starts at about 2.5 s, during intros.
+  - **They take quiet parts off.** In quiet stretches that still have a beat, Classic keeps about half its pace; the
+    other three drop to about a tenth or none (lower in 8-10 of the 11 songs with such stretches). Where there is no beat
+    at all (talk, applause) Classic keeps stepping at about a third of its pace; the others mostly stop, though
+    not everywhere: Steady put 129 steps into Tiny Desk's 40-s break at level 13 (Flow 54, Breather 46, Classic 154).
+  - **So they are lighter at the same level:** about 9% fewer steps (Classic 4.10 a second at level 13; the others
+    3.68-3.74), fewer in 18-22 of 24 songs at levels 9 and 13. A level number on Classic is a little harder than the same number on the others.
+  - **Steady and Flow cut the long fast runs at the top levels.** At level 17 the longest unbroken run of fast steps is
+    37 steps shorter for Steady and 17 for Flow than Classic's, shorter in 19 and 18 of 24 songs (the second draw: 9 of
+    24). Breather does not (12 of 24). **Flow's bursts are no shorter than Steady's** (shorter in 10 of 24 at level 17,
+    12 of 24 at 13): the site's "Steady, with shorter bursts" was wrong for these songs.
+  - **Flow repeats itself least:** at level 9, 29% of bars repeat an earlier bar's rhythm (Classic 42, Steady 38) and
+    more different rhythms appear; fewer repeats in 19 of 24 songs. Human charts repeat more than any writer (29.9% at
+    Hard on the test songs), so this is a difference, not plainly an improvement.
+  - **No difference beyond chance** in jumps, freezes, freeze length, how much the pace follows the song's intensity,
+    or the endings. Jumps and freezes move a lot between two draws of the same writer (Classic 8.5% jumps at level 13,
+    its second draw 5.7%), so a difference there between writers on one song means little.
+  - *Changed:* the site's descriptions (`src/site_methods.py`): Steady "Breather with shorter bursts of fast steps, and
+    the same chart whether a recording is loud or quiet"; Flow "Steady, but it varies its rhythms more and repeats itself
+    less". The loudness claim was not tested again here (11-21: 93% of Steady's steps the same at 10 dB quieter).
+  - *How far this goes:* one draw per writer per song, 24 songs, all Skye's taste in music; the charts are the Python
+    writer's, which matches the site's in kind but not draw for draw (Bonfire's per-level step counts differ by about
+    15% either way, medians within 4%). Measures say what differs, not which is more fun: that is still Skye's play.
 
 ## Measuring mistakes made, so they are not repeated
 

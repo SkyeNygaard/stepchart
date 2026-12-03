@@ -9,7 +9,8 @@ sys.path[:0] = ["src", "research/scratch"]
 from preview import chart_json
 import flow, video_marks as vm
 
-W = {"f10d": "Classic", "f11": "Breather", "f13": "Steady", "f14": "Flow"}
+W = {"f10d": "Classic", "f11": "Breather", "f13": "Steady", "f14": "Flow", "f10d_s1": "Classic again"}   # the last: Classic's second draw (VIDEO_SEED=1), how much a draw alone moves a number
+WP = [w for w in W if w != "f10d_s1"]   # the picture shows the four writers
 LEVELS = (5, 9, 13, 17)
 ROOT = pathlib.Path("runs/vid1203")
 SONGS = sorted(p.name for p in (ROOT / "f10d").iterdir() if p.is_dir())
@@ -64,7 +65,9 @@ def main():
     for song in SONGS:
         z = np.load(vm.FEAT / f"{song}.npz"); R, _ = vm.windows(z); k = vm.kinds(R)
         for w in W:
-            sm = next((ROOT / w / song).glob("*.sm")); d = chart_json(sm)
+            sm = next((ROOT / w / song).glob("*.sm"), None)
+            if sm is None: continue                                  # the control may not be written yet
+            d = chart_json(sm)
             for c in d["charts"]:
                 if c["meter"] in LEVELS:
                     m = measures(d, c, z, R, k)
@@ -80,6 +83,18 @@ def main():
                 v = np.array([rows[(w, s, lv)].get(key, np.nan) for s in SONGS if (w, s, lv) in rows], float); v = v[~np.isnan(v)]
                 cells.append(f"{fmt.format(np.median(v))} ({fmt.format(np.percentile(v, 25))}-{fmt.format(np.percentile(v, 75))})" if len(v) else "-")
             say(f"  {name[:58]:58s}" + "".join(f"{c:>22s}" for c in cells))
+    # song by song against Classic: the median difference, and in how many songs the writer is higher. "Classic again" is
+    # the yardstick: a difference no bigger than its own is what a second draw by the same writer gives.
+    for lv in (9, 13):
+        say(f"\n== level {lv}, song by song against Classic: median difference (songs where higher / of songs)" + "".join(f"{W[w]:>20s}" for w in W if w != "f10d"))
+        for key, name, fmt in SHOW:
+            cells = []
+            for w in W:
+                if w == "f10d": continue
+                pr = [(rows[(w, s, lv)].get(key, np.nan), rows[("f10d", s, lv)].get(key, np.nan)) for s in SONGS if (w, s, lv) in rows and ("f10d", s, lv) in rows]
+                dd = np.array([x - y for x, y in pr if not (np.isnan(x) or np.isnan(y))])
+                cells.append(f"{'+' if len(dd) and np.median(dd) > 0 else ''}{fmt.format(np.median(dd))} ({(dd > 0).sum()}/{len(dd)})" if len(dd) else "-")
+            say(f"  {name[:58]:58s}" + "".join(f"{c:>20s}" for c in cells))
     # per song, level 13: where the writers part ways most (pace and breaks)
     say("\n== per song, level 13: steps a second | pace where there is no beat, % of own pace")
     for s in SONGS:
@@ -98,7 +113,7 @@ def picture(passages=(("Childish Gambino Bonfire", 13, 60.0), ("Olivia Rodrigo g
     fig = plt.figure(figsize=(13, 10.5)); gs = fig.add_gridspec(2, 1 + len(passages) * 0, height_ratios=[1, 1.5], hspace=0.28)
     song, lv, a, b = long; z = np.load(vm.FEAT / f"{song}.npz"); R, _ = vm.windows(z); k = vm.kinds(R)
     ax = fig.add_subplot(gs[0]); edges = np.arange(a, b + 5, 5)
-    for i, w in enumerate(W):
+    for i, w in enumerate(WP):
         d = chart_json(next((ROOT / w / song).glob("*.sm"))); c = next(c for c in d["charts"] if c["meter"] == lv)
         t = np.array(sorted({n[0] for n in c["notes"]})); ax.plot(edges[:-1] + 2.5, np.histogram(t, edges)[0] / 5, lw=1.6, label=W[w])
     for kk, x0, x1 in vm.stretches(k, R):
@@ -106,10 +121,11 @@ def picture(passages=(("Childish Gambino Bonfire", 13, 60.0), ("Olivia Rodrigo g
     ax.set_xlim(a, b); ax.set_xticks(range(a, b + 1, 60)); ax.set_xticklabels([f"{x // 60}:{x % 60:02d}" for x in range(a, b + 1, 60)])
     ax.set_ylabel("steps a second"); ax.legend(ncol=4, frameon=False, loc="upper left")
     ax.set_title(f"{song.replace('Mike D ', 'Mike D, ')}, level {lv}: how busy each writer is (grey: no beat to be heard - talk, applause, a break)", loc="left", fontsize=11)
-    sub = gs[1].subgridspec(1, len(passages) * len(W), wspace=0.15)
+    grp = gs[1].subgridspec(1, len(passages), wspace=0.18)
     for j, (song, lv, t0) in enumerate(passages):
-        for i, w in enumerate(W):
-            ax = fig.add_subplot(sub[j * len(W) + i]); d = chart_json(next((ROOT / w / song).glob("*.sm"))); c = next(c for c in d["charts"] if c["meter"] == lv)
+        sub = grp[j].subgridspec(1, len(WP), wspace=0.15)
+        for i, w in enumerate(WP):
+            ax = fig.add_subplot(sub[i]); d = chart_json(next((ROOT / w / song).glob("*.sm"))); c = next(c for c in d["charts"] if c["meter"] == lv)
             for bt, down in d["beats"]:
                 if t0 <= bt <= t0 + 10: ax.axhline(bt, color="0.6" if down else "0.88", lw=0.8 if down else 0.5, zorder=0)
             for tn, col, q, te in c["notes"]:

@@ -11,11 +11,11 @@ or "style"), about (one plain sentence under the picker). Only methods whose set
 import json, pathlib
 
 MODELS = pathlib.Path(__file__).resolve().parent.parent / "web" / "models"
-METHODS = [   # id, name, meta, set, about. 11-22: all with the freeze model h1 (removed 11-21, put back by Skye). Names for players 12-03
+METHODS = [   # id, name, meta, set, about. 11-22: all with the freeze model h1 (removed 11-21, put back by Skye). Names for players 12-03; Steady and Flow described as measured on Skye's videos (NOTEBOOK 12-03)
     ("f10d", "Classic", "meta.json", {}, "The first version, and the busiest: it keeps stepping through quiet breaks."),
     ("f11", "Breather", "meta.f11.json", {}, "Takes a break when the music does."),
-    ("f13", "Steady", "meta.f13.json", {}, "Breather, and the same chart whether a recording is loud or quiet."),
-    ("f14", "Flow", "meta.f14.json", {}, "Steady, with shorter bursts of fast steps and less repetition."),
+    ("f13", "Steady", "meta.f13.json", {}, "Breather with shorter bursts of fast steps, and the same chart whether a recording is loud or quiet."),
+    ("f14", "Flow", "meta.f14.json", {}, "Steady, but it varies its rhythms more and repeats itself less."),
 ]
 
 if __name__ == "__main__":

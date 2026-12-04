@@ -6689,6 +6689,14 @@ afterwards (Skye's own song kept). Synthetic songs made in the page (a drum loop
   (33.7 GB; the 11,699 spectrograms among them), except one log written after the backup ran
   (`runs/deploy_2026-12-04.log`). The nine spectrogram archives from the first attempt (11.5 GB, the same files again)
   were removed from the latest version; the repository's history still holds them. Online now: 39.9 GB.
+  *Checked by content the same day (Skye: "Is all the data backed up? ... could I delete?"):* every online file's
+  fingerprint against this disk's file: 35,550 identical, 1 log grown since; every member of the four archives
+  identical (streamed from Hugging Face, nothing written here); 51,095 older files (4.0 GB, runs and stores deleted here
+  in November) exist only online. *Missed until then:* `songs/` - 8 ratings from the local tool (`songs/ratings.jsonl`,
+  the backup's "ratings" had meant `data/ratings`, which holds one JS file) and the 114 charts they rate - and the
+  `data/` logs (where the packs came from). Both uploaded and checked; `src/backup.sh` now includes them, writes
+  `data/audio_files.tsv` (every audio file kept only here: 1,752 files, 6.7 GB) and makes archives without macOS "._"
+  companions.
 
 ## Public site against localhost: the same speed (12-04)
 

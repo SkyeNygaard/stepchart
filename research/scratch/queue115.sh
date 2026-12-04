@@ -4,20 +4,20 @@
 # stretches without music cut from the loud noise scenes), then score it against Flow (f14) on every complaint. Flow's
 # 62-song charts and video charts of 11-21 are reused (nothing that writes them has changed since; checked below on one
 # video). Nothing here changes runs/meta.json or the site. One GPU job at a time; copies of song audio deleted as soon as
-# a run is scored (the disk is near its 30 GB floor).
+# a run is scored. Stops below 25 GB free (Skye, 12-04: go ahead below the usual 30).
 cd ~/Programming/ddr-chart-gen
 R=research/scratch; PY=".venv/bin/python -W ignore"; export SPLIT=val PYTORCH_MPS_HIGH_WATERMARK_RATIO=0.7 PYTORCH_MPS_LOW_WATERMARK_RATIO=0.0; clean() { grep -v -i "warn\|pkg_res"; }
 free() { df -g /System/Volumes/Data | tail -1 | awk '{print $4}'; }
 while pgrep -f "fill.py train" > /dev/null || pgrep -f "python -W ignore (research/scratch|src)/" > /dev/null; do sleep 30; done
 echo "starts $(date +%H:%M), $(free) GB free"
 n=f15; sw="LEVEL=1 LOUD=1 BEAT=1 SELF=0.3 END=1 NOISE=0.3"
-if [ ! -f runs/$n/writer.npz ]; then
-  [ "$(free)" -ge 30 ] || { echo "under 30 GB free: $n not started"; exit 1; }
+if ! grep -q "^FINAL $n:" runs/train_$n.log 2>/dev/null; then      # (12-04: restarted while f15 trained on; a finished training is not redone)
+  [ "$(free)" -ge 25 ] || { echo "under 25 GB free: $n not started"; exit 1; }
   echo "$n: $sw, from $(date +%H:%M)"
   env $sw WHOLE=1 INSERT=0.5 PEAK=1 QUIET=1 DENS=1 TEMPO=1 GRID=48 LTR=1 POINT=1 WIDE=1 $PY $R/fill.py train $n 12000 > runs/train_$n.log 2>&1 || { echo "$n training FAILED: $(tail -2 runs/train_$n.log | cut -c1-300)"; exit 1; }
-  cp runs/f14/writer.npz runs/$n/writer.npz                     # the same stock and style tables as Flow
-  .venv/bin/python -c "import json; m=json.load(open('runs/meta_f14.json')); m['fill']='$n'; json.dump(m, open('runs/meta_$n.json','w'), indent=1)"
 fi
+[ -f runs/$n/writer.npz ] || cp runs/f14/writer.npz runs/$n/writer.npz      # the same stock and style tables as Flow
+[ -f runs/meta_$n.json ] || .venv/bin/python -c "import json; m=json.load(open('runs/meta_f14.json')); m['fill']='$n'; json.dump(m, open('runs/meta_$n.json','w'), indent=1)"
 for t in f14 $n; do .venv/bin/python - $t <<'P'
 import re, sys
 best = None
@@ -50,11 +50,11 @@ kept() { tag=$1; mv runs/endtoend_val.json runs/endtoend_val_t2_$tag.json; rm -r
 e2e() { tag=$1; shift; $PY src/endtoend.py 62 val keep=true "$@" > runs/e2e_val_$tag.log 2>&1 && kept $tag || { echo "$tag FAILED: $(tail -3 runs/e2e_val_$tag.log | cut -c1-300)"; cp $keep runs/endtoend_val.json; }; }
 over() { .venv/bin/python -c "import json,sys; m=json.load(open(sys.argv[1])); print(' '.join(k + '=' + json.dumps(m[k]).replace(' ', '') for k in ('fill','fill_ends','fill_quiet','level_peak')) + ' fill_refit=null')" $1; }
 for k in 0 1 2; do
-  [ "$(free)" -ge 30 ] || { echo "under 30 GB free: stopping before ${n}s$k"; break; }
+  [ "$(free)" -ge 25 ] || { echo "under 25 GB free: stopping before ${n}s$k"; break; }
   e2e ${n}s$k seed=$k $(over runs/meta_$n.json)
 done
 cp $keep runs/endtoend_val.json
-[ "$(free)" -ge 30 ] && { VIDEO_OUT=runs/videos_$n VIDEO_META=runs/meta_$n.json $PY $R/video_marks.py charts > runs/video_marks_$n.log 2>&1; echo "--- $n on Skye's videos"; grep -A3 "^SUMMARY" runs/video_marks_$n.log; echo "--- f14 (11-21)"; grep -A3 "^SUMMARY" runs/video_marks_f14.log; }
+[ "$(free)" -ge 25 ] && { VIDEO_OUT=runs/videos_$n VIDEO_META=runs/meta_$n.json $PY $R/video_marks.py charts > runs/video_marks_$n.log 2>&1; echo "--- $n on Skye's videos"; grep -A3 "^SUMMARY" runs/video_marks_$n.log; echo "--- f14 (11-21)"; grep -A3 "^SUMMARY" runs/video_marks_f14.log; }
 echo "=== the 62 test songs, scored in one sitting (judge: how well a detector tells our charts from human ones, 0.5 = cannot)"
 $PY $R/judge_fair.py val t2_f14s0 t2_f14s1 t2_f14s2 t2_${n}s0 t2_${n}s1 t2_${n}s2 2>&1 | clean | tail -8
 for t in f14 $n; do for k in 0 1 2; do [ -d runs/eval_${t}s${k}_val ] && echo "${t}s$k, whole-chart critic: $($PY $R/pipe_critic.py keyed c_pipe2 val:runs/eval_${t}s${k}_val 2>&1 | grep 'ranks the human' | cut -c60-200)"; done; done

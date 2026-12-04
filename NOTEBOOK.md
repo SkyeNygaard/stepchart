@@ -6897,6 +6897,12 @@ Skye: "I want to fix the spam. I think you identified it properly."
   stored spam numbers re-counted with `research/scratch/spam_table.py f14`: charts with any too-close step 1.4 / 5.9 /
   34.5 / 56.1% at levels 5-7 / 8-12 / 13-15 / 16-19 (human arcade 0 / 1.2 / 7.1 / 26.3%); on Skye's 24 videos, 16 have
   some at level 12 and 18 at level 13. Queue: `research/scratch/queue116.sh` (waits for queue115).
+- **Skye (13:10): "Go ahead with free space"** - down to 25 GB, as asked. queue115 could not be edited while it ran, so
+  its script was stopped with its f15 training left running, its floor set to 25 GB and its training step skipped once
+  the training log ends ("FINAL f15:"); `research/scratch/chain116.sh` runs it and then queue116 (floor 25 GB too).
+  Found on the way: a wait written `pgrep -f "queue115.sh"` also finds the shell running that very wait, whose command
+  line contains the name, so the background watchers would never have ended, and queue116, which waited on the same
+  name, would never have started. The patterns are now `[q]ueue115.sh` (it matches the queue, not its own text).
 
 ## Measuring mistakes made, so they are not repeated
 

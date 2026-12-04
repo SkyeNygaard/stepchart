@@ -2,16 +2,16 @@
 # 12-04 (NOTEBOOK "f16: the writer told how often the chart puts steps under a quarter beat apart", written before it runs).
 # After f15's queue: train f16 = f15's recipe + FINE (told per chart how often it steps under a quarter beat apart; told 0
 # when writing), then score it against f15 (the only difference) and Flow (f14): the spam measures first, then every check
-# that must not get worse. Nothing here changes runs/meta.json or the site. One GPU job at a time; stops below 30 GB free.
+# that must not get worse. Nothing here changes runs/meta.json or the site. One GPU job at a time; stops below 25 GB free (Skye, 12-04: go ahead below the usual 30).
 cd ~/Programming/ddr-chart-gen
 R=research/scratch; PY=".venv/bin/python -W ignore"; export SPLIT=val PYTORCH_MPS_HIGH_WATERMARK_RATIO=0.7 PYTORCH_MPS_LOW_WATERMARK_RATIO=0.0; clean() { grep -v -i "warn\|pkg_res"; }
 free() { df -g /System/Volumes/Data | tail -1 | awk '{print $4}'; }
-while pgrep -f "queue115.sh" > /dev/null || pgrep -f "fill.py train" > /dev/null || pgrep -f "python -W ignore (research/scratch|src)/" > /dev/null; do sleep 30; done
+while pgrep -f "[q]ueue115.sh" > /dev/null || pgrep -f "fill.py train" > /dev/null || pgrep -f "python -W ignore (research/scratch|src)/" > /dev/null; do sleep 30; done
 echo "starts $(date +%H:%M), $(free) GB free"
 [ -f runs/meta_f15.json ] || { echo "f15 has no runs/meta_f15.json (its training did not finish): not started"; exit 1; }
 n=f16; sw="LEVEL=1 LOUD=1 BEAT=1 SELF=0.3 END=1 NOISE=0.3 FINE=1"
 if [ ! -f runs/$n/writer.npz ]; then
-  [ "$(free)" -ge 30 ] || { echo "under 30 GB free: $n not started"; exit 1; }
+  [ "$(free)" -ge 25 ] || { echo "under 25 GB free: $n not started"; exit 1; }
   echo "$n: $sw, from $(date +%H:%M)"
   env $sw WHOLE=1 INSERT=0.5 PEAK=1 QUIET=1 DENS=1 TEMPO=1 GRID=48 LTR=1 POINT=1 WIDE=1 $PY $R/fill.py train $n 12000 > runs/train_$n.log 2>&1 || { echo "$n training FAILED: $(tail -2 runs/train_$n.log | cut -c1-300)"; exit 1; }
   cp runs/f14/writer.npz runs/$n/writer.npz                     # the same stock and style tables as Flow
@@ -32,11 +32,11 @@ kept() { tag=$1; mv runs/endtoend_val.json runs/endtoend_val_t2_$tag.json; rm -r
 e2e() { tag=$1; shift; $PY src/endtoend.py 62 val keep=true "$@" > runs/e2e_val_$tag.log 2>&1 && kept $tag || { echo "$tag FAILED: $(tail -3 runs/e2e_val_$tag.log | cut -c1-300)"; cp $keep runs/endtoend_val.json; }; }
 over() { .venv/bin/python -c "import json,sys; m=json.load(open(sys.argv[1])); print(' '.join(k + '=' + json.dumps(m[k]).replace(' ', '') for k in ('fill','fill_ends','fill_quiet','level_peak')) + ' fill_refit=null')" $1; }
 for k in 0 1 2; do
-  [ "$(free)" -ge 30 ] || { echo "under 30 GB free: stopping before ${n}s$k"; break; }
+  [ "$(free)" -ge 25 ] || { echo "under 25 GB free: stopping before ${n}s$k"; break; }
   e2e ${n}s$k seed=$k $(over runs/meta_$n.json)
 done
 cp $keep runs/endtoend_val.json
-[ "$(free)" -ge 30 ] && { VIDEO_OUT=runs/videos_$n VIDEO_META=runs/meta_$n.json $PY $R/video_marks.py charts > runs/video_marks_$n.log 2>&1; echo "--- $n on Skye's videos"; grep -A3 "^SUMMARY" runs/video_marks_$n.log; }
+[ "$(free)" -ge 25 ] && { VIDEO_OUT=runs/videos_$n VIDEO_META=runs/meta_$n.json $PY $R/video_marks.py charts > runs/video_marks_$n.log 2>&1; echo "--- $n on Skye's videos"; grep -A3 "^SUMMARY" runs/video_marks_$n.log; }
 echo "=== spam: steps under a quarter beat apart, and bursts (5+ steps in half a second)"
 $PY $R/spam_table.py f14 f15 $n 2>&1 | clean
 echo "=== the 62 test songs, scored in one sitting (judge: how well a detector tells our charts from human ones, 0.5 = cannot)"

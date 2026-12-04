@@ -6842,6 +6842,9 @@ videos, cut into 644 ten-second windows, each sorted by the video tool's own lab
 quieter than the video's average (63 windows) went from 0.64 to 1.02 steps a second, 60% more. Windows of music moved
 1-4%. Most of the added steps are Tiny Desk talk and its closing applause (23:10-23:20: 6 steps -> 72). In the last 16 s
 before each video's audio ends, 2.27 -> 2.76 steps a second (22% more); the rest of the videos 4.09 -> 4.14.
+*Corrected 14:55:* the Tiny Desk video holds 31 of the 73 no-beat windows. Without it, no-beat windows went 0.93 -> 1.03
+steps a second (11% more, 42 windows in 20 videos). So "60% more" is mostly one video, and how much one video's breaks
+change between two draws of the same writer was never measured (`research/scratch/breaks_table.py f14 f15`).
 
 **What it means (inferred, not tested):** the made hiss taught "steady hiss: leave it empty", which does not reach talk
 and applause; with 3 in 10 made stretches now hiss, the older lesson ("quiet without a beat: rest") had less training
@@ -6851,6 +6854,30 @@ number cured stopping early, but made the end busier: most training songs are ar
 carry over to real noise: look at why before more made data". The look says: real non-music in the videos is talk and
 applause, which none of the made stretches are. **Flow stays on the site.** The pre-set way to separate the two causes
 is to train each change alone (about 2 h of GPU each); not queued, Skye's call after f16.
+
+## Which f15 change made talk, applause and fade-outs busier? (12-04, written before it runs)
+
+Skye (14:40): "Yes keep experimenting and figure it out" (to: train each f15 change alone, after f16, free space down to
+25 GB). **Investigate** mode. The cheap part first, because the correction above makes it decide whether the dear part
+is needed.
+
+- **Step 1, writing only (about 30 min of GPU after f16's queue, no training; `research/scratch/draws117.sh`):**
+  - Flow and f15 write the 24 videos twice more each, with other draws (`VIDEO_SEED` 1 and 2). This measures how much
+    the Tiny Desk break, the no-beat windows and the last 16 s move between draws of one writer.
+  - f15 writes them told "the end is far away" at every half bar (`end_far.py`, the writer's time-left input set to 1).
+    If its busier last 16 s fall back to Flow's, the time-left input itself, when writing, pushes steps into fade-outs.
+  - f16 (Flow + the spam number) joins the table free, as a near-copy of Flow trained apart.
+- **What each outcome means:**
+  - Flow's own draws swing the Tiny Desk break or the no-beat windows as much as f15 moved them (break 54 -> 100;
+    no-beat windows 0.64 -> 1.02): f15's "busier breaks" is not shown; the trainings below are not needed for breaks.
+  - Draws swing far less: the change is f15's. Then step 2.
+  - f15 told "far" ends like Flow: the time-left input causes the busier ends, and the fix is in what it is told (the
+    end of the music, not of the file), not in more training. If it still ends busy: it is how f15 was trained.
+- **Step 2, only if step 1 leaves the break change standing (about 2 h of GPU each, run in a row):** f17 = Flow + END
+  only, f18 = Flow + NOISE only, f19 = Flow again from another random start (a seed option in `fill.py`, the same
+  training when unset), each scored as f15 was. f19 is the training-to-training wobble that one f15 cannot rule out.
+- **Cost:** step 1 about 30 min, about 30 MB kept (the audio copies deleted); step 2 about 7 h overnight, about 0.5 GB.
+  The uv package tool's download cache (0.8 GB, re-downloadable) was cleared for room; 26.8 GB free at 14:50.
 
 ## "Spam": what Skye felt on FEEL., and a measure for it (12-04)
 

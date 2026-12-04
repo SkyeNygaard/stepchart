@@ -6813,6 +6813,33 @@ both fixes by training rather than a rule (Skye wants few hand-written rules).
 - **Cost:** about 1 h 45 training on the GPU, about 1 h of checks; under 0.5 GB of disk at the peak (31 GB free; the
   run stops itself under 30). `research/scratch/queue115.sh`.
 
+## "Spam": what Skye felt on FEEL., and a measure for it (12-04)
+
+Skye, after FEEL. (Kendrick Lamar, 110 BPM) on Flow at level 12 on the phone (2 stars: "Way too many notes in quick
+succession"): "Can you make similar graph that captures spam? Your beats per second didn't seem to appropriately capture?"
+The rating carries the chart played (`songs/ratings_web.jsonl`; copy in `runs/spam/FEEL_flow_L12.sm`).
+- **What the chart is:** 733 steps, 3.7 a second, almost all half-beat notes (0.27 s apart) with quarter-beat pairs; few
+  rests of a beat. Steps a second (3.7) is the same as Skye's two 5-star charts (HUMBLE. L13 3.8, King Kunta L13 3.8),
+  and "steps under 0.17 s apart" (the old burst measure) misses half beats at this tempo.
+- **The measure that separates them:** how long the player steps without a break, a break being any gap of 0.3 s or
+  more. Longest: FEEL. 32 s; HUMBLE. 3 s; King Kunta 8 s. Of ten measures tried on these four charts against 1,726 human
+  charts (levels 11-14, 90-160 BPM), this and "share of gaps of a beat or more" separated the 2-star chart from the
+  5-star ones; steps a second, the busiest 4 s and pace spread did not. *Four charts from one player: the measure is
+  chosen to fit them, not tested on others yet.*
+- **Is Flow spammier than the others? No, on average (observed):** longest stretch without a break, median over Skye's
+  24 videos (runs/vid1203): level 13 Classic 16.7 s, Breather 13.4, Steady 10.4, Flow 10.4 (videos with one over 20 s:
+  10, 7, 9, 4); level 17 25.8 / 25.3 / 20.0 / 22.9. Human charts of songs at 80-130 BPM: level 12-14 median 9 s (middle
+  half 5-23 s, 328 charts). On the 62 test songs every writer matches the human charts of the same songs (Hard and up:
+  human 12.6 s, writers 12.0-15.3). FEEL.'s 32 s is past three quarters of human charts of that tempo and level: a bad
+  case that every writer produces sometimes, not a Flow habit. *Inferred:* the writer is told the level's usual pace
+  (level 12: 3.8 a second, whatever the tempo); at 110 BPM that is a half-beat note almost every half beat.
+- Picture: `research/scratch/spam_picture.py` -> `runs/spam_compare.png` (Skye's three charts; Tiny Desk by each writer;
+  every video by each writer with the human range). f15's videos get the same measure when its run ends.
+- **The phone at about 10 frames a second (not measured):** the song was written in full before play, so the engine
+  should have been idle. Suspect: the judgement text is drawn with a canvas blur (`shadowBlur`) every frame for half a
+  second after each step, which phone Safari draws slowly; with steps every 0.27 s it never stops. Not timed: the Mac is
+  training, and timings need an idle machine.
+
 ## Measuring mistakes made, so they are not repeated
 
 1. **The critic miscounted bar lines** (R8, 11-13). Positions read back from a written file were off by a hair, so

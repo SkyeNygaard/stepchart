@@ -6731,7 +6731,41 @@ Skye: "limit how often ratings can be sent, with one Cloudflare setting."
   stops fast bursts and lets a steady few-a-second stream through. It blunts a careless flood; a script that paces itself
   can still fill the store or spend the daily write allowance (1,000 a day on the free plan, at 2 a second in about
   8 minutes). An exact count would need a small counter of our own (a Durable Object, about 10 lines, replacing the
-  setting); not built, Skye's call.
+  setting); not built, Skye's call. **Skye: "Keep as is as long as we are recording the data fine."** Checked without
+  storing anything: `functions/rate.js` run under node with a pretend store and limiter keeps a good rating when the
+  limiter says yes, cannot be reached or is not bound, and nothing when it says too many or the rating is bad; the real
+  store reads back whole (5 entries: Skye's 4 of 11-16, all from localhost, and my test one).
+
+## Phones, resending ratings, and how Flow treats noise (12-04)
+
+Skye: "Worried about 3 maybe? How much of a problem do you think this is? Anything to do about 4? Can you give me link
+to test 5? I want arrows to default to bottom and use taps on phone. Fix 6" (3 = noise charted as music, 4 = endings,
+5 = phones, 6 = a refused rating was lost).
+- **Phones (live, bb134ef):** on a touch screen with no mouse, Reverse (targets at the bottom) is the default; taps were
+  already the input there (the lower four fifths of the screen, a quarter of its width per arrow). A phone that already
+  stored options keeps them. Checked in the built-in browser at 375 x 812 as a phone: Reverse on, targets about 72% of
+  the way down, arrows coming down to them.
+- **Ratings resend (live, bb134ef):** a rating that cannot be sent (offline, server error, over the limit) waits in the
+  browser ("Not sent yet: it will go by itself in a minute") and goes again after a minute, when the browser comes back
+  online, and on the next visit, oldest first; a refusal sending again cannot change (bad rating, too big) drops it.
+  Checked on localhost with the rating call stubbed (the page's own call captured, nothing on the network): over the
+  limit -> waits -> sent once, same chart; offline -> sent on "online"; refused -> dropped; two waiting keep their order
+  through a failed retry; a normal rating saves as before. Test entries removed.
+- **Noise (observed; Flow, site's writer in the built-in browser, 30 s files made in the page, one draw each):**
+  | file | level 9 steps | level 13 |
+  |---|---|---|
+  | a drum beat, 120 BPM | 55 | 82 |
+  | rumbling hiss, wind-like (pink noise, slowly swelling) | 56 | 90 |
+  | plain hiss, static-like (white noise) | 69 | 92 |
+  Inside music, the case that happens: 30 s of the beat, 20 s of the rumbling hiss at the same loudness, 30 s of the
+  beat. Steps in the hiss: level 9 49 (2.5 a second, against 2.8-3.0 in the beat around it), level 13 60, level 5 20;
+  the hiss's first 5 s are lighter (7 of 49 at level 9). So Flow charts loud noise much as it charts music. *Inferred
+  cause:* its made "no music" stretches were drawn from the music's usual loudness down to 28 dB under it, so it can
+  have learned "quiet and no beat -> rest" rather than "no beat -> rest". Real breaks are mostly quieter: the Tiny Desk
+  talking break got 54 steps from Flow against 154 from Classic.
+- **Endings (from the 11-21 runs above, not measured again):** Flow writes through the fade on 2 of Skye's 23 videos
+  (Paris: last step 0.9 s before the end, 38 steps in the last 10 s; Harry Styles 4.8 s / 26) and stops early on one
+  (Latto, 30.5 s before the end). The pre-set next step was the old start/end cut for the END only.
 
 ## Measuring mistakes made, so they are not repeated
 

@@ -14,7 +14,8 @@ if [ -f DEPLOY_HOLD.txt ]; then echo "not deploying - DEPLOY_HOLD.txt says:"; ca
 .venv/bin/python -W ignore src/export_onnx.py --half   # 16-bit weights since 11-18 (queue98); the networks -> web/models (checks they match PyTorch;
                                                      # stops if not)
 .venv/bin/python -B -W ignore src/vendor_web.py      # runtime, wheels, Python copies, LICENSES.txt -> web/
-P="web functions wrangler.toml"                      # the page, its one server function (/rate) and the project's settings
+P="web functions wrangler.toml limit"                # the page, its one server function (/rate), the project's settings, the rate limit
 if ! git diff --quiet HEAD -- $P || [ -n "$(git ls-files --others --exclude-standard $P)" ]; then
   git status --short -- $P; echo "commit these first (or delete them): all of this is published"; exit 1; fi
+npx --yes wrangler@4.156.0 deploy --config limit/wrangler.toml   # the ratings' rate limit, a Worker of its own (limit/)
 npx --yes wrangler@4.156.0 pages deploy web --project-name stepchart --branch main --commit-dirty=true

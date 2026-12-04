@@ -1,0 +1,14 @@
+# The rate limit for the site's ratings (functions/rate.js asks it through the LIMIT binding in ../wrangler.toml).
+# Its own Worker because Cloudflare's rate limit is a Workers feature that Pages Functions cannot hold (docs, "Migrate from
+# Pages to Workers": Rate Limiting, Workers yes, Pages no), and a dashboard rate-limit rule needs a domain of our own,
+# which stepchart.pages.dev is not. Published by src/deploy_web.sh.
+name = "stepchart-limit"
+main = "worker.js"
+compatibility_date = "2026-10-30"
+workers_dev = false    # no public address: only the site's function reaches it
+preview_urls = false
+
+[[ratelimits]]
+name = "RATES"
+namespace_id = "4417"            # any number not used by another limit in the account
+simple = { limit = 10, period = 60 }   # 10 ratings a minute from one address (counted per Cloudflare data centre; 10 or 60 s only)

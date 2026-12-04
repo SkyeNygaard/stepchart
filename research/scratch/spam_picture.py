@@ -8,24 +8,11 @@ sys.path[:0] = ["src", "research/scratch"]
 import matplotlib; matplotlib.use("Agg"); import matplotlib.pyplot as plt
 from preview import chart_json
 import video_marks as vm
+from spam_table import K, per_half, bursts_per_min
 
-WIN, K = 0.5, 5
 COL = {"f10d": "#257de0", "f11": "#f47230", "f13": "#00b894", "f14": "#ec4647"}       # dataviz reference palette, slots 1, 2, 3, 8 (validated)
 NAME = {"f10d": "Classic", "f11": "Breather", "f13": "Steady", "f14": "Flow"}
 INK, INK2, GRID, HUMAN = "#191919", "#666666", "#e6e6e6", "#9a9a9a"
-
-
-def per_half(t):                                                   # per step: steps starting in the half second from it
-    t = np.unique(np.asarray(t, float)); return t, np.searchsorted(t, t + WIN - 1e-6) - np.arange(len(t))
-
-
-def bursts_per_min(t):
-    t, n = per_half(t); out = []
-    for i in np.where(n >= K)[0]:
-        a, b = t[i], t[i + n[i] - 1]
-        if out and a <= out[-1][1]: out[-1][1] = max(out[-1][1], b)
-        else: out.append([a, b])
-    return 60 * len(out) / max(t[-1] - t[0], 1)
 
 
 def notes(sm, lv):

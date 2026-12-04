@@ -6855,6 +6855,49 @@ The rating carries the chart played (`songs/ratings_web.jsonl`; copy in `runs/sp
   second after each step, which phone Safari draws slowly; with steps every 0.27 s it never stops. Not timed: the Mac is
   training, and timings need an idle machine.
 
+## f16: the writer told how often the chart puts steps under a quarter beat apart (12-04, written before it runs)
+
+Skye: "I want to fix the spam. I think you identified it properly."
+- **Where the too-close steps come from (observed, stored charts only):** a too-close step is one under a quarter beat
+  after the step before. The 62 test songs are all arcade DDR, and the writer is told "arcade DDR" (generate.py's
+  default family, also the site's). Human arcade charts have such steps in 1-2% of level 8-12 charts and 7-11% of level
+  13-15 charts (training and test alike). Community and ITG charts, which are most of the training charts at those levels,
+  have them in 27-46%. Flow told "arcade" writes them in 6% (8-12) and 25% (13-15), close to the all-family rate: the
+  family it is told does not hold the habit back. It also spreads them thinly: in level 13-15 charts that have any, a
+  median of 3 half bars against the human arcade 21 (`runs/spam/where.py`, `told.py`). The writer cannot know, half bar by
+  half bar, whether this is a chart that uses them, so it gives every half bar a small chance.
+- **What I will do:** f16 = f15's recipe plus one number told per chart, as the pace (f10d) and the busiest 2 seconds
+  (f11) are: the share of the chart's stepped half bars that hold a too-close step (inside the half bar or across the
+  join; off-grid half bars, finer than 24 a beat, count), told as its square root (so 1 in 50 half bars is 0.14, not
+  0.02). Training: the human chart's own number. Writing: 0 always, "write as the charts that have none", which is what
+  most charts at every level up to 19 are (`FINE=1`; writer.py tells 0; older networks ignore it). One GPU job after f15's
+  queue; f16 is scored against f15 (the only difference is this number) and f14.
+- **Why this and not the others:** (1) cutting the draw's rare tail (`fill_cool`, or keeping the likeliest rhythms only)
+  needs no training, but it removes every rare rhythm, and a cooler draw leaned on four favourite rhythms before (11-15:
+  74.6% of hard-chart bars at 0.8, human 47.6); kept as the fallback. (2) A rule forbidding the positions below some level
+  is a hand-made rule, which Skye wants few of. (3) Training on arcade charts only loses most of the training charts.
+- **Pass marks (62 arcade test songs, seeds 0-2, f16 against f15; human arcade in brackets):** charts with any too-close
+  step at levels 8-12 at most 3% (1%), at 13-15 at most 12% (7%); bursts a minute (5 or more steps in half a second) at
+  13-15 no higher than f15's; on Skye's 24 videos, levels 12 and 13, fewer videos with any than f15. *Nothing else
+  worse:* detector score within 0.01 of f15, overlap with the human steps within 0.005, critic, longest 16th run, rests,
+  steps a second per level.
+- **What each outcome would mean:** (a) the marks pass: the habit came in from the community charts, and telling the
+  writer stops it; f16 is a candidate for the site (Skye's call, after playing a song like FEEL.). (b) Too-close steps
+  fall but bursts do not: what Skye felt is partly fast plain 16ths, and the next measure must be in seconds, not beats.
+  (c) They do not fall: the told number carries too little weight against the sound and the family; the fallback is the
+  draw's tail, testable without training. (d) They fall but the detector or overlap worsens: a trade, Skye decides. Level
+  16-19 charts lose them too (human arcade 15-34% have some): expected, and visible to the detector if anything is.
+- **Cost:** about 1.5 hours of training and 1 hour of scoring on the GPU, after f15's queue (training ends near 14:00, its
+  scoring near 15:00). About 0.1 GB kept. Like f15's, the queue stops itself below 30 GB free, and the disk is at 27 GB
+  (12:45; another session's phone emulator image took 12 GB at 12:23), so neither f15's scoring nor f16 runs until room is
+  made.
+- **Checks before queueing (done, 13:05):** with FINE off the trainer gives the same numbers as before the change (3
+  rounds on the processor, old copy against new); f14's and f15's listening layers give exactly the same output under the
+  new writer.py; a 3-round FINE=1 network trains, loads in writer.py, and its output moves with the told number. Flow's
+  stored spam numbers re-counted with `research/scratch/spam_table.py f14`: charts with any too-close step 1.4 / 5.9 /
+  34.5 / 56.1% at levels 5-7 / 8-12 / 13-15 / 16-19 (human arcade 0 / 1.2 / 7.1 / 26.3%); on Skye's 24 videos, 16 have
+  some at level 12 and 18 at level 13. Queue: `research/scratch/queue116.sh` (waits for queue115).
+
 ## Measuring mistakes made, so they are not repeated
 
 1. **The critic miscounted bar lines** (R8, 11-13). Positions read back from a written file were off by a hair, so

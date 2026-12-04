@@ -94,6 +94,7 @@ def write(c, table, seed, d):
     told["dens"] = np.array([c["dens"]], np.float32)               # f10d (11-19): log2(steps a second / 3); likewise
     told["peak"] = np.array([c["peak"]], np.float32)               # f11 (11-20): log2(steps a second in the busiest 2 s / 6); likewise
     told["quiet"] = np.array([c["quiet"]], np.float32)             # f11: the pace in the song's quietest fifth as a share of the chart's own; likewise
+    told["fine"] = np.zeros(1, np.float32)                         # f16 (12-04): told "no step under a quarter beat after the one before", as most human charts up to level 19 (fill.py FINE); likewise
     es = []                                                        # the listening layers' output per half bar (c["E"]: the combined model's arrows read it)
     for a in range(0, n, CTX):
         w = min(n - a, CTX); idx = np.zeros(CTX + 1, np.int64); idx[:w] = np.arange(a + 1, a + w + 1); idx[CTX] = a + CTX + 1 if a + CTX < n else 0
@@ -177,7 +178,7 @@ def rhythms(meta, wanted, grid, mel, seed, title, pack, style, beat=None):
 
 
 # ---------------------------------------------------------------- PyTorch: the network, and answers to its requests
-def build(V, n_packs, point=True, like=False, tempo=False, P=24, dens=False, peak=False, quiet=False, beat=False, loud=False, end=False):
+def build(V, n_packs, point=True, like=False, tempo=False, P=24, dens=False, peak=False, quiet=False, beat=False, loud=False, end=False, fine=False):
     """The network as research/scratch/fill.py trains it (fine_lib.build + the hearing layers; point: the bar-before input;
     like: f7's likeness in ranges). Its training-only parts are built too, so the saved weights load as they are."""
     import torch.nn as nn
@@ -215,6 +216,7 @@ def build(V, n_packs, point=True, like=False, tempo=False, P=24, dens=False, pea
     if beat: m.beat = nn.Linear(4, 256)                           # f13: the beat finder's sureness per half bar
     if loud: m.loud = nn.Linear(1, 256)                           # each half bar's loudness against its song
     if end: m.end = nn.Linear(2, 256)                             # f15: how near the end of the audio
+    if fine: m.fine = nn.Linear(1, 256)                           # f16: how often the chart steps under a quarter beat apart
     return m
 
 
@@ -225,7 +227,7 @@ def load(name):
         from place3 import PACK_INDEX
         saved = torch.load(f"runs/{name}/best.pt", map_location="cpu", weights_only=False); ck = saved["model"]
         arr = {k[4:]: v for k, v in ck.items() if k.startswith("arr.")}; ck = {k: v for k, v in ck.items() if not k.startswith("arr.")}   # a combined model's arrow part
-        m = build(ck["out.weight"].shape[0], len(PACK_INDEX), any(k.startswith("more.") for k in ck), any(k.startswith("likebin.") for k in ck), "tempo.weight" in ck, ck["feat.where.weight"].shape[0], "dens.weight" in ck, "peak.weight" in ck, "quiet.weight" in ck, "beat.weight" in ck, "loud.weight" in ck, "end.weight" in ck)
+        m = build(ck["out.weight"].shape[0], len(PACK_INDEX), any(k.startswith("more.") for k in ck), any(k.startswith("likebin.") for k in ck), "tempo.weight" in ck, ck["feat.where.weight"].shape[0], "dens.weight" in ck, "peak.weight" in ck, "quiet.weight" in ck, "beat.weight" in ck, "loud.weight" in ck, "end.weight" in ck, "fine.weight" in ck)
         m.load_state_dict(ck); m.two = bool(saved.get("two"))       # f12t: hears and builds on two bars only (TWO in research/scratch/fill.py)
         if arr:
             from arrows import ArrowPart
@@ -234,12 +236,13 @@ def load(name):
     return _NETS[name]
 
 
-def enc(m, heard, below, pos, phase, slot, meter, pack, fam, code, pad, tempo=None, dens=None, peak=None, quiet=None, beat=None, loud=None, end=None):
+def enc(m, heard, below, pos, phase, slot, meter, pack, fam, code, pad, tempo=None, dens=None, peak=None, quiet=None, beat=None, loud=None, end=None, fine=None):
     """fill_enc in PyTorch (also what src/export_onnx.py exports)."""
     import torch
     L = heard.shape[1] - 1
     told = (m.slot(slot) + m.meter(meter) + m.pack(pack) + m.fam(fam) + m.code(code) + (m.tempo(tempo[:, None]) if hasattr(m, "tempo") else 0) +
-            (m.dens(dens[:, None]) if hasattr(m, "dens") else 0) + (m.peak(peak[:, None]) if hasattr(m, "peak") else 0) + (m.quiet(quiet[:, None]) if hasattr(m, "quiet") else 0)).unsqueeze(1)
+            (m.dens(dens[:, None]) if hasattr(m, "dens") else 0) + (m.peak(peak[:, None]) if hasattr(m, "peak") else 0) + (m.quiet(quiet[:, None]) if hasattr(m, "quiet") else 0) +
+            (m.fine(fine[:, None]) if hasattr(m, "fine") else 0)).unsqueeze(1)
     e = m.feat.lin(torch.cat([heard[:, :L], heard[:, 1:], below], -1)) + m.pos(pos) + m.phase(phase) + told
     if hasattr(m, "beat"): e = e + m.beat(beat)
     if hasattr(m, "loud"): e = e + m.loud(loud)
@@ -274,7 +277,7 @@ def torch_answers(m):
             h = step_through(m.tf.layers, step_in(m, *(ten(x[k][:, lo:]) for k in FILL_SEQ)), kv, n, back=TWO_BACK if getattr(m, "two", False) else None)
             return [m.out(m.norm(h[:, -1])).numpy()]
 
-    told = [k for k in ("tempo", "dens", "peak", "quiet", "beat", "loud", "end") if hasattr(m, k)]      # by name: a network may have a later one without an earlier one (11-20: f12l has "loud", no "beat")
+    told = [k for k in ("tempo", "dens", "peak", "quiet", "beat", "loud", "end", "fine") if hasattr(m, k)]      # by name: a network may have a later one without an earlier one (11-20: f12l has "loud", no "beat")
 
     def plain(f, names):
         def run(x):

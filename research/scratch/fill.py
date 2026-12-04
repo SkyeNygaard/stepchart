@@ -51,9 +51,10 @@ LOUD = bool(os.environ.get("LOUD"))     # 11-20: per half bar, its loudness agai
 BEAT = bool(os.environ.get("BEAT"))     # f13: per half bar, the beat finder's sureness at its two beats and of a bar start (prep_beatfeat.py); not told for 15% of training charts (set by load())
 SELF = float(os.environ.get("SELF", 0)) # f14, training only: after 1,000 rounds, this share of the half bars a chart is continued from are the network's own draws, not the human's
 END = bool(os.environ.get("END"))       # f15 (12-04): per half bar, how near the end of the audio it starts (writer.end_feats); set by load()
+FINE = bool(os.environ.get("FINE"))     # f16 (12-04): told per chart how often it puts a step under a quarter beat after the one before (fine_share); writer.py tells 0; set by load()
 NOISE = float(os.environ.get("NOISE", 0))       # f15, training only: the share of made stretches cut from steady loud noise (data/nonmusic/noise_*: hiss, rumble, swells, crowd) rather than the 11-20 scenes
 INSERT = float(os.environ.get("INSERT", 0))     # f11, training only: the chance that a chart is given a made stretch without music (data/nonmusic), empty in the chart
-EXTRAS = lambda: [k for k, on in (("tempo", TEMPO), ("dens", DENS), ("peak", PEAK), ("quiet", QUIET)) if on]     # the told numbers, in the order pack_rows appends them
+EXTRAS = lambda: [k for k, on in (("tempo", TEMPO), ("dens", DENS), ("peak", PEAK), ("quiet", QUIET), ("fine", FINE)) if on]     # the told numbers, in the order pack_rows appends them
 _BPM, _NPS = {}, {}
 def bpm_of(song):
     """A song's tempo as its human charts state it: beats over seconds between the first and last step of its first chart."""
@@ -108,7 +109,19 @@ def prepare(rows):
             if "ld" not in _KEPT: _KEPT["ld"] = np.load(f"{DATA}/loud.npy")
             r["loud"], r["lmed"], r["lspread"] = writer.loud_of(_KEPT["ld"][r["idx"].round().astype(np.int64)])
         if END: r["tend"] = seconds_to_end(r)
+        if FINE: r["lf"] = np.float32(np.sqrt(fine_share(r["pat"], r.get("span"))))      # (square root: one half bar in 50 is 0.14, not 0.02)
         if BEAT: b = _BEATS().get(key(r)); r["beat"] = np.zeros((len(r["pat"]), 4), np.float32) if b is None else b.astype(np.float32) / 255
+
+
+def fine_share(pat, span=None):
+    """The share of a chart's stepped half bars holding a step under a quarter beat (6 of 48 positions) after the one
+    before, inside the half bar or across the join; a half bar off the grid (-1: finer than 24 a beat) counts as one.
+    pat: 48-position rhythms per half bar; span: the human's own chart (whole-song rows)."""
+    pat = np.asarray(pat, np.int64)
+    if span is not None: pat = pat[span[0]:span[0] + span[1]]
+    j, k = np.nonzero(((np.maximum(pat, 0)[:, None] >> np.arange(48)) & 1).astype(bool)); p = 48 * j + k
+    hb = set(j[1:][np.diff(p) < 6].tolist()) | set(np.nonzero(pat < 0)[0].tolist())
+    return len(hb) / max(int((pat != 0).sum()), 1)
 
 
 def seconds_to_end(r):
@@ -187,14 +200,15 @@ def net():
     if BEAT: m.beat = torch.nn.Linear(4, 256)
     if LOUD: m.loud = torch.nn.Linear(1, 256)
     if END: m.end = torch.nn.Linear(2, 256)
+    if FINE: m.fine = torch.nn.Linear(1, 256)
     m.feat.levelled = LEVEL
     return m.to(dev)
 
 
 def load(name):
     """The trained network `name`, ready to write; with the extra pointers if it was trained with them."""
-    global POINT, LTR, LIKE, TEMPO, DENS, PEAK, QUIET, LEAN, TWO, LEVEL, BEAT, LOUD, END
-    saved = torch.load(f"runs/{name}/best.pt", map_location="cpu", weights_only=False); ck = saved["model"]; LEAN, TWO, LEVEL, BEAT = bool(saved.get("lean")), bool(saved.get("two")), bool(saved.get("level")), "beat.weight" in ck; LOUD = "loud.weight" in ck; END = "end.weight" in ck; POINT = any(k.startswith("more.") for k in ck); LTR = any(k.startswith("enc.") for k in ck); LIKE = any(k.startswith("likebin.") for k in ck); TEMPO = "tempo.weight" in ck; DENS = "dens.weight" in ck; PEAK = "peak.weight" in ck; QUIET = "quiet.weight" in ck
+    global POINT, LTR, LIKE, TEMPO, DENS, PEAK, QUIET, LEAN, TWO, LEVEL, BEAT, LOUD, END, FINE
+    saved = torch.load(f"runs/{name}/best.pt", map_location="cpu", weights_only=False); ck = saved["model"]; LEAN, TWO, LEVEL, BEAT = bool(saved.get("lean")), bool(saved.get("two")), bool(saved.get("level")), "beat.weight" in ck; LOUD = "loud.weight" in ck; END = "end.weight" in ck; FINE = "fine.weight" in ck; POINT = any(k.startswith("more.") for k in ck); LTR = any(k.startswith("enc.") for k in ck); LIKE = any(k.startswith("likebin.") for k in ck); TEMPO = "tempo.weight" in ck; DENS = "dens.weight" in ck; PEAK = "peak.weight" in ck; QUIET = "quiet.weight" in ck
     m = net(); m.load_state_dict(ck); m.eval(); return m
 
 
@@ -252,7 +266,7 @@ def pack_rows(rows, toks, a0s, drop=None, code=None):
         feat[..., 2 * P:] = 0; ref[:] = NONE; refsim[:] = 0; pos[:] = 0; phase %= 2; meta[[0, 1, 2, 4]] = 0; bef[:] = NONE; aft[:] = NONE; ref2[:] = NONE; sim2[:] = 0
     ten = lambda z: torch.from_numpy(z).to(dev)
     return [ten(feat), ten(tok), ten(ref), ten(refsim), ten(pos), ten(phase)] + [ten(z) for z in meta] + [ten(pad)] + ([ten(bef), ten(aft), ten(ref2), ten(sim2)] if POINT else []) + \
-        [ten(np.array([r[{"tempo": "lt", "dens": "ld", "peak": "lp", "quiet": "lq"}[k]] for r in rows], np.float32)) for k in EXTRAS()]
+        [ten(np.array([r[{"tempo": "lt", "dens": "ld", "peak": "lp", "quiet": "lq", "fine": "lf"}[k]] for r in rows], np.float32)) for k in EXTRAS()]
 
 
 def train(name, steps):

@@ -6813,6 +6813,45 @@ both fixes by training rather than a rule (Skye wants few hand-written rules).
 - **Cost:** about 1 h 45 training on the GPU, about 1 h of checks; under 0.5 GB of disk at the peak (31 GB free; the
   run stops itself under 30). `research/scratch/queue115.sh`.
 
+### f15 results (12-04, 14:16; `runs/queue115.log`)
+
+**What was learned: f15 does not replace Flow.** It learned to leave made-up hiss empty and to stop nearer the end, but
+on Skye's videos it put more steps into real talk and applause, and more into the last seconds of songs that fade out.
+3 of the 12 marks fail.
+
+| mark (fixed before the run) | Flow (f14) | f15 | |
+|---|---|---|---|
+| steps in the 20 s of hiss inside the beat, levels 9 / 13 (at most a third of Flow's) | 28.0 / 64.3 | 8.7 / 9.3 | pass |
+| the beat around it, levels 5 / 9 / 13 / 17 (within 10%) | 107 / 150 / 212 / 247 | 108 / 154 / 211 / 248 | pass |
+| Tiny Desk talking break 4:30-5:10, level 13 (no worse) | 54 steps | 100 | **fail** |
+| Paris (Jay Z Kanye) and Harry Styles, steps in the last 10 s (at most 10) | 38, 26 | 57, 40 | **fail** |
+| Latto, seconds before the end that the chart stops (no earlier than Flow) | 30.5 | 26.1 | pass |
+| videos, last step to the end, median (nearer to human charts' 3.9 s) | 6.3 s | 5.6 s | pass |
+| 62 test songs, charts ending within 2 s of the human's last step, seeds 0 / 1 / 2 | 88 / 92 / 92% | 94 / 92 / 95% | pass |
+| detector (0.5 = cannot tell ours from human; each seed wobbles about 0.015) | 0.723 / 0.749 / 0.730 | 0.700 / 0.727 / 0.715 | pass |
+| whole-chart critic (share of pairs where it prefers the human chart) | 0.593 / 0.541 / 0.573 | 0.591 / 0.525 / 0.552 | pass |
+| overlap with the human's steps | 0.737 | 0.737 | pass |
+| longest run of 16ths, Hard and Challenge (human 8.1) | 12.9 | 12.3 | pass |
+| one video 10 dB quieter, level 13: the same steps | 84% | 69% | **fail** (one video, one draw: weak) |
+
+Also observed: videos whose chart stops over 20 s before the end went from 3 to 1 (Hilltop Hoods 36.4 s -> 4.0 s, ADÉLA
+18.4 -> 4.3). On the pure noise files (no beat anywhere) f15 is not better: rumbling hiss at level 13 84 -> 122 steps.
+
+**Where the added steps went** (`research/scratch/f15_breaks.py`: the stored level-13 charts of both writers on the 24
+videos, cut into 644 ten-second windows, each sorted by the video tool's own labels): windows with no beat that are a bit
+quieter than the video's average (63 windows) went from 0.64 to 1.02 steps a second, 60% more. Windows of music moved
+1-4%. Most of the added steps are Tiny Desk talk and its closing applause (23:10-23:20: 6 steps -> 72). In the last 16 s
+before each video's audio ends, 2.27 -> 2.76 steps a second (22% more); the rest of the videos 4.09 -> 4.14.
+
+**What it means (inferred, not tested):** the made hiss taught "steady hiss: leave it empty", which does not reach talk
+and applause; with 3 in 10 made stretches now hiss, the older lesson ("quiet without a beat: rest") had less training
+behind it, or the change between trainings is chance. One training of each recipe cannot tell these apart. The time-left
+number cured stopping early, but made the end busier: most training songs are arcade cuts that end on the music, so
+"near the end" there means "still playing". Of the outcomes written beforehand this is nearest "made noise does not
+carry over to real noise: look at why before more made data". The look says: real non-music in the videos is talk and
+applause, which none of the made stretches are. **Flow stays on the site.** The pre-set way to separate the two causes
+is to train each change alone (about 2 h of GPU each); not queued, Skye's call after f16.
+
 ## "Spam": what Skye felt on FEEL., and a measure for it (12-04)
 
 Skye, after FEEL. (Kendrick Lamar, 110 BPM) on Flow at level 12 on the phone (2 stars: "Way too many notes in quick
@@ -6903,6 +6942,12 @@ Skye: "I want to fix the spam. I think you identified it properly."
   Found on the way: a wait written `pgrep -f "queue115.sh"` also finds the shell running that very wait, whose command
   line contains the name, so the background watchers would never have ended, and queue116, which waited on the same
   name, would never have started. The patterns are now `[q]ueue115.sh` (it matches the queue, not its own text).
+- **Changed at 14:19, before f16's first training round: f16 is now Flow + FINE, not f15 + FINE.** f15 failed its marks
+  (above), so a spam fix built on it could not go on the site without a second training. Stopped after 3 minutes of data
+  loading, nothing trained; restarted as `LEVEL LOUD BEAT SELF=0.3 FINE=1` (no END, no NOISE). The question is the same;
+  the comparison is now against Flow, the site's writer: every "f15" in the pass marks above reads "Flow", whose spam
+  numbers are already counted (charts with any too-close step 5.9% at 8-12 and 34.5% at 13-15; 16 and 18 videos at
+  levels 12 and 13). Training ends near 16:00, scoring near 17:00.
 
 ## Measuring mistakes made, so they are not repeated
 

@@ -1,23 +1,23 @@
 #!/bin/bash
 # 12-04 (NOTEBOOK "f16: the writer told how often the chart puts steps under a quarter beat apart", written before it runs).
-# After f15's queue: train f16 = f15's recipe + FINE (told per chart how often it steps under a quarter beat apart; told 0
-# when writing), then score it against f15 (the only difference) and Flow (f14): the spam measures first, then every check
-# that must not get worse. Nothing here changes runs/meta.json or the site. One GPU job at a time; stops below 25 GB free (Skye, 12-04: go ahead below the usual 30).
+# Train f16 = Flow's recipe (f14) + FINE (told per chart how often it steps under a quarter beat apart; told 0 when
+# writing), then score it against Flow (the only difference) and f15: the spam measures first, then every check that must
+# not get worse. (12-04, 14:20: first started as f15 + FINE; f15 failed its marks, so restarted on Flow before round 1.) Nothing here changes runs/meta.json or the site. One GPU job at a time; stops below 25 GB free (Skye, 12-04: go ahead below the usual 30).
 cd ~/Programming/ddr-chart-gen
 R=research/scratch; PY=".venv/bin/python -W ignore"; export SPLIT=val PYTORCH_MPS_HIGH_WATERMARK_RATIO=0.7 PYTORCH_MPS_LOW_WATERMARK_RATIO=0.0; clean() { grep -v -i "warn\|pkg_res"; }
 free() { df -g /System/Volumes/Data | tail -1 | awk '{print $4}'; }
 while pgrep -f "[q]ueue115.sh" > /dev/null || pgrep -f "fill.py train" > /dev/null || pgrep -f "python -W ignore (research/scratch|src)/" > /dev/null; do sleep 30; done
 echo "starts $(date +%H:%M), $(free) GB free"
 [ -f runs/meta_f15.json ] || { echo "f15 has no runs/meta_f15.json (its training did not finish): not started"; exit 1; }
-n=f16; sw="LEVEL=1 LOUD=1 BEAT=1 SELF=0.3 END=1 NOISE=0.3 FINE=1"
+n=f16; sw="LEVEL=1 LOUD=1 BEAT=1 SELF=0.3 FINE=1"
 if [ ! -f runs/$n/writer.npz ]; then
   [ "$(free)" -ge 25 ] || { echo "under 25 GB free: $n not started"; exit 1; }
   echo "$n: $sw, from $(date +%H:%M)"
   env $sw WHOLE=1 INSERT=0.5 PEAK=1 QUIET=1 DENS=1 TEMPO=1 GRID=48 LTR=1 POINT=1 WIDE=1 $PY $R/fill.py train $n 12000 > runs/train_$n.log 2>&1 || { echo "$n training FAILED: $(tail -2 runs/train_$n.log | cut -c1-300)"; exit 1; }
   cp runs/f14/writer.npz runs/$n/writer.npz                     # the same stock and style tables as Flow
-  .venv/bin/python -c "import json; m=json.load(open('runs/meta_f15.json')); m['fill']='$n'; json.dump(m, open('runs/meta_$n.json','w'), indent=1)"
+  .venv/bin/python -c "import json; m=json.load(open('runs/meta_f14.json')); m['fill']='$n'; json.dump(m, open('runs/meta_$n.json','w'), indent=1)"
 fi
-for t in f15 $n; do .venv/bin/python - $t <<'P'
+for t in f14 $n; do .venv/bin/python - $t <<'P'
 import re, sys
 best = None
 for l in open(f"runs/train_{sys.argv[1]}.log"):
@@ -41,7 +41,7 @@ echo "=== spam: steps under a quarter beat apart, and bursts (5+ steps in half a
 $PY $R/spam_table.py f14 f15 $n 2>&1 | clean
 echo "=== the 62 test songs, scored in one sitting (judge: how well a detector tells our charts from human ones, 0.5 = cannot)"
 $PY $R/judge_fair.py val t2_f14s0 t2_f14s1 t2_f14s2 t2_f15s0 t2_f15s1 t2_f15s2 t2_${n}s0 t2_${n}s1 t2_${n}s2 2>&1 | clean | tail -10
-for t in f15 $n; do for k in 0 1 2; do [ -d runs/eval_${t}s${k}_val ] && echo "${t}s$k, whole-chart critic: $($PY $R/pipe_critic.py keyed c_pipe2 val:runs/eval_${t}s${k}_val 2>&1 | grep 'ranks the human' | cut -c60-200)"; done; done
+for t in $n; do for k in 0 1 2; do [ -d runs/eval_${t}s${k}_val ] && echo "${t}s$k, whole-chart critic: $($PY $R/pipe_critic.py keyed c_pipe2 val:runs/eval_${t}s${k}_val 2>&1 | grep 'ranks the human' | cut -c60-200)"; done; done
 NETS="f14 f15 $n" .venv/bin/python - <<'P'
 import json, os, numpy as np
 K = {"16": "longest run of 16ths", "rest": "rests of 2+ beats", "rep": "bars that repeat an earlier", "fav": "4 favourite"}

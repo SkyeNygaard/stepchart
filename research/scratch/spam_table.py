@@ -45,15 +45,15 @@ if __name__ == "__main__":
                 for c in songs[d.name]["charts"]:
                     lv = c.get("level", c["meter"])
                     if c["slot"] > 4 or lv not in g or len(g[lv][0]) < 20: continue
-                    R.setdefault((n, lv), []).append((too_close(g[lv][1]) > 0, bursts_per_min(g[lv][0])))
+                    R.setdefault((n, lv), []).append((too_close(g[lv][1]) > 0, bursts_per_min(g[lv][0]), too_close(g[lv][1]), len(np.unique(g[lv][1]))))
                     if n == nets[0] and k == 0:
-                        st = np.asarray(c["is_step"], bool); R.setdefault(("human", lv), []).append((too_close(np.asarray(c["beat"], float)[st]) > 0, bursts_per_min(np.asarray(c["t"], float)[st])))
-    print("62 arcade test songs, seeds pooled: charts with any too-close step % | bursts a minute (5+ steps in half a second)")
+                        st = np.asarray(c["is_step"], bool); b = np.asarray(c["beat"], float)[st]; R.setdefault(("human", lv), []).append((too_close(b) > 0, bursts_per_min(np.asarray(c["t"], float)[st]), too_close(b), len(np.unique(b))))
+    print("62 arcade test songs, seeds pooled: charts with any too-close step % | too-close steps per 1000 steps | bursts a minute (5+ steps in half a second)")
     for lo, hi in ((5, 8), (8, 13), (13, 16), (16, 20)):
         line = f"  levels {lo:2d}-{hi - 1:2d}"
         for w in ["human"] + nets:
             v = np.array([x for (ww, lv), xs in R.items() if ww == w and lo <= lv < hi for x in xs])
-            line += f" | {w:6s} {100 * v[:, 0].mean():4.1f}% {v[:, 1].mean():4.1f}" if len(v) else f" | {w:6s}   -"
+            line += f" | {w:6s} {100 * v[:, 0].mean():4.1f}% {1000 * v[:, 2].sum() / v[:, 3].sum():4.1f} {v[:, 1].mean():4.1f}" if len(v) else f" | {w:6s}   -"
         print(line)
     have = [n for n in nets if pathlib.Path(f"runs/videos_{n}").exists()]
     vids = sorted(set.intersection(*[{p.name for p in pathlib.Path(f"runs/videos_{n}").iterdir() if p.is_dir() and any(p.glob("*.sm"))} for n in have])) if have else []

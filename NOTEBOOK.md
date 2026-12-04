@@ -6976,6 +6976,46 @@ Skye: "I want to fix the spam. I think you identified it properly."
   numbers are already counted (charts with any too-close step 5.9% at 8-12 and 34.5% at 13-15; 16 and 18 videos at
   levels 12 and 13). Training ends near 16:00, scoring near 17:00.
 
+### f16 results (12-04, 16:11; `runs/queue116.log`)
+
+**What was learned: telling the writer "no steps under a quarter beat apart" removes about 80% of them, but a stray one
+or two stay in many charts, so the two marks that counted "charts with any" fail.** 8 of 10 marks pass. Nothing else got
+worse.
+
+| mark (fixed before the run; against Flow) | human arcade | Flow (f14) | f16 | |
+|---|---|---|---|---|
+| charts with any too-close step, levels 8-12 (at most 3%) | 1.2% | 5.9% | 4.7% | **fail** |
+| the same, levels 13-15 (at most 12%) | 7.1% | 34.5% | 28.6% | **fail** |
+| bursts a minute (5+ steps in half a second), levels 13-15 (no higher than Flow) | 4.2 | 4.5 | 4.0 | pass |
+| Skye's 24 videos, videos with any too-close step, levels 12 / 13 (fewer than Flow) | - | 16 / 18 | 15 / 10 | pass |
+| detector, seeds 0 / 1 / 2 (within 0.01 of Flow; 0.5 = cannot tell) | - | 0.723 / 0.749 / 0.730 | 0.702 / 0.733 / 0.723 | pass |
+| overlap with the human's steps (within 0.005) | - | 0.737 | 0.734 | pass |
+| whole-chart critic, seeds 0 / 1 / 2 | - | 0.593 / 0.541 / 0.573 | 0.595 / 0.551 / 0.563 | pass |
+| longest run of 16ths, Hard and Challenge, seeds 0 / 1 / 2 (human 8.1) | - | 11.4 / 13.7 / 13.7 | 17.1 / 11.1 / 13.5 | pass: inside the seed swing |
+| rests of 2+ beats per 100 beats, Hard and Challenge | 4.01 | 3.52 | 3.71 | pass |
+| steps against the human's, median, per difficulty | - | 0.97-1.00 | 0.97-1.02 | pass |
+
+**Counted after the run, so not a mark (`spam_table.py`, new column):** too-close steps per 1000 steps, seeds pooled.
+
+| levels | human arcade | Flow | f15 | f16 |
+|---|---|---|---|---|
+| 8-12 | 0.2 | 1.2 | 0.9 | 0.3 |
+| 13-15 | 7.1 | 17.9 | 18.6 | 3.1 |
+| 16-19 | 11.3 | 14.7 | 13.5 | 4.4 |
+
+On seed 0 (`runs/spam/where.py f14` / `f16`), levels 13-15: half bars holding a too-close pair inside 2.0% -> 0.5%;
+too-close pairs across a join 1.1 -> 0.2 per 100 half bars; in charts that still have any, the median is 1 half bar
+(Flow 3, human arcade 21). Bursts on the videos: level 12 0.8 -> 0.5 a minute, level 13 1.5 -> 1.0.
+- **What it means (inferred):** the habit was what the 12:45 entry guessed: the writer gave every half bar a small chance
+  of a too-close rhythm because it could not know which charts use them. Told, it drops that chance about fivefold, now
+  below human arcade charts at levels 13-19. What is left is the draw's tail: a rhythm the network gives under 1% still
+  gets drawn about once in a 150-half-bar chart. "Charts with any" counts that one stray the same as FEEL.'s run of 12,
+  so it was the wrong mark for "how much"; it was fixed in advance, so it stands as failed.
+- Of the outcomes written beforehand this is nearest (a), with a stray left. Not tested: whether f16 feels less spammy;
+  FEEL.'s audio is only on Skye's phone. **Flow stays on the site** until Skye plays f16 (Skye's call; it would need
+  `export_onnx` and a deploy). Removing the strays would take a rule at the draw (drop too-close rhythms when told 0), a
+  hand-made rule, not done.
+
 ## Measuring mistakes made, so they are not repeated
 
 1. **The critic miscounted bar lines** (R8, 11-13). Positions read back from a written file were off by a hair, so

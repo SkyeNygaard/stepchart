@@ -12,7 +12,8 @@ const store = {   // localStorage can be missing or refuse (private windows, blo
   set(k, v){ try { localStorage.setItem('ddr.' + k, JSON.stringify(v)); } catch (e) {} } };
 
 // ---------------------------------------------------------------- options, as ITGmania names them
-const DEF = {mod: 'C', X: 2, C: 350, M: 400, mini: 0, reverse: false, turn: 'none', filter: 70, offset: 0, drag: false};   // drag: not ITGmania's; see "drag to seek"
+const PHONE = matchMedia('(hover: none) and (pointer: coarse)').matches;   // a touch screen and no mouse: taps step, and Options is hidden
+const DEF = {mod: 'C', X: 2, C: 350, M: 400, mini: 0, reverse: PHONE, turn: 'none', filter: 70, offset: 0, drag: false};   // drag: not ITGmania's; see "drag to seek". Reverse (targets at the bottom) on phones, by the thumbs (Skye 12-04)
 const opt = Object.assign({}, DEF, store.get('options', {}));
 delete opt.beatTick; delete opt.stepTick;   // the beat and step ticks are gone; older visits stored them
 const LIM = {X: [0.25, 8, 0.25], C: [100, 1200, 10], M: [100, 1200, 10]};
@@ -914,11 +915,24 @@ async function rate(r){
   try {
     if (!s.sha){ s.sha = await audioOf(s.id).then(hex).catch(() => ''); if (s.sha) put(s).catch(() => {}); }   // once per song (the file is read whole)
     Object.assign(body, {sha256: s.sha || null, writer: await writerOf(s)});
-    const res = await fetch('rate', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
-    if (!res.ok) throw new Error(res.status);
+    await post(body);
     [...$('tags').children].forEach(b => b.classList.remove('on')); $('note').value = ''; say(`Saved: ${r} of 5, thank you`);
     [...$('stars').children].forEach((b, i) => b.classList.toggle('on', i < r)); setTimeout(() => [...$('stars').children].forEach(b => b.classList.remove('on')), 5000);   // the stars given stay lit a moment
-  } catch (e) { say('Not saved: ' + (navigator.onLine === false ? 'offline' : 'try again later')); } }
+  } catch (e) { if (e.again === false) return say('Not saved: the server refused it');
+    store.set('unsent', [...store.get('unsent', []), body]); setTimeout(resend, 60000);
+    say('Not sent yet: it will go by itself ' + (navigator.onLine === false ? 'when you are back online' : 'in a minute')); } }
+// A rating that could not be sent (offline, the server busy, over the limit of about 10 a minute from one address: limit/)
+// waits in this browser and goes again a minute later, when the browser is back online and on the next visit.
+// Only a refusal that sending again cannot change (a bad rating, too big) drops it.
+async function post(b){
+  const res = await fetch('rate', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(b)}).catch(e => { throw Object.assign(e, {again: true}); });
+  if (!res.ok) throw Object.assign(new Error(res.status), {again: res.status == 429 || res.status >= 500}); }
+let resending = false;
+async function resend(){ if (resending) return; resending = true;   // oldest first; stops at the first that still cannot go
+  try { for (let q; (q = store.get('unsent', [])).length; store.set('unsent', store.get('unsent', []).slice(1)))
+    try { await post(q[0]); } catch (e) { if (e.again !== false){ setTimeout(resend, 60000); break; } } }
+  finally { resending = false; } }
+addEventListener('online', resend); resend();
 document.querySelectorAll('#rate [data-r]').forEach(b => b.onclick = () => { if (song && cur) rate(+b.dataset.r); });
 
 // ---------------------------------------------------------------- for automation and testing
@@ -969,4 +983,4 @@ window.ddr = {makeFromFile, list, open, exportZip, setAuto, state, seek, check, 
   write: async lv => { const s = await write(current(), lv); if (song === s){ setChart(s.chart); diffButtons(); } return writtenOf(s); }};
 
 showOpts(); refresh(); frame();
-mload.then(() => { if (!matchMedia('(hover: none) and (pointer: coarse)').matches) worker(METHODS.length ? method : null).catch(() => {}); });   // loads while the visitor chooses a file; a phone, only once a file is chosen
+mload.then(() => { if (!PHONE) worker(METHODS.length ? method : null).catch(() => {}); });   // loads while the visitor chooses a file; a phone, only once a file is chosen

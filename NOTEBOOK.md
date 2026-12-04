@@ -7055,6 +7055,14 @@ too-close pairs across a join 1.1 -> 0.2 per 100 half bars; in charts that still
   FEEL.'s audio is only on Skye's phone. **Flow stays on the site** until Skye plays f16 (Skye's call; it would need
   `export_onnx` and a deploy). Removing the strays would take a rule at the draw (drop too-close rhythms when told 0), a
   hand-made rule, not done.
+- **On the public site as a fifth writer, "Smooth" (12-04, 16:55; Skye: "Yes put on website").** Flow stays, and stays
+  the default for new visitors, so the same song can be played with both. `src/site_methods.py`; exported with
+  `export_onnx.py --meta runs/meta_f16.json --as f16 --half`: every check passes (the browser's networks give the same
+  steps as PyTorch on all 19 levels of the test song). *Checked:* on localhost, a 40 s test file made in the page (110
+  BPM clicks) wrote all 19 levels with Smooth in 7.6 s, loading f16's own network files, no errors (the page's ratings
+  call blocked by a stub, dry-run first; nothing was rated). On https://stepchart.pages.dev after the deploy: the
+  picker's list holds Smooth, and f16's files and the page's Python are byte-for-byte the tested ones. Not checked: a
+  phone, and whether Smooth feels better (Skye's play).
 
 ## Measuring mistakes made, so they are not repeated
 

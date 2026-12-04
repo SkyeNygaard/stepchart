@@ -6879,6 +6879,46 @@ is needed.
 - **Cost:** step 1 about 30 min, about 30 MB kept (the audio copies deleted); step 2 about 7 h overnight, about 0.5 GB.
   The uv package tool's download cache (0.8 GB, re-downloadable) was cleared for room; 26.8 GB free at 14:50.
 
+### Step 1 results (12-04, 16:31; `runs/draws117.log`)
+
+**What was learned: two of f15's three changes on the videos were luck, not the recipe.** The busier talk breaks show up
+just as much in f16, which has neither of f15's changes. The "stops nearer the end" gain disappears in Flow's own other
+draws. Only the busier last seconds hold up, and they do not come from the time-left number while writing. Step 2 is
+not run (below).
+
+Level 13, Skye's 24 videos, steps a second (`breaks_table.py`; s1/s2 = the same network, other draws; f16 = Flow's
+recipe + the spam number, trained apart, so a near-copy of Flow):
+
+| | Flow s0 / s1 / s2 | f15 s0 / s1 / s2 | f15 told "end far" | f16 |
+|---|---|---|---|---|
+| no-beat windows a bit quieter than average (63) | 0.64 / 0.70 / 0.67 | 1.02 / 0.81 / 0.79 | 1.03 | 0.76 |
+| no-beat windows, Tiny Desk left out (42) | 0.93 / 0.95 / 0.90 | 1.03 / 0.94 / 0.94 | 1.01 | 0.91 |
+| Tiny Desk talking break 4:30-5:10, steps | 54 / 66 / 57 | 100 / 86 / 69 | 100 | 87 |
+| last 16 s before the audio ends | 2.27 / 2.39 / 2.40 | 2.76 / 2.69 / 2.72 | 2.68 | 2.20 |
+| the rest of the videos | 4.09 / 4.11 / 4.07 | 4.14 / 4.19 / 4.14 | 4.22 | 4.13 |
+| music windows (556) | within 4% of each other everywhere | | | |
+| videos whose chart stops 20+ s before the audio ends | 3 / 2 / 2 | 1 / 2 / 2 | 1 | 3 |
+
+- **Breaks (observed):** another draw of Flow moves the Tiny Desk break by up to 12 steps; f15 sits 15-46 above. By the
+  rule written beforehand that alone would send it to step 2. But f16, which has neither END nor NOISE, writes 87 there
+  and 0.76 in the quiet no-beat windows, inside f15's range. A second training moves the breaks as much as f15 did.
+  Outside Tiny Desk no writer differs beyond the draws. **f15's busier breaks are training-to-training wobble on one
+  video, not shown to be from its changes.**
+- **Stopping early (observed, new):** f15's "3 videos -> 1" was one lucky draw: Flow's other draws give 2 and 2, f15's
+  2 and 2. Of the videos that stop early, ADÉLA and Stromae are right to (no beat from 200 s and 220 s; the charts stop
+  there). Latto is the real one: music to 190 s, every writer and draw stops 24-30 s before the 201 s end (f10d did not,
+  11-20). END did not change it.
+- **Ends (observed):** f15's last 16 s are busier in all three draws (2.69-2.76 against Flow's 2.27-2.40), and f16 (2.20)
+  shows a second training does not do this. Told "the end is far" everywhere, f15 still writes 2.68, and its charts
+  barely change (same stops, same breaks). **The time-left number does almost nothing at writing; f15's busier ends come
+  from how it was trained** (END or NOISE, not separated).
+- **Why step 2 is not run (decision, not a result):** step 2 would say which of END or NOISE made the ends busier. Neither
+  change now shows a benefit on real songs: END's earlier stops were luck, and NOISE's lesson (leave made hiss empty)
+  does not reach real talk, applause or the pure noise files. Whichever caused it, both stay off, so no answer would
+  change what goes on the site. About 7 GPU hours saved; can still run if wanted.
+- **Lesson for later:** one draw of one training settled nothing about a few videos' breaks and stops. Before crediting or
+  blaming a recipe on a handful of moments, compare against at least two draws and a second training.
+
 ## "Spam": what Skye felt on FEEL., and a measure for it (12-04)
 
 Skye, after FEEL. (Kendrick Lamar, 110 BPM) on Flow at level 12 on the phone (2 stars: "Way too many notes in quick

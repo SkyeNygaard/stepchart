@@ -6833,8 +6833,23 @@ The rating carries the chart played (`songs/ratings_web.jsonl`; copy in `runs/sp
   human 12.6 s, writers 12.0-15.3). FEEL.'s 32 s is past three quarters of human charts of that tempo and level: a bad
   case that every writer produces sometimes, not a Flow habit. *Inferred:* the writer is told the level's usual pace
   (level 12: 3.8 a second, whatever the tempo); at 110 BPM that is a half-beat note almost every half beat.
-- Picture: `research/scratch/spam_picture.py` -> `runs/spam_compare.png` (Skye's three charts; Tiny Desk by each writer;
-  every video by each writer with the human range). f15's videos get the same measure when its run ends.
+- **Skye then defined it: "Spam is how many steps in like 0.5 seconds."** Measure now: per step, the steps starting in
+  the half second from it (a jump once); a burst = 5 or more (over 10 a second), overlapping ones merged. The longest
+  non-stop stretch above is kept as a note, not the measure. (`runs/spam/halfsec.py`, `bursts.py`, `fine.py`.)
+  - FEEL.: one burst, at 0:57 - 12 steps 0.09 then 0.07 s apart (sixths and eighths of a beat, mixed with quarters and
+    halves), 7 inside one half second; Skye heard 76 s of the song, so this is inside what was played. Elsewhere 2-4 per
+    half second, as King Kunta (5 stars, 4 per half second often). Of the measures, "5+ steps in half a second" separates
+    FEEL. from the 5-star charts (6.7 such half seconds a minute; HUMBLE. 0, King Kunta 0.5).
+  - **Writers do not burst more often than human charts (observed):** 62 test songs, bursts a minute, levels 13-15 human
+    4.2, Classic 4.6, Breather 5.2, Steady 5.1, Flow 4.5; levels 16-19 human 13.9, writers 13.2-15.5. Skye's videos,
+    level 12: writers 0.8-1.0 a minute; human charts of songs at 80-130 BPM 2.8 (146 charts; other songs).
+  - **What differs is what bursts are made of (observed):** steps closer than a quarter beat (sixths, eighths of a beat).
+    62 test songs, same songs and levels: charts with any, levels 8-12 human 1%, writers 5-6%; levels 13-15 human 7%,
+    writers 31-38% (Flow 36%). Every writer, not Flow alone. *Inferred:* the rhythm writer's 48 positions a half bar let it
+    place these; human charts at these levels rarely do. Not yet tested: whether a chart without them plays better.
+- Picture: `research/scratch/spam_picture.py` -> `runs/spam_compare.png` (most steps inside any half second per 5 s:
+  Skye's three charts; Tiny Desk by each writer; bursts a minute on every video by each writer, with human charts).
+  f15's videos get the same measures when its run ends.
 - **The phone at about 10 frames a second (not measured):** the song was written in full before play, so the engine
   should have been idle. Suspect: the judgement text is drawn with a canvas blur (`shadowBlur`) every frame for half a
   second after each step, which phone Safari draws slowly; with steps every 0.27 s it never stops. Not timed: the Mac is

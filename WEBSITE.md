@@ -68,6 +68,11 @@ Mac, so deploys run from here. Wrangler must be signed in once (`npx wrangler@4.
 Limits that matter (free plan): 25 MiB per file (the build keeps every file under it), 20,000 files per version (the
 site has about 50). `LICENSES.txt` carries the licences of the beat tracker's weights and every runtime file served.
 
+Ratings (`functions/rate.js`) are limited to about 10 a minute from one address by Cloudflare's own rate limit, held in
+a Worker of its own (`limit/`, "stepchart-limit", no public address) because Pages Functions cannot hold one and a
+dashboard rate-limit rule needs a domain of our own. `deploy_web.sh` publishes it too. Cloudflare's count is
+approximate: on 12-04 it refused most of a fast burst but none of a steady 2-3 a second (NOTEBOOK, 12-04).
+
 What a visitor downloads: the first visit about 159 MB, of which the networks are 130 MB (no compression helps them
 much: about 7%). Later visits: nothing from `models/` or `vendor/`, which the browser keeps (their names change whenever
 their contents do), and small "has this changed?" checks for the page, its scripts and the Python files.

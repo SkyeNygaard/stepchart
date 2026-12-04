@@ -6685,6 +6685,10 @@ afterwards (Skye's own song kept). Synthetic songs made in the page (a drum loop
 - **Backup to Hugging Face widened** (same request day: "Can we back up all the training data to hugging face?"):
   `src/backup.sh` now sends everything but audio (about 37 GB); the spectrograms (23 GB) go up as plain files in ten
   folders, since archiving them took the disk under 30 GB free (README, end of "Reproduce").
+  *Finished and checked (observed):* every one of 17,654 files that should be there is online at the same size
+  (33.7 GB; the 11,699 spectrograms among them), except one log written after the backup ran
+  (`runs/deploy_2026-12-04.log`). The nine spectrogram archives from the first attempt (11.5 GB, the same files again)
+  were removed from the latest version; the repository's history still holds them. Online now: 39.9 GB.
 
 ## Public site against localhost: the same speed (12-04)
 
@@ -6707,6 +6711,27 @@ Breather), timed from the moment the song was given to the page (`ddr.timing()`)
   choice stored; `DEFM` stays Classic, because it names the writer of songs made before there were writers. A visitor's
   own earlier choice is kept. *Checked* as a new visitor (stored choice removed, then put back) on localhost and on the
   public site after deploying: picker shows Flow, the chart maker loads Flow's networks, ready 2.5 s after the page.
+
+## A limit on how often ratings can be sent (12-04)
+
+Skye: "limit how often ratings can be sent, with one Cloudflare setting."
+- **There is no single setting for a pages.dev site.** Cloudflare's rate limit is a Workers feature that Pages Functions
+  cannot hold (docs, "Migrate from Pages to Workers": Rate Limiting, Workers yes, Pages no), and a dashboard rate-limit
+  rule works only on a domain the account owns. So the setting lives in a 10-line Worker of its own (`limit/`,
+  "stepchart-limit", no public address: `workers_dev = false`), which `functions/rate.js` asks before keeping a
+  rating: 10 a minute per address. If the Worker cannot be reached the rating is kept.
+- **Tested without storing anything:** every test request carried 0 stars, which the function refuses (400) after the
+  limit has counted it; "too many" is 429. Public site, from this Mac (Cloudflare's Newark data centre); observed:
+  - a steady stream, one request after another at 2-5 a second: 0 refused of 110 (two runs, right after it went live),
+    and 0 of 50 again eight minutes later;
+  - 100 at once, 10 at a time: 43 refused; straight after, 60 back to back in 5 s: 45 refused;
+  - after a quiet minute: accepted again (a player is never locked out for long).
+  Locally (`wrangler pages dev`, the limiter reached remotely) a steady stream was refused after about 24.
+- **Reading (inferred):** Cloudflare's count is approximate per data centre, as its docs say, and in practice it
+  stops fast bursts and lets a steady few-a-second stream through. It blunts a careless flood; a script that paces itself
+  can still fill the store or spend the daily write allowance (1,000 a day on the free plan, at 2 a second in about
+  8 minutes). An exact count would need a small counter of our own (a Durable Object, about 10 lines, replacing the
+  setting); not built, Skye's call.
 
 ## Measuring mistakes made, so they are not repeated
 

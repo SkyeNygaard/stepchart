@@ -73,8 +73,9 @@ a Worker of its own (`limit/`, "stepchart-limit", no public address) because Pag
 dashboard rate-limit rule needs a domain of our own. `deploy_web.sh` publishes it too. Cloudflare's count is
 approximate: on 12-04 it refused most of a fast burst but none of a steady 2-3 a second (NOTEBOOK, 12-04).
 
-What a visitor downloads: the first visit about 159 MB, of which the networks are 130 MB (no compression helps them
-much: about 7%). Later visits: nothing from `models/` or `vendor/`, which the browser keeps (their names change whenever
+What a visitor downloads: the first visit about 57 MB (12-04: Python and ONNX Runtime 30, the chosen writer's rhythm
+networks 16, beat finder 6, arrows 4; 16-bit weights, one writer at a time); each other writer chosen later, 16 MB more.
+No compression helps the networks much (about 7%). Later visits: nothing from `models/` or `vendor/`, which the browser keeps (their names change whenever
 their contents do), and small "has this changed?" checks for the page, its scripts and the Python files.
 
 ## Why `_headers`

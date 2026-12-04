@@ -1915,8 +1915,10 @@ One GPU job at a time on this machine. `data/`, `runs/`, `songs/`, `Music/` and 
 Backup of what git leaves out: everything except audio is in the private Hugging Face dataset `skyenyg/stepchart-backup`
 (12-04: about 37 GB of the 100 GB a free account may keep private) - every trained model and log (`runs/`), the song
 index with its splits and quality weights, the pack list, picks, ratings, parsed charts, both beat finders' output, the
-writers' training data (`data/bars48w`, `bars48hf`, `bars48`), the critic's data, the packs' own chart files, and every
-song's spectrogram (`data/feat`). `sh src/backup.sh` refreshes it (only changes upload; it refuses to start under 32 GB
+writers' training data (`data/bars48w`, `bars48hf`, `bars48`), the critic's data, the packs' own chart files, every
+song's spectrogram (`data/feat`), Skye's ratings from the local tool with the charts it made (`songs/`, no audio), every
+`data/` log, and `data/audio_files.tsv`, the list of every audio file kept only on this disk (6.7 GB on 12-04). Checked
+12-04 by content, not just size: every backed-up file is identical to this disk's. `sh src/backup.sh` refreshes it (only changes upload; it refuses to start under 32 GB
 free). Restore into a clone:
 `.venv/bin/hf download skyenyg/stepchart-backup --repo-type dataset --local-dir .`, then
 `for t in data/packed/*.tar; do tar -xf $t; done` (folders of many small files go up as one archive each) and

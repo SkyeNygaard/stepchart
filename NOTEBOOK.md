@@ -6775,6 +6775,44 @@ to test 5? I want arrows to default to bottom and use taps on phone. Fix 6" (3 =
   (Paris: last step 0.9 s before the end, 38 steps in the last 10 s; Harry Styles 4.8 s / 26) and stops early on one
   (Latto, 30.5 s before the end). The pre-set next step was the old start/end cut for the END only.
 
+## f15: Flow told where the song ends, and given loud noise to leave empty (12-04, written before it runs)
+
+Skye: "Can you retrain trying to fix the things you called out" (3 and 4 above). **Investigate** mode, one network,
+both fixes by training rather than a rule (Skye wants few hand-written rules).
+
+- **What:** f15 = Flow's recipe exactly (f14: `LEVEL LOUD BEAT SELF=0.3`, whole songs, made no-music stretches in half
+  the charts, 12,000 rounds) plus two switches in `fill.py`:
+  - `END=1`: every half bar is told how many seconds remain to the end of the audio (`writer.end_feats`: two numbers,
+    the last 16 s and the last 64 s, each 1 when farther). Training reads it from the human chart's own clock and the
+    audio's length (`fill.seconds_to_end`); a made stretch lengthens the song. *Why it can help:* human charts of the
+    10,320 training songs stop a median 3.9 s before the audio ends (36% more than 5 s), and until now the writer could
+    not know where the end is. Checked on 3,000 rows: the number gives 3.8 s from the human's last step to the end.
+  - `NOISE=0.3`: three in ten made stretches come from 40 new scenes of steady noise made from random numbers
+    (`prep_nonmusic.py noise`: hiss white to pink, rumble, swells, crowd-like crackle), between about 3 dB louder than
+    music's median and 15 dB under it. Their mean byte is 146-188, against 181 for music's median half bar (the 11-20
+    scenes: mostly far quieter). The beat finder sees almost no beat in the hiss (0.01), but does in the crackle (0.70).
+- **Checks before running:** with both switches off the changed trainer gives the same numbers to the last digit as
+  before (3 rounds on the processor, old and new code side by side); a 3-round trial with both on trains, saves the
+  new input, and the local writer writes a song with it. Flow re-made on Latto gives the same steps on all 19 levels as
+  its stored 11-21 charts, so its stored 62-song and video results are reused rather than re-run.
+- **Flow on the noise test in Python** (the page's made-up files rebuilt with the same random sequence; 3 draws;
+  levels 5 / 9 / 13 / 17): drum 41 / 55 / 85 / 85; pink hiss 34 / 57 / 84 / 126; white hiss 42 / 74 / 102 / 85; the
+  20 s of hiss inside the beat 6 / 28 / 64 / 125 (the beat around it 107 / 150 / 212 / 247 in 60 s).
+- **Pass marks (fixed now):**
+  - noise: steps in the 20 s of hiss inside the beat at most a third of Flow's at levels 9 and 13, with the beat parts
+    within 10% of Flow's; the Tiny Desk break no worse.
+  - endings: on Skye's videos at level 13, Paris and Harry Styles at most 10 steps in the last 10 s (Flow 38, 26); Latto
+    stops no earlier than Flow (30.5 s before the end); over all videos, the median gap from last step to the end nearer
+    to human charts' 3.9 s than Flow's; on the 62 test songs, ends as near the human's as Flow's (Flow: within 2 s of the
+    human's last step on 88% of charts).
+  - nothing else worse beyond the seeds' wobble: the detector's score (how well it tells our charts from human ones),
+    the whole-chart critic, overlap with human steps, longest runs of 16ths, steps when the song is 10 dB quieter.
+- **What the outcomes mean:** both pass -> Skye plays it and decides whether it replaces Flow on the site. Noise only ->
+  the time-left number is not enough; the old end cut is next. Endings only -> made noise does not carry over to real
+  noise; look at why before more made data. Quality drops -> two changes at once: train each alone (2 h each).
+- **Cost:** about 1 h 45 training on the GPU, about 1 h of checks; under 0.5 GB of disk at the peak (31 GB free; the
+  run stops itself under 30). `research/scratch/queue115.sh`.
+
 ## Measuring mistakes made, so they are not repeated
 
 1. **The critic miscounted bar lines** (R8, 11-13). Positions read back from a written file were off by a hair, so

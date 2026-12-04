@@ -58,6 +58,7 @@ class Front(nn.Module):
         shift = torch.cat([feat[..., 1], feat[:, -1:, 1]], 1).reshape(-1) if self.levelled else None      # the song's level shift rides in an unused slot (fill.pack_rows)
         self.beat_in = feat[..., 2:6]                              # and the beat finder's sureness in four more (fill.py BEAT)
         self.loud_in = feat[..., 6:7]                              # and the half bar's loudness against its song (fill.py LOUD)
+        self.end_in = feat[..., 7:9]                               # and how near the end of the audio it is (fill.py END)
         h = self.hear(idx.reshape(-1), shift).reshape(B, L + 1, P * E); self.heard = h[:, :L].reshape(B, L, P, E)
         return self.lin(torch.cat([h[:, :L], h[:, 1:], feat[..., 2 * P:]], -1))
 

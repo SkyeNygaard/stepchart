@@ -50,6 +50,8 @@ LEVEL = bool(os.environ.get("LEVEL"))   # f13 (11-20): every song's sound moved 
 LOUD = bool(os.environ.get("LOUD"))     # 11-20: per half bar, its loudness against its own song (writer.loud_of: 0 = the song's typical half bar, 1 = its loud ones); set by load()
 BEAT = bool(os.environ.get("BEAT"))     # f13: per half bar, the beat finder's sureness at its two beats and of a bar start (prep_beatfeat.py); not told for 15% of training charts (set by load())
 SELF = float(os.environ.get("SELF", 0)) # f14, training only: after 1,000 rounds, this share of the half bars a chart is continued from are the network's own draws, not the human's
+END = bool(os.environ.get("END"))       # f15 (12-04): per half bar, how near the end of the audio it starts (writer.end_feats); set by load()
+NOISE = float(os.environ.get("NOISE", 0))       # f15, training only: the share of made stretches cut from steady loud noise (data/nonmusic/noise_*: hiss, rumble, swells, crowd) rather than the 11-20 scenes
 INSERT = float(os.environ.get("INSERT", 0))     # f11, training only: the chance that a chart is given a made stretch without music (data/nonmusic), empty in the chart
 EXTRAS = lambda: [k for k, on in (("tempo", TEMPO), ("dens", DENS), ("peak", PEAK), ("quiet", QUIET)) if on]     # the told numbers, in the order pack_rows appends them
 _BPM, _NPS = {}, {}
@@ -105,7 +107,18 @@ def prepare(rows):
             import writer
             if "ld" not in _KEPT: _KEPT["ld"] = np.load(f"{DATA}/loud.npy")
             r["loud"], r["lmed"], r["lspread"] = writer.loud_of(_KEPT["ld"][r["idx"].round().astype(np.int64)])
+        if END: r["tend"] = seconds_to_end(r)
         if BEAT: b = _BEATS().get(key(r)); r["beat"] = np.zeros((len(r["pat"]), 4), np.float32) if b is None else b.astype(np.float32) / 255
+
+
+def seconds_to_end(r):
+    """Per half bar of a whole-song row: seconds from its start to the end of the audio, on the clock of the chart of
+    this level (data/index.pkl; the audio's length from data/feat). As prep_whole.py counts them."""
+    if "ix" not in _KEPT: _KEPT["ix"] = {s["id"]: s for s in pickle.load(open("data/index.pkl", "rb"))}
+    s = _KEPT["ix"][r["song"]]; c = next((c for ok in (lambda c: c["slot"] == r["slot"] and c["meter"] == r["meter"], lambda c: c["slot"] == r["slot"], lambda c: True) for c in s["charts"] if ok(c)), None)      # (37 rows have no chart of their level: one of the song's others)
+    end = (np.load(f"data/feat/{r['song']}.npy", mmap_mode="r").shape[0] - 1 - s["lag"]) / 100
+    gb = 2.0 * (r["b0"] + np.arange(len(r["pat"]))); spb = 60 / c["bpm_max"]; rb, rt = c["beat"], c["t"]
+    return (end - np.where(gb < rb[0], rt[0] - (rb[0] - gb) * spb, np.where(gb > rb[-1], rt[-1] + (gb - rb[-1]) * spb, np.interp(gb, rb, rt)))).astype(np.float32)
 
 
 _NM = {}
@@ -117,25 +130,29 @@ def with_insert(r, g, dyn):
     appended to dyn (the batch's made half bars: fine_lib.dynamic). The told pace stays the chart's own."""
     if not _NM:
         _NM["x"] = np.load("data/nonmusic/stream.npy", mmap_mode="r"); _NM["scenes"] = np.load("data/nonmusic/scenes.npy")      # [frames, 40] as the store's bytes; [scenes, 2] first frame, frames
+        if NOISE: _NM["nx"], _NM["nscenes"], _NM["nnb"] = np.load("data/nonmusic/noise_stream.npy", mmap_mode="r"), np.load("data/nonmusic/noise_scenes.npy"), np.load("data/nonmusic/noise_beats.npy", mmap_mode="r")
     S, M = fine_lib.S, fine_lib.M; n = len(r["tok"]); hb = 120.0 / max(bpm_of(r["song"]), 20.0)                           # seconds a half bar
     K = 2 * int(min(g.geometric(0.16), 24, max(int(30 / hb), 1))); j = 2 * int(g.integers(0, n // 2 + 1)); j = min(max(j - int(r["b0"] + j) % 2, 0), n)
-    sc = _NM["scenes"][int(g.integers(len(_NM["scenes"])))]; need = int(np.ceil((K * hb + 0.2) * 100))
-    while sc[1] < need: sc = _NM["scenes"][int(g.integers(len(_NM["scenes"])))]
+    src = "n" if NOISE and g.random() < NOISE else ""            # (no draw at all without NOISE: the 11-20 recipe unchanged)
+    sc = _NM[src + "scenes"][int(g.integers(len(_NM[src + "scenes"])))]; need = int(np.ceil((K * hb + 0.2) * 100))
+    while sc[1] < need: sc = _NM[src + "scenes"][int(g.integers(len(_NM[src + "scenes"])))]
     t0 = (sc[0] + int(g.integers(0, sc[1] - need + 1))) / 100.0 + 0.1
     fr = np.round((t0 + (np.arange(K)[:, None] * S + np.arange(S + 2 * M)[None] - M) * (hb / S)) * 100).astype(np.int64)
-    num = fine_lib.DYN + sum(len(d) for d in dyn) + np.arange(K); dyn.append(np.asarray(_NM["x"][fr]))
+    num = fine_lib.DYN + sum(len(d) for d in dyn) + np.arange(K); dyn.append(np.asarray(_NM[src + "x"][fr]))
     q = dict(r); cat = lambda a, mid: np.concatenate([a[:j], mid, a[j:]])
     q["tok"] = cat(r["tok"], np.full(K, EMPTY_TOK, np.int64)); q["idx"] = cat(r["idx"], num.astype(np.float32)).astype(np.float32)
     q["twin"] = cat(np.where(np.asarray(r["twin"]) >= j, np.asarray(r["twin"]) + K, r["twin"]), np.full(K, -1)); q["alike"] = cat(np.asarray(r["alike"], np.float32), np.zeros(K, np.float32))
     q["twin2"], q["alike2"] = later_twin(q["twin"], q["alike"])
     e = np.zeros((K, P + 3), np.float32)
     if r["below"][:, P].any(): e[:, P] = 1; e[:, P + 1] = 1; e[:, P + 2] = r["below"][:, P + 2].max()                      # the easier chart is there, and empty too
-    q["below"] = cat(r["below"], e); q["ins"] = (j, K)
+    q["below"] = cat(r["below"], e); q["ins"] = (j, K); q["noise"] = bool(src)
+    if END:                                                        # the made stretch lengthens the audio: earlier half bars lie further from its end
+        tj = r["tend"][j] if j < n else r["tend"][-1] - hb; q["tend"] = np.concatenate([r["tend"][:j] + K * hb, tj + (K - np.arange(K)) * hb, r["tend"][j:]]).astype(np.float32)
     if LOUD: q["loud"] = cat(r["loud"], np.clip((dyn[-1].astype(np.float32).mean((1, 2)) * (12 / 255) - 6.0 - r["lmed"]) / r["lspread"], -4, 2).astype(np.float32))      # the made stretch against the song it is put into
     if BEAT:
         if "nb" not in _NM: _NM["nb"] = np.load("data/nonmusic/stream_beats.npy", mmap_mode="r")      # the beat finder on the scenes, 50 frames a second, as bytes
         import writer
-        q["beat"] = cat(r["beat"], writer.beat_feats(np.asarray(_NM["nb"][int(t0 * 50) - 4:int((t0 + K * hb) * 50) + 8], np.float32) / 255, 4 / 50 + np.arange(K) * hb, 4 / 50 + np.arange(K) * hb + hb / 2))
+        q["beat"] = cat(r["beat"], writer.beat_feats(np.asarray(_NM[src + "nb"][int(t0 * 50) - 4:int((t0 + K * hb) * 50) + 8], np.float32) / 255, 4 / 50 + np.arange(K) * hb, 4 / 50 + np.arange(K) * hb + hb / 2))
     if "span" in r: q["span"] = (r["span"][0] + (K if j <= r["span"][0] else 0), r["span"][1] + (K if r["span"][0] < j < r["span"][0] + r["span"][1] else 0))
     return q
 
@@ -169,14 +186,15 @@ def net():
     if QUIET: m.quiet = torch.nn.Linear(1, 256)
     if BEAT: m.beat = torch.nn.Linear(4, 256)
     if LOUD: m.loud = torch.nn.Linear(1, 256)
+    if END: m.end = torch.nn.Linear(2, 256)
     m.feat.levelled = LEVEL
     return m.to(dev)
 
 
 def load(name):
     """The trained network `name`, ready to write; with the extra pointers if it was trained with them."""
-    global POINT, LTR, LIKE, TEMPO, DENS, PEAK, QUIET, LEAN, TWO, LEVEL, BEAT, LOUD
-    saved = torch.load(f"runs/{name}/best.pt", map_location="cpu", weights_only=False); ck = saved["model"]; LEAN, TWO, LEVEL, BEAT = bool(saved.get("lean")), bool(saved.get("two")), bool(saved.get("level")), "beat.weight" in ck; LOUD = "loud.weight" in ck; POINT = any(k.startswith("more.") for k in ck); LTR = any(k.startswith("enc.") for k in ck); LIKE = any(k.startswith("likebin.") for k in ck); TEMPO = "tempo.weight" in ck; DENS = "dens.weight" in ck; PEAK = "peak.weight" in ck; QUIET = "quiet.weight" in ck
+    global POINT, LTR, LIKE, TEMPO, DENS, PEAK, QUIET, LEAN, TWO, LEVEL, BEAT, LOUD, END
+    saved = torch.load(f"runs/{name}/best.pt", map_location="cpu", weights_only=False); ck = saved["model"]; LEAN, TWO, LEVEL, BEAT = bool(saved.get("lean")), bool(saved.get("two")), bool(saved.get("level")), "beat.weight" in ck; LOUD = "loud.weight" in ck; END = "end.weight" in ck; POINT = any(k.startswith("more.") for k in ck); LTR = any(k.startswith("enc.") for k in ck); LIKE = any(k.startswith("likebin.") for k in ck); TEMPO = "tempo.weight" in ck; DENS = "dens.weight" in ck; PEAK = "peak.weight" in ck; QUIET = "quiet.weight" in ck
     m = net(); m.load_state_dict(ck); m.eval(); return m
 
 
@@ -190,6 +208,7 @@ def run(m, x):
         e = m.feat(x[0]) + m.pos(x[4]) + m.phase(x[5]) + meta; L = e.shape[1]
         if BEAT: e = e + m.beat(m.feat.beat_in)
         if LOUD: e = e + m.loud(m.feat.loud_in)
+        if END: e = e + m.end(m.feat.end_in)
         if TWO:                                                     # two bars: each layer's reach limited (what lies past the chart's end is "no half bar", heard as such)
             for layer, w in zip(m.enc.layers, HEAR): e = layer(e, src_mask=band(L, w, w, e.device))
         else: e = m.enc(e, src_key_padding_mask=x[11])
@@ -217,6 +236,7 @@ def pack_rows(rows, toks, a0s, drop=None, code=None):
         feat[i, :n, 0] = idx[a:a + n]; feat[i, :n, P] = idx[a + 1:a + n + 1]         # the store numbers of this half bar and the next (fine_lib.Front)
         feat[i, :n, 2 * P:] = 0 if (drop is not None and drop[i, 0]) else r["below"][a:a + n]
         if LOUD: feat[i, :n, 6] = r["loud"][a:a + n]
+        if END: import writer; feat[i, :n, 7:9] = writer.end_feats(r["tend"][a:a + n])
         if LEVEL: feat[i, :n, 1] = r["gain"]                       # (slots 1-5 of a half bar's row were unused: the level shift, the beat finder's four numbers)
         if BEAT and not (drop is not None and drop.shape[1] > 3 and drop[i, 3]): feat[i, :n, 2:6] = r["beat"][a:a + n]
         tok[i, :n] = np.r_[t[a - 1] if a else MASK, t[a:a + n - 1]] if LTR else t[a:a + n]; pad[i, :n] = False      # LTR: what the network is shown at a half bar is the one before it
@@ -273,16 +293,20 @@ def train(name, steps):
     def readout():
         """Where a human wrote nothing: how often the first choice is the empty half bar - outside the human's chart (intro,
         ending), inside a made stretch without music - and how often it is empty where the human stepped (a rest by mistake)."""
-        c = np.zeros(6); top = first_choice(va)
+        c = np.zeros(10); top = first_choice(va)
         for k, r in enumerate(va):
             n = min(len(r["tok"]), CTX); t = r["tok"][:n]; e = top[k, :n] == EMPTY_TOK; j = np.arange(n)
             out_ = (j < r["span"][0]) | (j >= r["span"][0] + r["span"][1]) if "span" in r else np.zeros(n, bool); step = ~out_ & (t != EMPTY_TOK) & (t > 0)
-            c[:4] += [e[out_].sum(), out_.sum(), e[step].sum(), step.sum()]
+            after = j >= r["span"][0] + r["span"][1] if "span" in r else np.zeros(n, bool)      # f15: the ending alone (after the human's last stepped half bar)
+            c[:4] += [e[out_].sum(), out_.sum(), e[step].sum(), step.sum()]; c[6:8] += [e[after].sum(), after.sum()]
         if va_ins:
             fine_lib.dynamic(dynv); top = first_choice(va_ins)
             for k, r in enumerate(va_ins):
-                n = min(len(r["tok"]), CTX); j = np.arange(n); ins = (j >= r["ins"][0]) & (j < r["ins"][0] + r["ins"][1]); c[4:] += [(top[k, :n] == EMPTY_TOK)[ins].sum(), ins.sum()]
-        return f"outside the human's chart left empty {100 * c[0] / max(c[1], 1):.1f}% | made stretches without music left empty {100 * c[4] / max(c[5], 1):.1f}% | the human's steps left empty by mistake {100 * c[2] / max(c[3], 1):.2f}%"
+                n = min(len(r["tok"]), CTX); j = np.arange(n); ins = (j >= r["ins"][0]) & (j < r["ins"][0] + r["ins"][1]); hit = [(top[k, :n] == EMPTY_TOK)[ins].sum(), ins.sum()]
+                c[4:6] += hit
+                if r.get("noise"): c[8:10] += hit
+        return (f"outside the human's chart left empty {100 * c[0] / max(c[1], 1):.1f}% | made stretches without music left empty {100 * c[4] / max(c[5], 1):.1f}% | the human's steps left empty by mistake {100 * c[2] / max(c[3], 1):.2f}%"
+                f" | after the human's chart left empty {100 * c[6] / max(c[7], 1):.1f}%" + (f" | loud noise stretches left empty {100 * c[8] / max(c[9], 1):.1f}%" if c[9] else ""))
     best, run_l, t0 = 1e9, 0.0, time.time(); out = pathlib.Path("runs") / name; out.mkdir(exist_ok=True)
     for step in range(1, steps + 1):
         now[0] = step

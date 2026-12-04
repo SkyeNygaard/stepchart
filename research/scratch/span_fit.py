@@ -34,6 +34,7 @@ for tag in sys.argv[1:]:
             rows.append((c["slot"], full[KI], cut[KI], hum[KI], full[KS], cut[KS], hum[KS], stored[(s["id"], c["slot"])]["critic"]["gen"][KI], h[0] - t[0], t[-1] - h[-1], len(t) - len(inside), len(t)))
     R = np.array(rows, float); print(f"== {tag}: {len(R)} charts; round trip: stored vs recomputed 'follows loudness', largest difference {np.nanmax(np.abs(R[:, 1] - R[:, 7])):.4f}")
     print(f"   our chart starts {np.median(R[:, 8]):.1f} s before the human's (median) and ends {np.median(R[:, 9]):.1f} s after; steps outside the human's span: {100 * R[:, 10].sum() / R[:, 11].sum():.1f}% of all steps")
+    print(f"   ends (12-04): distance from the human's last step, median {np.median(np.abs(R[:, 9])):.1f} s; within 2 s of it {100 * np.mean(np.abs(R[:, 9]) <= 2):.0f}% of charts; over 5 s after it {100 * np.mean(R[:, 9] > 5):.0f}%, over 5 s before {100 * np.mean(R[:, 9] < -5):.0f}%")
     for nm, m in (("up to Medium", R[:, 0] <= 2), ("Hard up", R[:, 0] >= 3)):
         f = lambda j: np.nanmean(R[m, j])
         print(f"   {nm:12s} follows loudness: whole chart {f(1):.3f} | inside the human's span {f(2):.3f} | human {f(3):.3f}     spread: whole {f(4):.3f} | inside {f(5):.3f} | human {f(6):.3f}")

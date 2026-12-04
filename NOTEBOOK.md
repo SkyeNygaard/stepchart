@@ -6686,6 +6686,23 @@ afterwards (Skye's own song kept). Synthetic songs made in the page (a drum loop
   `src/backup.sh` now sends everything but audio (about 37 GB); the spectrograms (23 GB) go up as plain files in ten
   folders, since archiving them took the disk under 30 GB free (README, end of "Reproduce").
 
+## Public site against localhost: the same speed (12-04)
+
+Skye: "make sure it runs equally fast on public website as localhost." Skye's Chrome, one song ("I'm In It", 3:58 mp3,
+Breather), timed from the moment the song was given to the page (`ddr.timing()`); observed.
+- **Making a song: the same.** Localhost 13.3 s to the last chart. Public, in a tab that had been clicked: 13.3 s and
+  13.5 s (two runs).
+- **Getting ready after the page loads: the same once clicked.** Localhost 1.6-2.0 s; public 1.7-2.1 s (four reloads).
+- **The first public timings were slower, and that was the browser, not the site.** In a tab nobody had clicked: ready
+  after 5.0-6.6 s, and one song sat in "Steps" for about 100 s, then finished at once when the page was clicked. A
+  worker with timing marks showed every start-up step about 4 times slower, network reads included (14-57 ms, never the
+  cause). A visitor always clicks (choosing or dropping a file), so no visitor meets this. Same cause as the 11-18
+  "slow first song" (see "Measuring mistakes"): Chrome slows a page it thinks nobody is using.
+- **The one real difference is the first visit's download:** about 57 MB (programs 30, the chosen writer 16, beats 6,
+  arrows 4), then kept in the browser. From Cloudflare to Skye's Chrome: 89 MB in 1.9 s, so about 1-2 s extra on that
+  connection; on a 20 Mbit/s phone connection it would be about 25 s.
+- Nothing changed in the site. The timing marks were removed again (`web/worker.js` as committed).
+
 ## Measuring mistakes made, so they are not repeated
 
 1. **The critic miscounted bar lines** (R8, 11-13). Positions read back from a written file were off by a hair, so

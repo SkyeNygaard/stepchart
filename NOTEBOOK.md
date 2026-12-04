@@ -6656,6 +6656,36 @@ freeze lengths from h1) is not on the site.
     writer's, which matches the site's in kind but not draw for draw (Bonfire's per-level step counts differ by about
     15% either way, medians within 4%). Measures say what differs, not which is more fun: that is still Skye's play.
 
+## Trying to break the public site (12-04)
+
+Skye: "Can you try to aggressively break the public website. Test all the features." Done in Skye's Chrome on
+stepchart.pages.dev (Classic, then Steady), with downloads intercepted and the ratings call stubbed; every test song deleted
+afterwards (Skye's own song kept). Synthetic songs made in the page (a drum loop as WAV), plus one of Skye's videos.
+
+- **Held:** empty, text, picture and header-only files are refused ("Can't read this file") and the queue carries on; a
+  0.2 s file and silence give "No steps found"; a 3 s file gives one level. 8 kHz 8-bit mono, 6 channels, 32-bit float,
+  24-bit 96 kHz, a WAV named .mp3 and a file with no extension all work at the right tempo. Names built to inject HTML,
+  emoji, 300 characters, "con", "../../etc/passwd", `#;:\` and `//`, a line break: shown as text, safe folder names,
+  valid .sm. Deleting a song while its arrows are written: it stays deleted, its audio too. Reloading mid-arrows: the
+  song is kept unwritten, and playing a level or downloading writes what is missing. A 12-minute song: 70 s, 19 levels,
+  128 BPM, page memory 42 MB. Seeks to NaN, -5, 1e9, text; 40 play/pause pairs; 300 mashed keys; junk in every Options
+  field: no error. Cut: no parts = button off; under half a second refused; a two-part cut kept the 95 BPM. Skye's video
+  (i'm confident that i'm insecure): title cleaned, picture kept, video in step with the sound (40.49 s against 40.50 s).
+- **Broke, fixed (0b31e49, live):** two quick clicks on "Make with Steady" made two identical Steady songs, a third
+  click a third, all listed by Compare. Versions queued or being made now count as made and the button turns off on the
+  first click; re-checked live: three clicks, one song.
+- **Not fixed, noted:** 30 s of white noise gets a full chart (Classic 84 steps at level 9, Steady 44; a real song of
+  that length about 50) - every writer charts noise as music. On a 375-pixel phone screen the player's panel covers
+  the field until play starts (it fades to 12% while playing); never tried on a real phone. POST /rate checks origin,
+  size (400 KB) and shape but has no rate limit: a script with a forged origin could fill the store or spend the daily
+  write allowance.
+- **My mistake:** the ratings stub matched "/rate", the page posts to the relative "rate", so one test rating (3 stars,
+  "Reload three", note "TEST - not a real rating") reached the real store, key `r/2026-12-04T16:01:37.082Z/a94ffff8`.
+  Left in place pending Skye's word.
+- **Backup to Hugging Face widened** (same request day: "Can we back up all the training data to hugging face?"):
+  `src/backup.sh` now sends everything but audio (about 37 GB); the spectrograms (23 GB) go up as plain files in ten
+  folders, since archiving them took the disk under 30 GB free (README, end of "Reproduce").
+
 ## Measuring mistakes made, so they are not repeated
 
 1. **The critic miscounted bar lines** (R8, 11-13). Positions read back from a written file were off by a hair, so

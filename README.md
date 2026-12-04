@@ -1912,13 +1912,18 @@ python3 src/fetch.py              # download the packs, keep charts + audio
 
 One GPU job at a time on this machine. `data/`, `runs/`, `songs/`, `Music/` and `.venv/` are not in git.
 
-Backup of what git leaves out: every trained model (`runs/`) and the small or costly parts of `data/` (index, splits,
-quality weights, pack list, picks, beat-tracker output, parsed charts) are in the private Hugging Face dataset
-`skyenyg/stepchart-backup`; `sh src/backup.sh` refreshes it (only changes upload), and
-`.venv/bin/hf download skyenyg/stepchart-backup --repo-type dataset --local-dir .` restores them into a clone, then `for t in data/packed/*.tar; do tar -xf $t; done` unpacks the four folders of many small files (parsed charts, both beat finders' output, follow_probs) that go up as one archive each. The packs
-themselves (`data/raw`) are fetched again with `src/fetch.py`; the spectrograms are rebuilt from them. Since 11-22 the
-local `data/raw` keeps only the chart files and the audio of the validation, test and copy songs (what scoring reads);
-the training songs' audio was removed (training reads spectrograms), so a new spectrogram recipe needs the packs again.
+Backup of what git leaves out: everything except audio is in the private Hugging Face dataset `skyenyg/stepchart-backup`
+(12-04: about 37 GB of the 100 GB a free account may keep private) - every trained model and log (`runs/`), the song
+index with its splits and quality weights, the pack list, picks, ratings, parsed charts, both beat finders' output, the
+writers' training data (`data/bars48w`, `bars48hf`, `bars48`), the critic's data, the packs' own chart files, and every
+song's spectrogram (`data/feat`). `sh src/backup.sh` refreshes it (only changes upload; it refuses to start under 32 GB
+free). Restore into a clone:
+`.venv/bin/hf download skyenyg/stepchart-backup --repo-type dataset --local-dir .`, then
+`for t in data/packed/*.tar; do tar -xf $t; done` (folders of many small files go up as one archive each) and
+`for d in data/feat/?/; do mv $d*.npy data/feat/ && rmdir $d; done` (the spectrograms go up in ten folders). Song audio
+is never uploaded: the packs (`data/raw`, commercial music) are fetched again with `src/fetch.py`. Since 11-22 this disk
+keeps only the validation, test and copy songs' audio; the training songs' sound survives only as their spectrograms,
+so a new spectrogram recipe needs the packs again.
 
 ## Credits
 

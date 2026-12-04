@@ -6702,6 +6702,11 @@ Breather), timed from the moment the song was given to the page (`ddr.timing()`)
   arrows 4), then kept in the browser. From Cloudflare to Skye's Chrome: 89 MB in 1.9 s, so about 1-2 s extra on that
   connection; on a 20 Mbit/s phone connection it would be about 25 s.
 - Nothing changed in the site. The timing marks were removed again (`web/worker.js` as committed).
+- **New visitors now start on Flow, not Classic** (Skye, after reading how the writers were trained: "Make flow the
+  default. I think that sounds like it is the best one"). `web/app.js`: the picker's default when this browser has no
+  choice stored; `DEFM` stays Classic, because it names the writer of songs made before there were writers. A visitor's
+  own earlier choice is kept. *Checked* as a new visitor (stored choice removed, then put back) on localhost and on the
+  public site after deploying: picker shows Flow, the chart maker loads Flow's networks, ready 2.5 s after the page.
 
 ## Measuring mistakes made, so they are not repeated
 

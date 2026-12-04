@@ -242,7 +242,7 @@ const sameFile = (a, b) => a.sha && b.sha ? a.sha == b.sha : a.file == b.file &&
 const versions = s => sorted().filter(x => sameFile(x, s));   // s and its other versions
 const mload = fetch('models/methods.json', {cache: 'no-cache'}).then(r => r.ok ? r.json() : []).catch(() => []).then(ms => {   // never fails
   METHODS = Array.isArray(ms) ? ms : []; if (!METHODS.length) return;
-  method = store.get('method', DEFM); if (!METHODS.some(p => p.id == method)) method = METHODS[0].id;
+  method = store.get('method', 'f14'); if (!METHODS.some(p => p.id == method)) method = METHODS[0].id;   // a new visitor starts on Flow (Skye 12-04)
   $('method').replaceChildren(...METHODS.map(p => new Option(p.name, p.id))); $('mhide').checked = !!store.get('hide', false); showMethod(); });
 function showMethod(){ const blind = hideOn();   // the picker as it stands, and the song list with it
   $('mbox').hidden = METHODS.length < 2; $('method').value = method; $('method').disabled = blind;

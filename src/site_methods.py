@@ -16,6 +16,7 @@ METHODS = [   # id, name, meta, set, about. 11-22: all with the freeze model h1 
     ("f11", "Breather", "meta.f11.json", {}, "Takes a break when the music does."),
     ("f13", "Steady", "meta.f13.json", {}, "Breather with shorter bursts of fast steps, and the same chart whether a recording is loud or quiet."),
     ("f14", "Flow", "meta.f14.json", {}, "Steady, but it varies its rhythms more and repeats itself less."),
+    ("f16", "Smooth", "meta.f16.json", {}, "Flow without the flurries: steps squeezed closer together than a sixteenth note are mostly gone."),   # 12-04 (NOTEBOOK "f16 results"; Skye: "Yes put on website")
 ]
 
 if __name__ == "__main__":

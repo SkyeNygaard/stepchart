@@ -252,13 +252,13 @@ function setMethod(id){ if (!METHODS.some(p => p.id == id)) throw new Error('No 
 $('method').onchange = () => setMethod($('method').value);
 $('mhide').onchange = () => { store.set('hide', $('mhide').checked); showMethod(); };
 // The method another version of s would be made by: the picker's - or, hiding, any it does not have yet. None: it has it already.
-function nextMethod(s){ const made = versions(s).map(mOf), free = METHODS.map(p => p.id).filter(id => !made.includes(id));
-  return hideOn() ? anyOf(free) : free.includes(method) ? method : null; }
+function nextMethod(s){ const made = versions(s).map(mOf).concat([making, ...queue].filter(x => x && x.o.of && sameFile(x.o.of, s)).map(x => x.o.method)), free = METHODS.map(p => p.id).filter(id => !made.includes(id));
+  return hideOn() ? anyOf(free) : free.includes(method) ? method : null; }   // (versions queued or being made count as made: a second click must not make one twice)
 async function another(id){   // "Make with ...": the same file as a new song by that method, queued like a chosen file, opened at the level picked here
   const s = await getSong(id), m = nextMethod(s), f = await audioOf(id), a = s.asked || s; if (!m) return;   // (the title it was first made under: the arrows' random draws start from it)
   // ponytail: the new song stores the file again under its own id (a 100 MB video made by 5 methods keeps 500 MB in this
   // browser). If that bites, keep one stored file per group of versions - del() must then count the songs still using it.
-  choose([new File([f], s.file, {type: f.type})], {title: a.title, artist: a.artist, method: m, hide: hideOn(), sha: s.sha, open: nearest(s.levels, store.get('level', 5)).level}); }
+  choose([new File([f], s.file, {type: f.type})], {title: a.title, artist: a.artist, method: m, hide: hideOn(), sha: s.sha, open: nearest(s.levels, store.get('level', 5)).level, of: s}); render(); }
 // A chart in numbers: steps (moments stepped on: a jump is one), steps a second from the first step to the last, the busiest
 // 2 seconds (as steps a second), when the first step comes, the longest stretch with nothing to step on or hold (seconds).
 function stats(ch){ const ns = [...ch.notes].sort((a, b) => a[0] - b[0]), T = [...new Set(ns.map(n => n[0]))], n = T.length; if (!n) return {};
@@ -476,16 +476,17 @@ async function makeFromFile(f, o = {}){   // for automation: listen, write one l
   await playLevel(s, nearest(s.levels, o.level == null ? store.get('level', 5) : o.level).level);
   return s.id; }
 // The queue: any number of files (or cuts) wait their turn; one song is made at a time, the next as soon as it is done.
-const queue = [], failed = [];   // queue: [{f, o}] not started; failed: [{name, why}], shown until removed
+const queue = [], failed = []; let making = null;   // making: the {f, o} taken from the queue and being made now   // queue: [{f, o}] not started; failed: [{name, why}], shown until removed
 function showQueue(){
   const q = queue.map((x, i) => chip(x.o.title || x.f.name, () => { queue.splice(i, 1); showQueue(); })),
     bad = failed.map((x, i) => Object.assign(chip(`${x.name}: ${x.why}`, () => { failed.splice(i, 1); showQueue(); }), {className: 'chip err'}));
   $('queue').replaceChildren(...(q.length ? [Object.assign(document.createElement('span'), {className: 'dim small hv', textContent: 'Next'}), ...q] : []), ...bad);
   $('queue').hidden = !q.length && !bad.length; }
 async function pump(){
-  while (!busy && queue.length){ const {f, o} = queue.shift(); showQueue();
+  while (!busy && queue.length){ making = queue.shift(); const {f, o} = making; showQueue();
     try { const s = await makeSong(f, o); if (o.open != null && $('stage').hidden) await playLevel(s, nearest(s.levels, o.open).level); }   // (o.open: another())
-    catch (e) { failed.push({name: o.title || f.name, why: brief(e.message)}); } }
+    catch (e) { failed.push({name: o.title || f.name, why: brief(e.message)}); }
+    finally { making = null; } }
   showQueue(); }
 function choose(files, o = {}){ for (const f of files) queue.push({f, o}); showQueue(); pump(); }
 $('file').onchange = e => { choose([...e.target.files]); e.target.value = ''; };
@@ -548,7 +549,7 @@ $('songs').onclick = async e => { const b = e.target.closest('button'); if (!b) 
   if (a == 'play') select(id);
   if (a == 'zip' || a == 'sm') zipButton(b, id, a == 'sm');
   if (a == 'cut') openTrim(id).catch(e => { $('trimm').textContent = brief(e.message); });
-  if (a == 'more') another(id).catch(e => alert(brief(e.message)));
+  if (a == 'more'){ b.disabled = true; another(id).catch(e => alert(brief(e.message))); }   // (disabled at once: a double click must not queue it twice)
   if (a == 'cmp') compare(s, nearest(s.levels, store.get('level', 5)).level);
   if (a == 'del' && confirm(`Delete “${s.title}”?`)){ await del(id); refresh(); } };
 $('dl').onclick = () => song && zipButton($('dl'), song.id);

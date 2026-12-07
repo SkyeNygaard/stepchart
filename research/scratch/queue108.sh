@@ -1,7 +1,7 @@
 #!/bin/bash
 # 11-20 (NOTEBOOK "f11: the writer trained on whole songs, with made stretches without music and two more told numbers";
 # pass marks written before it runs). f10d's recipe exactly, plus WHOLE, INSERT, PEAK, QUIET. Waits for every job of the project.
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 R=research/scratch; PY=".venv/bin/python -W ignore"
 busy() { pgrep -f "python -W ignore (research/scratch|src)/" > /dev/null; }
 while busy; do sleep 10; done

@@ -1,7 +1,7 @@
 # 11-17 10:15 pm: can f6 decide where charts start and end without the timing network? (NOTEBOOK "Plan: let f6 decide
 # where charts start and end", written before it runs). The shipped settings (fill=f6), the opening not kept empty
 # (ddr_intro=false, as the site and the local tool), 62 validation songs, seed 0: A today, B fill_ends=hearing, C fill_ends=song.
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 R=research/scratch; PY=".venv/bin/python -W ignore"; export SPLIT=val; clean() { grep -v -i "warn\|pkg_res"; }
 busy() { pgrep -f "python -W ignore (research/scratch|src)/" > /dev/null || pgrep -f "queue(8[0-9]|9[0-5])\.sh" > /dev/null; }
 while busy; do sleep 10; done

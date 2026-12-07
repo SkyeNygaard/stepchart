@@ -1,7 +1,7 @@
 #!/bin/bash
 # After queue19: (1) can a critic tell human charts from the same charts with only the freeze lengths redrawn by the new
 # length model h1? (2) the whole pipeline on the 54 test songs with h1 in place of the arrow model's own length guess.
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 S=/tmp/claude/2f28590c-0a60-4f62-ba3d-18ae8b4ea9a3/scratchpad
 while pgrep -f "scratchpad/queue19.sh" > /dev/null; do /bin/sleep 20; done
 echo "GPU free $(date +%H:%M)"

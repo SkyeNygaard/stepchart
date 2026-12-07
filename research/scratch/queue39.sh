@@ -1,7 +1,7 @@
 #!/bin/bash
 # After queue38: the half-bar rhythm model retrained with three inputs about repeating (b8), against b5:
 # alone on validation charts, on human history, and in the whole pipeline on the three seeds the baseline has.
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 S=/tmp/claude/2f28590c-0a60-4f62-ba3d-18ae8b4ea9a3/scratchpad
 while pgrep -f "scratchpad/queue38.sh" > /dev/null; do /bin/sleep 20; done
 t0=$(date +%s); .venv/bin/python -W ignore $S/b6.py tune b8 4000 copy_in=true > runs/b8_train.log 2>&1; echo "b8 trained $(date +%H:%M), $(( $(date +%s) - t0 )) s"

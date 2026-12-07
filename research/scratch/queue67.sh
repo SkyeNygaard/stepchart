@@ -1,7 +1,7 @@
 #!/bin/bash
 # 2026-11-17 (NOTEBOOK "does the rhythm network do better when it hears the music"): b11s's recipe three ways on
 # data/bars24hs - as now (control), with the sound added, the sound alone (no timing network). Waits for queue66.
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 R=research/scratch; PY=".venv/bin/python -W ignore"
 while pgrep -f "queue66.sh" > /dev/null; do sleep 10; done
 [ -f data/bars24hs/train.pkl ] || { echo "no data/bars24hs: STOPPED"; exit 1; }

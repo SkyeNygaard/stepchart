@@ -1,6 +1,6 @@
 #!/bin/bash
 # 2026-11-17: queue90 again (keyed_free.py failed on its count check; fixed 6:50 pm). Waits for every job of the project.
-cd ~/Programming/ddr-chart-gen/.worktrees/cleanup
+cd "$(dirname "$0")/../.."/.worktrees/cleanup
 R=research/scratch; PY=".venv/bin/python -W ignore"; clean() { grep -v -i "warn\|pkg_res"; }
 busy() { pgrep -f "python -W ignore (research/scratch|src)/" > /dev/null || pgrep -f "queue(7[0-9]|8[0-9]|9[01])\.sh" > /dev/null; }
 while busy; do sleep 10; done

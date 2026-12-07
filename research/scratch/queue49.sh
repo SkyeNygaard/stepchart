@@ -1,7 +1,7 @@
 #!/bin/bash
 # (1) the authors' small beat tracker over the 499 held-out songs, then the tempo-grid table for it beside the tracker in
 # use. (2) once the rejected trial code is out of the generator (flag file), an identity run on 8 test songs.
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 S=/tmp/claude/2f28590c-0a60-4f62-ba3d-18ae8b4ea9a3/scratchpad
 .venv/bin/python -W ignore $S/beats_alt.py track small0 data/beats_small0 mps 2>&1 | grep -v pkg_resources | tail -2
 .venv/bin/python -W ignore $S/beats_alt.py check data/beats_small0 2>&1 | grep -v pkg_resources

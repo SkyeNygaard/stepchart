@@ -1,5 +1,5 @@
 # 11-19 late morning (NOTEBOOK "Plan C: write a chart again when its density misses"; rules written before running).
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 R=research/scratch; PY=".venv/bin/python -W ignore"; export SPLIT=val; clean() { grep -v -i "warn\|pkg_res"; }
 busy() { pgrep -f "python -W ignore (research/scratch|src)/" > /dev/null || pgrep -f "queue(8[0-9]|9[0-9]|10[01])\.sh" > /dev/null; }
 while busy; do sleep 10; done

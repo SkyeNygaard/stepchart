@@ -3,7 +3,7 @@
 # of the last 96 sliding by one: the form that lets the network keep its earlier work. (1) identity with the switch off:
 # 8 test songs against the four-draft run. (2) seeds 0-2 with it on, against the four-draft seeds (same rhythm, so the
 # steps are the same and only the arrows differ).
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 S=/tmp/claude/2f28590c-0a60-4f62-ba3d-18ae8b4ea9a3/scratchpad
 keep=$S/endtoend_test_keep18.json; cp runs/endtoend_test_t2_d4s0.json $keep
 .venv/bin/python src/endtoend.py 8 test keep=true > runs/e2e_t2_ident.log 2>&1 || { echo "identity run FAILED: $(tail -1 runs/e2e_t2_ident.log | cut -c1-200)"; cp $keep runs/endtoend_test.json; exit 1; }

@@ -2,7 +2,7 @@
 # Four drafts are now the setting, and the generator asks for each level's timing just before its rhythm (patch_late).
 # (1) identity: 8 test songs must equal the four-draft run of 15:07 (made before the patch, drafts set on the command line).
 # (2) export for the browser with its equality checks; the test site gets the Python files and scripts as they are now.
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 S=/tmp/claude/2f28590c-0a60-4f62-ba3d-18ae8b4ea9a3/scratchpad
 keep=$S/endtoend_test_keep17.json; cp runs/endtoend_test_t2_d4s0.json $keep
 .venv/bin/python src/endtoend.py 8 test keep=true > runs/e2e_t2_ident.log 2>&1 || { echo "identity run FAILED: $(tail -1 runs/e2e_t2_ident.log | cut -c1-200)"; cp $keep runs/endtoend_test.json; exit 1; }

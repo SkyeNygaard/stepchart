@@ -1,7 +1,7 @@
 #!/bin/bash
 # 2026-11-17 (NOTEBOOK "Plan: the generator again with the place-ranked settling"): g2 = the pipeline with its rhythm stage
 # replaced (e2e_fill.py), seeds 0-2, against the cleaned pipeline's dwn0-2. Waits for every job of the project.
-cd ~/Programming/ddr-chart-gen/.worktrees/cleanup
+cd "$(dirname "$0")/../.."/.worktrees/cleanup
 R=research/scratch; PY=".venv/bin/python -W ignore"
 busy() { pgrep -f "python -W ignore (research/scratch|src)/" > /dev/null || pgrep -f "queue7[0-9].sh" > /dev/null; }
 while busy; do sleep 10; done

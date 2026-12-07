@@ -2,7 +2,7 @@
 # 2026-11-17 (NOTEBOOK "Plan: confirm six removals on three seeds, and settle the filter"): from the cleaned checkout,
 # the audit's base settings (cln) and the same with six rules off together (six), seeds 0-2, same 62 test songs and
 # measures as queue68; then the 17 full songs with the sound-start filter on and off. Waits for queue69.
-cd ~/Programming/ddr-chart-gen/.worktrees/cleanup
+cd "$(dirname "$0")/../.."/.worktrees/cleanup
 R=research/scratch; PY=".venv/bin/python -W ignore"; S=()
 for s in "Alright" "King Kunta" "LOVE. (FEAT. ZACARI.)" "i" "A Tale of 2 Citiez" "G.O.M.D." "No Role Modelz" "Killers" "Change" "These Walls" "Numb (Linkin Park Cover)" "Neighbors" "HUMBLE." "This Year" "Neon Laser Horizon" "Sin Dancing"; do S+=("songs/$s/$s.ogg"); done
 WES="Music/Kendrick Lamar -To Pimp a Butterfly (2015) [WEB]/01. Wesley_s Theory.mp3"

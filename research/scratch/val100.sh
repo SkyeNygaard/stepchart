@@ -1,5 +1,5 @@
 #!/bin/bash
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 PY=.venv/bin/python
 R="bars_own=3 bars_keep_fair=true bars_keep=0.5 bars_guide=1.5"
 A="echo_shape=[0.12,0.5] down_jump=0.4 inst_bias=[0.6,-1.0,0.6,-0.25,0.25]"

@@ -3,7 +3,7 @@
 # C (v3f + b12s), mixed rule at push 1.0, on 63 held-out songs of the new kinds, 2 seeds. Waits for queue63's network
 # stage (one GPU job at a time), tries one song a kind first. runs/meta.json and src/ are not touched.
 #   caffeinate -i bash research/scratch/queue64.sh
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 R=research/scratch; PY=".venv/bin/python -W ignore"
 while pgrep -f "follow_bench.py probs" > /dev/null; do sleep 10; done
 echo "starts $(date +%H:%M)"

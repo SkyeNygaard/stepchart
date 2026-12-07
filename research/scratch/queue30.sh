@@ -1,6 +1,6 @@
 #!/bin/bash
 # The whole pipeline with the bar model's kept-work path (bars.cached): same charts as far as the yardsticks can tell?
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 S=/tmp/claude/2f28590c-0a60-4f62-ba3d-18ae8b4ea9a3/scratchpad
 t0=$(date +%s); .venv/bin/python src/endtoend.py 62 test > runs/e2e_t2_fast.log 2>&1 && mv runs/endtoend_test.json runs/endtoend_test_t2_fast.json; echo "fast run done $(date +%H:%M), $(( $(date +%s) - t0 )) s"
 cp $S/endtoend_test_h1sj.json runs/endtoend_test.json

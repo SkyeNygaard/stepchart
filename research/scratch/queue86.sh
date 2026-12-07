@@ -1,7 +1,7 @@
 #!/bin/bash
 # 2026-11-17 (NOTEBOOK "Plan: today's rhythm stage against the timing network alone"): the timing-only path (no rhythm
 # network; bars= ) on the 62 validation songs, seeds 0-2, beside dwn0-2 of queue84; every measure. Waits for every job.
-cd ~/Programming/ddr-chart-gen/.worktrees/cleanup
+cd "$(dirname "$0")/../.."/.worktrees/cleanup
 R=research/scratch; PY=".venv/bin/python -W ignore"; export SPLIT=val; clean() { grep -v -i "warn\|pkg_res"; }
 busy() { pgrep -f "python -W ignore (research/scratch|src)/" > /dev/null || pgrep -f "queue(7[0-9]|8[0-5])\.sh" > /dev/null; }
 while busy; do sleep 10; done

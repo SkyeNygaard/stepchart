@@ -2,7 +2,7 @@
 # Everything that the 10:09 bug spoiled or stopped, again, in one go (generate.py fixed 10:41, checked on one song):
 # (1) the repeat extra, model alone; (2) the test songs with the sound-only rule on; (3) the draft picker's band at 10% and
 # 20%, and the push at 1.0 from Hard up - all seed 0 against t2_seed; (4) b8 in the pipeline on seeds 0, 1, 2.
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 S=/tmp/claude/2f28590c-0a60-4f62-ba3d-18ae8b4ea9a3/scratchpad
 .venv/bin/python -W ignore $S/again.py mps 0.5 1.0 1.5 2>&1 | grep -v "level .* of each song" | cut -c1-420; echo "== repeat probe done $(date +%H:%M)"
 cp runs/endtoend_test_t2_seed.json $S/endtoend_test_keep7.json

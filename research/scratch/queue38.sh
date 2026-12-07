@@ -1,7 +1,7 @@
 #!/bin/bash
 # After queue37: the whole-chart critic with the release held equal - every song written in the style of the release
 # its human chart is from (pack=own), so "newest release against older ones" cannot be what the critic learns.
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 S=/tmp/claude/2f28590c-0a60-4f62-ba3d-18ae8b4ea9a3/scratchpad
 while pgrep -f "scratchpad/queue3[567].sh" > /dev/null; do /bin/sleep 20; done
 cp runs/endtoend_test.json $S/endtoend_test_keep3.json

@@ -3,7 +3,7 @@
 # 1-4 off the training log at the round kept; only if all four hold, writes charts with f11 (runs/meta_f11.json: the whole
 # song, no second try, plain draw) and counts marks 5-8. Scored in one sitting with the old pipeline (dwn), f6 of 6:50 pm
 # on 11-17 (g6) and f10d today (now107). Nothing here changes runs/meta.json or the site.
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 R=research/scratch; PY=".venv/bin/python -W ignore"; export SPLIT=val; clean() { grep -v -i "warn\|pkg_res"; }
 while pgrep -f "fill.py train f11" > /dev/null || pgrep -f "queue108.sh" > /dev/null; do sleep 20; done
 echo "starts $(date +%H:%M)"

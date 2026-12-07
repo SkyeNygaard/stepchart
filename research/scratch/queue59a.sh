@@ -2,7 +2,7 @@
 # 2026-11-16 8:25 pm: (1) patch_b11 (rhythm networks told an aim / pointed by sound; read off the stock file) then identity on 8 test
 # songs, seed 0, against grows0 - STOP if not equal. (2) patch_holds (every freeze ends a beat before the audio does), the same 8
 # songs again: files may differ from grows0 only in freeze ends.
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 R=research/scratch; keep=runs/endtoend_test_keep21.json; cp runs/endtoend_test.json $keep
 cp src/bars.py runs/bars_before_b11.py; cp src/generate.py runs/generate_before_b11.py
 .venv/bin/python $R/patch_b11.py || exit 1

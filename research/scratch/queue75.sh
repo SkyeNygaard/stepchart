@@ -1,7 +1,7 @@
 #!/bin/bash
 # 2026-11-17: takes over from queue74 once its first stage (the 16-pass ways, already running) ends: the follow-up ways
 # of fill2.py (no retraining) go before the slow one-per-pass ways and the cleanup queue.
-cd ~/Programming/ddr-chart-gen/.worktrees/cleanup
+cd "$(dirname "$0")/../.."/.worktrees/cleanup
 R=research/scratch; PY=".venv/bin/python -W ignore"
 while pgrep -f "fill.py eval f2 ar:f1s" > /dev/null; do sleep 5; done
 echo "16-pass ways done $(date +%H:%M)"; grep -v -i "warn\|pkg_res" runs/fill_f2.log | cut -c1-360

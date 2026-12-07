@@ -1,7 +1,7 @@
 #!/bin/bash
 # Whole-chart critic: the pipeline's charts for training, validation and test songs (kept), a critic trained to tell
 # them from the human charts, and what it keys on.
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 S=/tmp/claude/2f28590c-0a60-4f62-ba3d-18ae8b4ea9a3/scratchpad
 [ -f runs/endtoend_val.json ] && cp -n runs/endtoend_val.json $S/endtoend_val_before.json
 run() { t0=$(date +%s); .venv/bin/python src/endtoend.py $1 $2 keep=true > runs/e2e_pipe_$2.log 2>&1; rm -rf runs/eval_pipe_$2; mv songs_eval runs/eval_pipe_$2; echo "$2: $(ls runs/eval_pipe_$2 | wc -l | tr -d ' ') songs kept $(date +%H:%M), $(( $(date +%s) - t0 )) s"; }

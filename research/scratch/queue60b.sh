@@ -3,7 +3,7 @@
 # feel like. (1) 8 test songs with today's code, kept as the reference. (2) patch_feel.py, fit_feel.py. (3) the same 8
 # songs again - STOP unless every file is identical. (4) 16 full songs: b11s as now, and feel-chosen / feel-numbered with
 # the push at 2.0, 1.0 and 0. (5) the 54 test cuts, seeds 0-2, feel-chosen with the push at 2.0, 1.0, 0. (6) reports.
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 R=research/scratch; S=()
 for s in "Alright" "King Kunta" "LOVE. (FEAT. ZACARI.)" "i" "A Tale of 2 Citiez" "G.O.M.D." "No Role Modelz" "Killers" "Change" "These Walls" "Numb (Linkin Park Cover)" "Neighbors" "HUMBLE." "This Year" "Neon Laser Horizon" "Sin Dancing"; do S+=("songs/$s/$s.ogg"); done
 for f in "${S[@]}"; do [ -f "$f" ] || { echo "missing $f"; exit 1; }; done

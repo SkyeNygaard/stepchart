@@ -2,7 +2,7 @@
 # After queue13 (one GPU job at a time): the craft checks on the kept test charts (same songs and levels as the human
 # charts), a clean baseline run carrying the stamina-in-seconds measures, then the same kept run with freeze lengths
 # drawn closer to the likeliest one (hold_temp 0.5) and the craft checks again.
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 S=/tmp/claude/2f28590c-0a60-4f62-ba3d-18ae8b4ea9a3/scratchpad
 while pgrep -f "scratchpad/queue13.sh" > /dev/null; do /bin/sleep 30; done
 echo "GPU free $(date +%H:%M)"

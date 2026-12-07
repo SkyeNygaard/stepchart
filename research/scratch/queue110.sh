@@ -1,7 +1,7 @@
 #!/bin/bash
 # 11-20 (NOTEBOOK "f12l and f12t: two leaner writers", written before they run). After f11's training and its checks
 # (queue108, queue109): f11's recipe with LEAN (f12l), then with LEAN and TWO (f12t). One GPU job at a time.
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 R=research/scratch; PY=".venv/bin/python -W ignore"
 while pgrep -f "fill.py train" > /dev/null || pgrep -f "queue10[89].sh" > /dev/null || pgrep -f "python -W ignore (research/scratch|src)/" > /dev/null; do sleep 20; done
 echo "starts $(date +%H:%M)"

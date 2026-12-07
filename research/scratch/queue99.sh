@@ -1,5 +1,5 @@
 # 11-18 1:45 pm (NOTEBOOK "Plan 4: tell the writer the tempo (f8)", "Plan 5: ... a6s"; rules written before running).
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 R=research/scratch; PY=".venv/bin/python -W ignore"; export SPLIT=val; clean() { grep -v -i "warn\|pkg_res"; }
 busy() { pgrep -f "python -W ignore (research/scratch|src)/" > /dev/null || pgrep -f "queue(8[0-9]|9[0-8])\.sh" > /dev/null; }
 while busy; do sleep 10; done

@@ -2,7 +2,7 @@
 # b9: the half-bar rhythm model told the step count. (1) identity on 8 test songs (the new input is off for b5): STOP
 # if any file differs. (2) train b9 (9 min). (3) b5 and b9 alone on validation charts. (4) whole pipeline, one draft:
 # b9 on seeds 0-2, and b5 with one draft on the same seeds as the clean reference. (5) scores.
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 S=/tmp/claude/2f28590c-0a60-4f62-ba3d-18ae8b4ea9a3/scratchpad
 cp runs/endtoend_test_t2_seed.json $S/endtoend_test_keep11.json
 .venv/bin/python src/endtoend.py 8 test keep=true > runs/e2e_t2_same4.log 2>&1 || { echo "identity run FAILED: $(tail -1 runs/e2e_t2_same4.log | cut -c1-200)"; cp $S/endtoend_test_keep11.json runs/endtoend_test.json; exit 1; }

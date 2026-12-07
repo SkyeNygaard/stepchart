@@ -1,7 +1,7 @@
 #!/bin/bash
 # After queue18c: the rhythm critic choosing among the generator's drafts, in the whole pipeline on the 54 test songs.
 # crit4: of the four drafts closest to the typical step count, the critic's favourite. crit8: its favourite of all eight.
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 S=/tmp/claude/2f28590c-0a60-4f62-ba3d-18ae8b4ea9a3/scratchpad
 while pgrep -f "scratchpad/queue18c.sh" > /dev/null; do /bin/sleep 20; done
 echo "GPU free $(date +%H:%M)"

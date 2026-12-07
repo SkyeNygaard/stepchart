@@ -1,5 +1,5 @@
 # 11-19 ~11:45 pm (NOTEBOOK "The shipped code measured end to end (queue106)"; rules written before running).
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 R=research/scratch; PY=".venv/bin/python -W ignore"; export SPLIT=val; clean() { grep -v -i "warn\|pkg_res"; }
 echo "starts $(date +%H:%M)"
 keep=runs/endtoend_val_keep106.json; cp runs/endtoend_val.json $keep

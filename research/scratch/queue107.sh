@@ -1,5 +1,5 @@
 # 11-20 ~9:55 am (NOTEBOOK "f10d put on the site"; rules written before running). Run with bash (queue106 slipped under sh: echo -n).
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 R=research/scratch; PY=".venv/bin/python -W ignore"; export SPLIT=val; clean() { grep -v -i "warn\|pkg_res"; }
 echo "starts $(date +%H:%M)"
 keep=runs/endtoend_val_keep107.json; cp runs/endtoend_val.json $keep

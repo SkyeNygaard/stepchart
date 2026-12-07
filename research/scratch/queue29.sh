@@ -1,7 +1,7 @@
 #!/bin/bash
 # After the rebuild and critic round 3: (1) where the time goes for one song, with fewer drafts per level as options;
 # (2) the whole pipeline with 4 drafts per level instead of 8; (3) with the rhythm model shown its own easier chart (b7).
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 S=/tmp/claude/2f28590c-0a60-4f62-ba3d-18ae8b4ea9a3/scratchpad
 while pgrep -f "scratchpad/queue28.sh" > /dev/null; do /bin/sleep 20; done
 echo "GPU free $(date +%H:%M)"

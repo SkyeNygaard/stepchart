@@ -1,7 +1,7 @@
 #!/bin/bash
 # 2026-11-17 (NOTEBOOK "Plan: revise the chart after it is written"): f4 written at random, then K revision sweeps of a
 # random 15%; f2 beside it. No training. Waits for every job of the project.
-cd ~/Programming/ddr-chart-gen/.worktrees/cleanup
+cd "$(dirname "$0")/../.."/.worktrees/cleanup
 R=research/scratch; PY=".venv/bin/python -W ignore"; clean() { grep -v -i "warn\|pkg_res"; }
 busy() { pgrep -f "python -W ignore (research/scratch|src)/" > /dev/null || pgrep -f "queue(7[0-9]|8[01])\.sh" > /dev/null; }
 while busy; do sleep 10; done

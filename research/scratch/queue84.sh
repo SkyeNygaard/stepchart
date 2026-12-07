@@ -1,7 +1,7 @@
 #!/bin/bash
 # 2026-11-17 (NOTEBOOK "Plan: the whole generator again, on VALIDATION songs"): the cleaned pipeline (dwn0-2) and the
 # fill-in generator with f4 (g3a-c: style for the level, at random, 32 sweeps) on 62 validation songs, seeds 0-2.
-cd ~/Programming/ddr-chart-gen/.worktrees/cleanup
+cd "$(dirname "$0")/../.."/.worktrees/cleanup
 R=research/scratch; PY=".venv/bin/python -W ignore"; export SPLIT=val
 busy() { pgrep -f "python -W ignore (research/scratch|src)/" > /dev/null || pgrep -f "queue(7[0-9]|8[0-3])\.sh" > /dev/null; }
 while busy; do sleep 10; done

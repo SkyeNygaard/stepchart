@@ -2,7 +2,7 @@
 # 2026-11-17 (NOTEBOOK "a grid that follows a shifted stretch"): starts by itself when queue62 has ended. The timing
 # network's opinion kept for every well-synced song it never trained on (GPU), then the human-chart benchmark of
 # follow.py (CPU). src/ is not touched.
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 while pgrep -f "queue62.sh" > /dev/null; do sleep 30; done
 echo "queue63 starts $(date +%H:%M)"
 .venv/bin/python -W ignore research/scratch/follow_bench.py probs mps v3e > runs/follow_probs.log 2>&1 || { echo "probs FAILED: $(tail -2 runs/follow_probs.log | cut -c1-300)"; exit 1; }

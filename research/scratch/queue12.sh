@@ -1,7 +1,7 @@
 #!/bin/bash
 # Runs after the timing-model job has finished (one GPU job at a time): the test songs again with the measures that hear
 # the song - current settings, without dynamics, with the stamina budget - then the half-bar rhythm model.
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 S=/tmp/claude/2f28590c-0a60-4f62-ba3d-18ae8b4ea9a3/scratchpad
 while pgrep -f "scratchpad/night.sh" > /dev/null; do /bin/sleep 30; done
 echo "GPU free $(date +%H:%M)"

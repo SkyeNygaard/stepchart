@@ -2,7 +2,7 @@
 # (1) identity: today's code (beat-jump correction redone, two trial switches removed, repeat bonus wired but off) must
 #     write the 7:56 am baseline's chart files, all 54. If not, STOP. (2) the repeat bonus at 0.4 on seeds 0, 1, 2.
 # (3) freezes on drum hits no longer discouraged (inst_bias 4th value 0), seed 0: jumps that also start a freeze.
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 S=/tmp/claude/2f28590c-0a60-4f62-ba3d-18ae8b4ea9a3/scratchpad
 cp runs/endtoend_test_t2_seed.json $S/endtoend_test_keep9.json
 one() { tag=$1; shift; .venv/bin/python src/endtoend.py 62 test keep=true "$@" > runs/e2e_t2_$tag.log 2>&1 && mv runs/endtoend_test.json runs/endtoend_test_t2_$tag.json || { echo "$tag FAILED: $(tail -1 runs/e2e_t2_$tag.log | cut -c1-160)"; return 1; }; rm -rf runs/eval_${tag}_test; mv songs_eval runs/eval_${tag}_test; echo "$tag done $(date +%H:%M)"; }

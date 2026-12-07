@@ -3,7 +3,7 @@
 # each new writer writes the 62 test songs three times and Skye's 23 videos once; scored in one sitting with the old
 # pipeline (dwn), f6 of 11-17 (g6), f10d (now107) and f11. Its own copies of the songs' audio are deleted after scoring
 # (nothing reads them; disk). Nothing here changes runs/meta.json or the site.
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 R=research/scratch; PY=".venv/bin/python -W ignore"; export SPLIT=val; clean() { grep -v -i "warn\|pkg_res"; }
 while pgrep -f "fill.py train" > /dev/null || pgrep -f "queue1(08|09|10|11).sh" > /dev/null || pgrep -f "python -W ignore (research/scratch|src)/" > /dev/null; do sleep 30; done
 echo "starts $(date +%H:%M)"

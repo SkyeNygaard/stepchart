@@ -1,7 +1,7 @@
 #!/bin/bash
 # 2026-11-17: takes over from queue75 once its one-per-pass stage (already running) ends: the settling schedules Skye
 # asked about (fill2.py, a few minutes), then the cleanup queue (queue73.sh), then the data test (queue76.sh).
-cd ~/Programming/ddr-chart-gen/.worktrees/cleanup
+cd "$(dirname "$0")/../.."/.worktrees/cleanup
 R=research/scratch; PY=".venv/bin/python -W ignore"
 while pgrep -f "fill.py eval f2 rand0" > /dev/null; do sleep 5; done
 echo "one-per-pass ways done $(date +%H:%M)"; grep "rand0\|conf0\|ltr0\|Error" runs/fill_f2_one.log | cut -c1-360

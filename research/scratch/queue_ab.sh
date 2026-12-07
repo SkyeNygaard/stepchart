@@ -1,6 +1,6 @@
 #!/bin/bash
 # after the quality-weighted run: (1) older arrow model on today's test set, (2) whole-pipeline test with yesterday's snapping code
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 PY=.venv/bin/python
 n=0; until [ -e runs/v3q/bench_level.json ] || [ $n -ge 400 ]; do sleep 20; n=$((n+1)); done
 [ -e runs/v3q/bench_level.json ] || { echo "v3q never finished"; exit 1; }

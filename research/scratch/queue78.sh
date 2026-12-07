@@ -2,7 +2,7 @@
 # 2026-11-17: the settling schedules (fill2.py), then the data test (queue76.sh) - after EVERYTHING of this project that
 # is running has ended. (queue77 was started on the belief that the cleanup queue had not begun; it had, and for about
 # 15 s two jobs shared the GPU. From here on a queue waits for every project job, not for a queue it names.)
-cd ~/Programming/ddr-chart-gen/.worktrees/cleanup
+cd "$(dirname "$0")/../.."/.worktrees/cleanup
 R=research/scratch; PY=".venv/bin/python -W ignore"
 busy() { pgrep -f "python -W ignore (research/scratch|src)/" > /dev/null || pgrep -f "queue7[0-7].sh" > /dev/null; }
 while busy; do sleep 10; done

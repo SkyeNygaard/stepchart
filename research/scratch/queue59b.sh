@@ -2,7 +2,7 @@
 # 2026-11-16 8:30 pm (NOTEBOOK "Plan, written before running (queue59b)"): (1) label_check on 16 of Skye's full songs with b5: as now,
 # push off, dial + push off. (2) b11s trained (b5's recipe on data/bars24hx, pointed by sound). (3) label_check: b10c and b11s, as now
 # and with dial + push off. (4) 54 test cuts, seeds 0-2: b10c with dial + push off; b11s as now; b11s with dial + push off. (5) reports.
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 R=research/scratch; S=()
 for s in "Alright" "King Kunta" "LOVE. (FEAT. ZACARI.)" "i" "A Tale of 2 Citiez" "G.O.M.D." "No Role Modelz" "Killers" "Change" "These Walls" "Numb (Linkin Park Cover)" "Neighbors" "HUMBLE." "This Year" "Neon Laser Horizon" "Sin Dancing"; do S+=("songs/$s/$s.ogg"); done
 L() { tag=$1; shift; .venv/bin/python -W ignore $R/label_check.py mps "$@" -- "${S[@]}" > runs/label_check_$tag.log 2>&1 || echo "label_check $tag FAILED: $(tail -2 runs/label_check_$tag.log | cut -c1-200)"; echo "label_check $tag done $(date +%H:%M)"; }

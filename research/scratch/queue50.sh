@@ -1,7 +1,7 @@
 #!/bin/bash
 # The whole pipeline with the authors' SMALL beat tracker (setting beats=small0), seeds 0-2, against the six baseline
 # seeds. First an identity run on 8 test songs with the setting absent (the tracker is now named by a setting).
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 S=/tmp/claude/2f28590c-0a60-4f62-ba3d-18ae8b4ea9a3/scratchpad
 cp runs/endtoend_test_t2_seed.json $S/endtoend_test_keep14.json
 .venv/bin/python src/endtoend.py 8 test keep=true > runs/e2e_t2_same6.log 2>&1 || { echo "identity run FAILED: $(tail -1 runs/e2e_t2_same6.log | cut -c1-200)"; cp $S/endtoend_test_keep14.json runs/endtoend_test.json; exit 1; }

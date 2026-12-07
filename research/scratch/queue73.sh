@@ -3,7 +3,7 @@
 # many sit on a human step, of the human's how many it writes (free_run.py). (2) whole-pipeline identity on the GPU: the
 # cleaned code with the two remaining arrow dials off must write the charts of queue70's "six rules off", seed 0.
 # (3) the two candidates, seeds 0-2: everything off but the jump nudge / but the first-beat jump. Waits for queue72.
-cd ~/Programming/ddr-chart-gen/.worktrees/cleanup
+cd "$(dirname "$0")/../.."/.worktrees/cleanup
 R=research/scratch; PY=".venv/bin/python -W ignore"
 while pgrep -f "queue72.sh" > /dev/null; do sleep 10; done
 echo "starts $(date +%H:%M)"

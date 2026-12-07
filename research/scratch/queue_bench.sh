@@ -1,6 +1,6 @@
 #!/bin/bash
 # scoreboard + arrow test + whole-pipeline test, one GPU job at a time
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 PY=.venv/bin/python
 $PY -W ignore src/bench.py v3 level   > runs/v3/bench_level.log 2>&1
 $PY -W ignore src/bench.py v3 slot    > runs/v3/bench_slot.log 2>&1

@@ -1,7 +1,7 @@
 #!/bin/bash
 # 11-21 (NOTEBOOK "Check: does removing the freeze model bring a giveaway back?", written before it runs). New (f11) with
 # hold_model null (runs/meta_f11.json now has it) writes the 62 test songs three times; judged with f11 as it was (h1).
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 R=research/scratch; PY=".venv/bin/python -W ignore"; export SPLIT=val
 while pgrep -f "fill.py train" > /dev/null || pgrep -f "queue11[0-3].sh" > /dev/null || pgrep -f "python -W ignore (research/scratch|src)/" > /dev/null; do sleep 30; done
 [ "$(df -g /System/Volumes/Data | tail -1 | awk '{print $4}')" -ge 25 ] || { echo "under 25 GB free: not started"; exit 1; }

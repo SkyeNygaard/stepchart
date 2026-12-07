@@ -1,7 +1,7 @@
 #!/bin/bash
 # 2026-11-17 (NOTEBOOK "Plan: the two conditions that differ from the copying check"): f4 at random over 32 passes, told the
 # human chart's own style and/or given the human's easier chart. A measurement, about 5 minutes.
-cd ~/Programming/ddr-chart-gen/.worktrees/cleanup
+cd "$(dirname "$0")/../.."/.worktrees/cleanup
 R=research/scratch; PY=".venv/bin/python -W ignore"; clean() { grep -v -i "warn\|pkg_res" | grep -v "validation charts of"; }
 busy() { pgrep -f "python -W ignore (research/scratch|src)/" > /dev/null || pgrep -f "queue(7[0-9]|8[0-2])\.sh" > /dev/null; }
 while busy; do sleep 10; done

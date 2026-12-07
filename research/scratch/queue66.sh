@@ -4,7 +4,7 @@
 # test cuts with the filter on. Part 2: b13p = b11s's recipe on inputs with planted off-grid stretches (prep_shift.py),
 # then alone, on the 17 songs, on the 54 test cuts x 3 seeds and on the 63 held-out songs of the new kinds x 2 seeds.
 # One GPU job at a time. runs/meta.json is not touched.   caffeinate -i bash research/scratch/queue66.sh
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 R=research/scratch; PY=".venv/bin/python -W ignore"; S=()
 for s in "Alright" "King Kunta" "LOVE. (FEAT. ZACARI.)" "i" "A Tale of 2 Citiez" "G.O.M.D." "No Role Modelz" "Killers" "Change" "These Walls" "Numb (Linkin Park Cover)" "Neighbors" "HUMBLE." "This Year" "Neon Laser Horizon" "Sin Dancing"; do S+=("songs/$s/$s.ogg"); done
 WES="Music/Kendrick Lamar -To Pimp a Butterfly (2015) [WEB]/01. Wesley_s Theory.mp3"

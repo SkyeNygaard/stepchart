@@ -1,7 +1,7 @@
 #!/bin/bash
 # After queue25: the whole pipeline on the 54 test songs with the rhythm model that was shown its own easier chart in
 # training (b7) in place of b5; freeze-length model h1 as in the t2_h1 run, so the two differ in the rhythm model only.
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 S=/tmp/claude/2f28590c-0a60-4f62-ba3d-18ae8b4ea9a3/scratchpad
 while pgrep -f "scratchpad/queue2[45].sh" > /dev/null; do /bin/sleep 20; done
 echo "GPU free $(date +%H:%M)"

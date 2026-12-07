@@ -1,7 +1,7 @@
 #!/bin/bash
 # 2026-11-17 (NOTEBOOK "Plan: f7 = f6 + likeness in ranges"): train f7, then copying with the human chart in view, then written from nothing
 # (standard panel with copying by band, then the wider panel). Waits for every job of the project.
-cd ~/Programming/ddr-chart-gen/.worktrees/cleanup
+cd "$(dirname "$0")/../.."/.worktrees/cleanup
 R=research/scratch; PY=".venv/bin/python -W ignore"; clean() { grep -v -i "warn\|pkg_res"; }
 busy() { pgrep -f "python -W ignore (research/scratch|src)/" > /dev/null || pgrep -f "queue(8[0-9]|9[0-3])\.sh" > /dev/null; }
 while busy; do sleep 10; done

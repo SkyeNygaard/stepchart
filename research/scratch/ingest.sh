@@ -2,7 +2,7 @@
 # New packs into the training records (may be run again as more packs arrive): the index rebuilt and decorated
 # (src/index.py, src/quality.py), every field of every earlier record compared, beats for the new songs, separated parts
 # for the rap songs. Needs patch_variety.py applied, and nothing else on the GPU.
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 R=research/scratch
 # ingest.sh index: the index part only; ingest.sh rest: beats and separated parts; no argument: both
 if [ "$1" != "rest" ]; then

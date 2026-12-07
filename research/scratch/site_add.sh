@@ -1,7 +1,7 @@
 #!/bin/bash
 # 11-20: put a trained writer on the LOCAL site's Method picker (WEBSITE.md, "Methods side by side"). Processor only.
 #   bash research/scratch/site_add.sh <id> <settings.json> [wait-for: a file that must exist first]
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 id=$1; meta=$2; need=$3
 if [ -n "$need" ]; then while [ ! -f "$need" ] || pgrep -f "fill.py train $(python3 -c "import json;print(json.load(open('$meta'))['fill'])")" > /dev/null; do sleep 20; done; fi
 echo "export $id starts $(date +%H:%M)"

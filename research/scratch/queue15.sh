@@ -1,6 +1,6 @@
 #!/bin/bash
 # After queue14 (one GPU job at a time): the half-bar rhythm model b5 in the whole pipeline, against the clean baseline fin3.
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 S=/tmp/claude/2f28590c-0a60-4f62-ba3d-18ae8b4ea9a3/scratchpad
 while pgrep -f "scratchpad/queue14.sh" > /dev/null; do /bin/sleep 30; done
 echo "GPU free $(date +%H:%M)"

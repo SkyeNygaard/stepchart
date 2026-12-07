@@ -1,5 +1,5 @@
 #!/bin/bash
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 PY=.venv/bin/python
 $PY -W ignore src/bars.py prep mps > data/bars48_prep.log 2>&1 || { echo "prep failed"; tail -5 data/bars48_prep.log; exit 1; }
 $PY -W ignore src/bars.py train mps --name b2 --grid 48 --styles-from b1 > runs/b2_train.log 2>&1 || { echo "train failed"; tail -5 runs/b2_train.log; exit 1; }

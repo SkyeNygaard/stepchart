@@ -1,5 +1,5 @@
 # 11-19 afternoon (NOTEBOOK "Rule tests (queue105)"; rules written before running).
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 R=research/scratch; PY=".venv/bin/python -W ignore"; export SPLIT=val; clean() { grep -v -i "warn\|pkg_res"; }
 busy() { pgrep -f "python -W ignore (research/scratch|src)/" > /dev/null || pgrep -f "queue10[0-4]\.sh" > /dev/null; }
 while busy; do sleep 10; done

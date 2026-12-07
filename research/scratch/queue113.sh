@@ -2,7 +2,7 @@
 # 11-21 (NOTEBOOK "f14 rerun (queue113)", written before it runs). f14 crashed at round 1,000 on 11-20 (practice draw
 # with dropout on: the Mac's attention refuses it); fixed in fill.py. Train f14, then queue112's checks for f14 alone,
 # scored in one sitting with f10d, f11 and f13. Nothing here changes runs/meta.json or the site. One GPU job at a time.
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 R=research/scratch; PY=".venv/bin/python -W ignore"; export SPLIT=val; clean() { grep -v -i "warn\|pkg_res"; }
 while pgrep -f "fill.py train" > /dev/null || pgrep -f "queue1(08|09|10|11|12).sh" > /dev/null || pgrep -f "python -W ignore (research/scratch|src)/" > /dev/null; do sleep 30; done
 echo "starts $(date +%H:%M)"

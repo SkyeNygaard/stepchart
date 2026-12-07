@@ -1,7 +1,7 @@
 #!/bin/bash
 # 2026-11-17 (NOTEBOOK "the sound test"): the floor (a rhythm network that hears nothing), then the four networks writing
 # whole charts by themselves. Runs from the cleanup checkout (scratch scripts only; no src change matters to them).
-cd ~/Programming/ddr-chart-gen/.worktrees/cleanup
+cd "$(dirname "$0")/../.."/.worktrees/cleanup
 R=research/scratch; PY=".venv/bin/python -W ignore"
 while pgrep -f "queue68.sh" > /dev/null; do sleep 10; done
 echo "starts $(date +%H:%M)"

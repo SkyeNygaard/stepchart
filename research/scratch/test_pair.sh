@@ -1,5 +1,5 @@
 #!/bin/bash
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 PY=.venv/bin/python
 run() { tag=$1; shift; rm -rf songs_eval; $PY -W ignore src/endtoend.py 999 test "$@" > runs/e2e_t_$tag.log 2>&1 && cp runs/endtoend_test.json runs/endtoend_test_t_$tag.json && echo "$tag done"; }
 run base

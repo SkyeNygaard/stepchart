@@ -1,7 +1,7 @@
 #!/bin/bash
 # 2026-11-17 (NOTEBOOK "Frontier: a chart shaped together"): the fill-in rhythm network (fill.py) - trained once, then a
 # chart written in several ways from the same network, scored like free_run.py. Waits for queue71. Scratch scripts only.
-cd ~/Programming/ddr-chart-gen/.worktrees/cleanup
+cd "$(dirname "$0")/../.."/.worktrees/cleanup
 R=research/scratch; PY=".venv/bin/python -W ignore"
 while pgrep -f "queue71.sh" > /dev/null; do sleep 10; done
 echo "starts $(date +%H:%M)"

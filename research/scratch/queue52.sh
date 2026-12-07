@@ -1,7 +1,7 @@
 #!/bin/bash
 # Four rhythm drafts a level instead of eight (asked for levels -1, 0, +1, +3 around the level), seeds 0-2, with the
 # small tracker (the setting now), against the three small-tracker seeds of 14:34-14:45 (eight drafts).
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 S=/tmp/claude/2f28590c-0a60-4f62-ba3d-18ae8b4ea9a3/scratchpad
 keep=$S/endtoend_test_keep16.json; cp runs/endtoend_test.json $keep
 one() { tag=$1; shift; .venv/bin/python src/endtoend.py 62 test keep=true "$@" > runs/e2e_t2_$tag.log 2>&1 && mv runs/endtoend_test.json runs/endtoend_test_t2_$tag.json || { echo "$tag FAILED: $(tail -1 runs/e2e_t2_$tag.log | cut -c1-160)"; return 1; }; rm -rf runs/eval_${tag}_test; mv songs_eval runs/eval_${tag}_test; echo "$tag done $(date +%H:%M)"; }

@@ -6,7 +6,7 @@
 # songs with separated parts, every chart again with the drums turned down. (4) three networks on b5's recipe: b10c control
 # (level hidden, no drums-down charts), b10a (level), b10ad (level + drums-down). (5) each through the whole pipeline on the 54
 # test songs, seeds 0-2. (6) reports. (7) three full songs (Wesley's Theory, King Kunta, Alright) with b5 and the three.
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 R=research/scratch
 echo "starts $(date +%H:%M)"
 .venv/bin/python -W ignore src/beats.py mps > runs/beats_stamina.log 2>&1 || { echo "beats FAILED: $(tail -2 runs/beats_stamina.log)"; exit 1; }

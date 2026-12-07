@@ -1,6 +1,6 @@
 #!/bin/bash
 # after a4 finishes training: its test score, then the critic for a3, a4, and a4 with the new input blanked (same 120 test charts)
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 PY=.venv/bin/python
 n=0; until grep -q "== step 12000" runs_a4.log || [ $n -ge 120 ]; do sleep 15; n=$((n+1)); done
 sleep 20

@@ -3,7 +3,7 @@
 # "Timing model v4"). (1) identity: today's code through e2e_with.py with no changes, 8 test songs, seed 0, against the
 # grows0 run; if it differs, today's code runs seeds 0-2 again as the comparison. (2) 16-bit weights, seeds 0-2.
 # (3) v4 alone, drums on and off (drumless.py bench), v3e beside it. (4) v4 through the whole pipeline, seeds 0-2.
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 R=research/scratch
 while pgrep -f "queue55.sh" > /dev/null; do /bin/sleep 10; done
 echo "starts $(date +%H:%M)"

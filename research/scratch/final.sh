@@ -1,5 +1,5 @@
 #!/bin/bash
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 PY=.venv/bin/python
 $PY -W ignore src/endtoend.py 999 test > runs/e2e_final.log 2>&1
 $PY -W ignore src/flow.py 120 mps test > runs/critic_final.log 2>&1

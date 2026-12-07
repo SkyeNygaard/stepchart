@@ -2,7 +2,7 @@
 # 2026-11-17 (NOTEBOOK "the rule audit"; HAND_WRITTEN_RULES.md section 9a): the configuration that would ship (v3e + b11s,
 # mixed rule, push 1.0, sound-start filter on, levels as asked) with each live hand-written rule switched off in turn -
 # same 54 test cuts, same seed, same measures. Waits for queue66 and queue67. runs/meta.json and src/ are not touched.
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 R=research/scratch; PY=".venv/bin/python -W ignore"; S=()
 for s in "Alright" "King Kunta" "LOVE. (FEAT. ZACARI.)" "i" "A Tale of 2 Citiez" "G.O.M.D." "No Role Modelz" "Killers" "Change" "These Walls" "Numb (Linkin Park Cover)" "Neighbors" "HUMBLE." "This Year" "Neon Laser Horizon" "Sin Dancing"; do S+=("songs/$s/$s.ogg"); done
 WES="Music/Kendrick Lamar -To Pimp a Butterfly (2015) [WEB]/01. Wesley_s Theory.mp3"

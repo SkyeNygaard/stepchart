@@ -1,5 +1,5 @@
 #!/bin/bash
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 PY=.venv/bin/python
 $PY -W ignore src/endtoend.py 999 test echo_mirror=0 echo_copy=0 > runs/e2e_test_noecho.log 2>&1; cp runs/endtoend_test.json runs/endtoend_test_noecho.json
 $PY -W ignore src/endtoend.py 999 test > runs/e2e_final.log 2>&1; cp runs/endtoend_test.json runs/endtoend_test_final.json

@@ -2,7 +2,7 @@
 # 2026-11-17 (NOTEBOOK "what blocks the steps in an off-grid stretch"): the "only where a sound starts" filter, on and off:
 # Wesley's Theory 3:00-3:30 traced, the 17 full songs surveyed, pipeline A on the test cuts with the filter ON as shipped.
 # Waits for queue64 (one GPU job at a time). runs/meta.json and src/ are not touched.
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 R=research/scratch; PY=".venv/bin/python -W ignore"; S=()
 for s in "Alright" "King Kunta" "LOVE. (FEAT. ZACARI.)" "i" "A Tale of 2 Citiez" "G.O.M.D." "No Role Modelz" "Killers" "Change" "These Walls" "Numb (Linkin Park Cover)" "Neighbors" "HUMBLE." "This Year" "Neon Laser Horizon" "Sin Dancing"; do S+=("songs/$s/$s.ogg"); done
 WES="Music/Kendrick Lamar -To Pimp a Butterfly (2015) [WEB]/01. Wesley_s Theory.mp3"

@@ -4,7 +4,7 @@
 # (2) the small tracker becomes the setting (runs/meta.json "beats": "small0"; the settings before kept as meta_r19.json).
 # (3) identity with the new setting: the same 8 songs must equal the small-tracker run of 14:34 (made before the patch).
 # (4) export for the browser into the scratch site, with the exporter's own equality checks; its Python files as they are.
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 S=/tmp/claude/2f28590c-0a60-4f62-ba3d-18ae8b4ea9a3/scratchpad
 keep=$S/endtoend_test_keep15.json; cp runs/endtoend_test.json $keep
 ident() { .venv/bin/python src/endtoend.py 8 test keep=true $2 > runs/e2e_t2_ident.log 2>&1 || { echo "identity run FAILED: $(tail -1 runs/e2e_t2_ident.log | cut -c1-200)"; cp $keep runs/endtoend_test.json; return 1; }

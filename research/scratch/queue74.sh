@@ -1,7 +1,7 @@
 #!/bin/bash
 # 2026-11-17: the fill-in network f2 is trained (queue72); its chart-writing crashed on the GPU (a 64-bit number there),
 # fixed in fill.py. This runs the ways of settling a chart, then the cleanup queue (queue73.sh) that was stopped for it.
-cd ~/Programming/ddr-chart-gen/.worktrees/cleanup
+cd "$(dirname "$0")/../.."/.worktrees/cleanup
 R=research/scratch; PY=".venv/bin/python -W ignore"
 echo "starts $(date +%H:%M)"
 $PY $R/fill.py eval f2 ar:f1s once rand16 conf16 ltr16 conf64 > runs/fill_f2.log 2>&1; grep -v -i "warn\|pkg_res" runs/fill_f2.log | cut -c1-360

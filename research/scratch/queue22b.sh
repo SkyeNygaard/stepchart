@@ -1,6 +1,6 @@
 #!/bin/bash
 # The re-weighted freeze lengths (plain draw; x2 for "ends on the next step", x0.45 for "runs past it") in the whole pipeline, charts kept.
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 S=/tmp/claude/2f28590c-0a60-4f62-ba3d-18ae8b4ea9a3/scratchpad
 cp runs/endtoend_test.json $S/endtoend_test_dyn20.json
 .venv/bin/python src/endtoend.py 62 test keep=true hold_temp=1.0 "hold_fit=[2,0.45]" > runs/e2e_t2_hfit.log 2>&1 && mv runs/endtoend_test.json runs/endtoend_test_t2_hfit.json

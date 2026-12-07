@@ -2,7 +2,7 @@
 # After queue33: every chart with its own random draws (seed = song title and level). (1) the 54 test songs, kept;
 # (2) do charts still open alike; (3) the first whole-chart critic on them; (4) new charts for validation and training
 # songs and a second whole-chart critic trained against them (the first one's fall would flatter the fix).
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 S=/tmp/claude/2f28590c-0a60-4f62-ba3d-18ae8b4ea9a3/scratchpad
 while pgrep -f "scratchpad/queue33.sh" > /dev/null; do /bin/sleep 20; done
 run() { t0=$(date +%s); .venv/bin/python src/endtoend.py $1 $2 keep=true > runs/e2e_seed_$2.log 2>&1; rm -rf runs/eval_seed_$2; mv songs_eval runs/eval_seed_$2; echo "$2: $(ls runs/eval_seed_$2 | wc -l | tr -d ' ') songs kept $(date +%H:%M), $(( $(date +%s) - t0 )) s"; }

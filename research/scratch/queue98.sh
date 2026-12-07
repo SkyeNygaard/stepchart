@@ -1,6 +1,6 @@
 # 11-18 (NOTEBOOK "a night queue (queue98)", plans 1-3, rules written before running): slow songs at double tempo;
 # 16-bit weights with f6; the arrow network smaller (a5s), trained longer (a5l), and both (a5sl).
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 R=research/scratch; PY=".venv/bin/python -W ignore"; export SPLIT=val; clean() { grep -v -i "warn\|pkg_res"; }
 busy() { pgrep -f "python -W ignore (research/scratch|src)/" > /dev/null || pgrep -f "queue(8[0-9]|9[0-7])\.sh" > /dev/null; }
 while busy; do sleep 10; done

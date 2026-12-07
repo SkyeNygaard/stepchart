@@ -3,7 +3,7 @@
 # left-to-right networks at a cooler draw; (2) f3 = f2's recipe on the wider set (WIDE=1), after a few seconds of every
 # stage on this device; (3) f3 and f2 on the standard panel and on the wider panel. Waits for queue75 (which ends with
 # the cleanup queue).
-cd ~/Programming/ddr-chart-gen/.worktrees/cleanup
+cd "$(dirname "$0")/../.."/.worktrees/cleanup
 R=research/scratch; PY=".venv/bin/python -W ignore"
 while pgrep -f "queue7[35].sh" > /dev/null; do sleep 10; done
 echo "starts $(date +%H:%M)"

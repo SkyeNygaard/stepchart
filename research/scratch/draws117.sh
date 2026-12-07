@@ -2,7 +2,7 @@
 # 12-04 (NOTEBOOK "Which f15 change"): after queue116, writing only (no training): Skye's 24 videos written again by Flow
 # and f15 with other draws (VIDEO_SEED 1, 2), and by f15 told the end is far away everywhere; then the breaks table.
 # Audio copies deleted as each set is written. One GPU job at a time; stops below 25 GB free.
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 R=research/scratch; PY=".venv/bin/python -W ignore"; export PYTORCH_MPS_HIGH_WATERMARK_RATIO=0.7 PYTORCH_MPS_LOW_WATERMARK_RATIO=0.0
 free() { df -g /System/Volumes/Data | tail -1 | awk '{print $4}'; }
 while pgrep -f "[q]ueue116.sh" > /dev/null || pgrep -f "fill.py train" > /dev/null || pgrep -f "python -W ignore (research/scratch|src)/" > /dev/null; do sleep 30; done

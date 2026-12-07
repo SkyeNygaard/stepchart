@@ -1,7 +1,7 @@
 #!/bin/bash
 # After queue39/40: three one-change trials on the 54 test songs, seed 0, against t2_seed (same draws, so chart for chart):
 # the density dial keeping the level's own draft when its count is within 10% / 20%; the intensity push at 1.0 from Hard up.
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 S=/tmp/claude/2f28590c-0a60-4f62-ba3d-18ae8b4ea9a3/scratchpad
 while pgrep -f "scratchpad/queue39.sh|scratchpad/queue40.sh" > /dev/null; do /bin/sleep 20; done
 cp runs/endtoend_test.json $S/endtoend_test_keep6.json

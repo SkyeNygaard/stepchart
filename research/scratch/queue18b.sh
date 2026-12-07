@@ -1,7 +1,7 @@
 #!/bin/bash
 # After queue18 (one GPU job at a time): train the critics, each with something held out so we can see whether it judges
 # charts or recognises fingerprints; score tonight's kept test run with them; run the draft-selection test.
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 S=/tmp/claude/2f28590c-0a60-4f62-ba3d-18ae8b4ea9a3/scratchpad
 while pgrep -f "scratchpad/queue18a.sh" > /dev/null; do /bin/sleep 20; done
 echo "GPU free $(date +%H:%M)"

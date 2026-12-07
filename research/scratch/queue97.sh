@@ -1,6 +1,6 @@
 # 11-17 10:35 pm: a shorter look-back for the arrows (NOTEBOOK "Plan: a shorter look-back for the arrows", written
 # before it runs). Shipped settings (f6, no timing network), 62 validation songs, seeds 0-2: now (192), 128, 96.
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 R=research/scratch; PY=".venv/bin/python -W ignore"; export SPLIT=val; clean() { grep -v -i "warn\|pkg_res"; }
 busy() { pgrep -f "python -W ignore (research/scratch|src)/" > /dev/null || pgrep -f "queue(8[0-9]|9[0-6])\.sh" > /dev/null; }
 while busy; do sleep 10; done

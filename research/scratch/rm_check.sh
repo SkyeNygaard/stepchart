@@ -1,6 +1,6 @@
 #!/bin/bash
 # remove only the entries whose note says they are the deploy check; leave everything else
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 W="npx --yes wrangler@4.156.0"
 KEYS=$($W kv key list --binding RATINGS --remote | .venv/bin/python -c "import json, sys; print(' '.join(k['name'] for k in json.load(sys.stdin)))")
 echo "entries before: $(echo $KEYS | wc -w | tr -d ' ')"

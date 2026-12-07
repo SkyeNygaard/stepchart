@@ -1,7 +1,7 @@
 #!/bin/bash
 # 2026-11-16 8:40 pm, after queue59b (NOTEBOOK "queue59c"): rhythm networks told what to aim for (the level's typical busiest 8 s):
 # b11p, and b11sp (also pointed by sound). Push off, no dial. Full songs (label_check), then the 54 test cuts, seeds 0-2, reports.
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 while pgrep -f "research/scratch/queue59b.sh" > /dev/null; do sleep 20; done
 R=research/scratch; S=()
 for s in "Alright" "King Kunta" "LOVE. (FEAT. ZACARI.)" "i" "A Tale of 2 Citiez" "G.O.M.D." "No Role Modelz" "Killers" "Change" "These Walls" "Numb (Linkin Park Cover)" "Neighbors" "HUMBLE." "This Year" "Neon Laser Horizon" "Sin Dancing"; do S+=("songs/$s/$s.ogg"); done

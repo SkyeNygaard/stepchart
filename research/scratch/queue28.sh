@@ -1,7 +1,7 @@
 #!/bin/bash
 # The library with the settings adopted at 5 am (freeze-length model, per-song character, dials), fresh blind pairs first;
 # then the critic's third round: our models' charts again, a fresh fingerprint critic against them, and what it keys on.
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 S=/tmp/claude/2f28590c-0a60-4f62-ba3d-18ae8b4ea9a3/scratchpad
 while pgrep -f "scratchpad/queue27.sh" > /dev/null; do /bin/sleep 20; done
 if grep -q Blind songs/ratings.jsonl 2>/dev/null; then echo "blind pairs already rated: left alone"; else

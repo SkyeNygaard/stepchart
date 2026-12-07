@@ -2,7 +2,7 @@
 # 2026-11-17 (NOTEBOOK "Plan: hand the network every source it should copy"): f4 = f2's recipe and data plus three inputs
 # per half bar (the bar before, the bar after, the later sound-alike; POINT=1), then the copying check and the charts
 # written from nothing at random order, f2 beside it. Waits for every job of the project.
-cd ~/Programming/ddr-chart-gen/.worktrees/cleanup
+cd "$(dirname "$0")/../.."/.worktrees/cleanup
 R=research/scratch; PY=".venv/bin/python -W ignore"; clean() { grep -v -i "warn\|pkg_res"; }
 busy() { pgrep -f "python -W ignore (research/scratch|src)/" > /dev/null || pgrep -f "queue(7[0-9]|80)\.sh" > /dev/null; }
 while busy; do sleep 10; done

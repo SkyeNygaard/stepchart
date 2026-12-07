@@ -17,7 +17,7 @@ show = [("change bar to bar", "steps per bar: change from one bar to the next (m
         ("crossed legs /100", "crossed-leg steps per 100"), ("jumps in fast runs %", "jumps squeezed into fast runs, % of jumps")]
 split = sys.argv[1]; first = True
 for tag in sys.argv[2:]:
-    rows = json.load(open(f"~/Programming/ddr-chart-gen/runs/endtoend_{split}_{tag}.json"))["charts"]
+    rows = json.load(open(f"runs/endtoend_{split}_{tag}.json"))["charts"]
     m = lambda w, k: np.nanmean([r["critic"][w].get(k, np.nan) for r in rows])
     if first:
         print(f"{'human charts':14s} judge   -    rhythm-only   -    agreement   -   | " + "; ".join(f"{n} {m('human', k):.2f}" for n, k in show)); first = False

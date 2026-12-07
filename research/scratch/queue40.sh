@@ -1,7 +1,7 @@
 #!/bin/bash
 # After queue39: the 54 test songs written the way a NEW song is - with the "only where something audibly starts" rule
 # on (the benchmark has always had it off). Do steps on silent beats, and what the whole-chart critic hears, go away?
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 S=/tmp/claude/2f28590c-0a60-4f62-ba3d-18ae8b4ea9a3/scratchpad
 while pgrep -f "scratchpad/queue3[89].sh" > /dev/null; do /bin/sleep 20; done
 cp runs/endtoend_test.json $S/endtoend_test_keep5.json

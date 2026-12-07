@@ -1,5 +1,5 @@
 #!/bin/bash
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 PY=.venv/bin/python
 $PY -W ignore src/library.py data/my_picks.tsv mps > data/regen.log 2>&1
 $PY -W ignore src/library.py data/demo_audio mps >> data/regen.log 2>&1

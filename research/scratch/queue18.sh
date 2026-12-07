@@ -1,7 +1,7 @@
 #!/bin/bash
 # After the library rebuild (one GPU job at a time): our models' charts for the critic to learn from, drafts for the
 # "keep the critic's favourite" test, then the two one-draft speed options on the test songs.
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 S=/tmp/claude/2f28590c-0a60-4f62-ba3d-18ae8b4ea9a3/scratchpad
 while pgrep -f "scratchpad/queue17.sh" > /dev/null; do /bin/sleep 20; done
 echo "GPU free $(date +%H:%M)"

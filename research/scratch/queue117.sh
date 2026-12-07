@@ -4,7 +4,7 @@
 # and level band (fine_reality.py target). No training. The 62 test songs, draws 0-2; Skye's videos, draws 0-2, and f16's
 # draws 1-2 beside its draw 0. Then the fast-step tables, bursts, detector and overlap. Nothing here changes runs/meta.json
 # or the site. One GPU job at a time; stops below 30 GB free.
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 R=research/scratch; PY=".venv/bin/python -W ignore"; export SPLIT=val PYTORCH_MPS_HIGH_WATERMARK_RATIO=0.7 PYTORCH_MPS_LOW_WATERMARK_RATIO=0.0; clean() { grep -v -i "warn\|pkg_res"; }
 free() { df -g /System/Volumes/Data | tail -1 | awk '{print $4}'; }
 while pgrep -f "fill.py train" > /dev/null || pgrep -f "python -W ignore (research/scratch|src)/" > /dev/null; do sleep 30; done

@@ -1,6 +1,6 @@
 #!/bin/bash
 # After queue20: does b5 get better with standard training hygiene? (it over-fits after 3,000 rounds: validation 2.82 choices per half bar, then worse)
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 S=/tmp/claude/2f28590c-0a60-4f62-ba3d-18ae8b4ea9a3/scratchpad
 while pgrep -f "scratchpad/queue20.sh" > /dev/null; do /bin/sleep 20; done
 echo "GPU free $(date +%H:%M)"

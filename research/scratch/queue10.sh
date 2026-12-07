@@ -1,5 +1,5 @@
 #!/bin/bash
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 S=/tmp/claude/2f28590c-0a60-4f62-ba3d-18ae8b4ea9a3/scratchpad
 cp runs/endtoend_test.json $S/endtoend_test_keep.json
 .venv/bin/python src/endtoend.py 62 test placer=v3d > runs/e2e_t2_v3d.log 2>&1 && mv runs/endtoend_test.json runs/endtoend_test_t2_v3d.json; echo "done v3d $(date +%H:%M)"

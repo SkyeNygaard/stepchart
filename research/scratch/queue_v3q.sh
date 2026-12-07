@@ -1,6 +1,6 @@
 #!/bin/bash
 # quality-weighted fine-tune of the timing model, then its scoreboard; waits for the benchmark queue
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 PY=.venv/bin/python
 n=0; until [ -e data/queue_bench_done ] || [ $n -ge 720 ]; do sleep 20; n=$((n+1)); done
 [ -e data/queue_bench_done ] || { echo "benchmark queue never finished; not starting training"; exit 1; }

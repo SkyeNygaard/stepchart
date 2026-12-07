@@ -1,5 +1,5 @@
 # 11-19 (NOTEBOOK "2026-11-19: Skye's list"; plan A = f10d, plan B = writer_push; rules written before running).
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 R=research/scratch; PY=".venv/bin/python -W ignore"; export SPLIT=val; clean() { grep -v -i "warn\|pkg_res"; }
 busy() { pgrep -f "python -W ignore (research/scratch|src)/" > /dev/null || pgrep -f "queue(8[0-9]|9[0-9]|100)\.sh" > /dev/null; }
 while busy; do sleep 10; done

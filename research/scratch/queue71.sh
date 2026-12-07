@@ -2,7 +2,7 @@
 # 2026-11-17 (NOTEBOOK "Plan: the merged rhythm network, a pilot"): a rhythm network that hears the song itself and no
 # timing network (train_fine.py), with the second job (f1s); written whole charts scored against base (free_run.py); the
 # one-job arm (f1) only if f1s comes within 0.01 of base. Waits for queue70. Scratch scripts only; src is not touched.
-cd ~/Programming/ddr-chart-gen/.worktrees/cleanup
+cd "$(dirname "$0")/../.."/.worktrees/cleanup
 R=research/scratch; PY=".venv/bin/python -W ignore"
 while pgrep -f "queue70.sh" > /dev/null; do sleep 10; done
 echo "starts $(date +%H:%M)"

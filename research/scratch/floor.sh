@@ -1,5 +1,5 @@
 #!/bin/bash
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 S=/tmp/claude/2f28590c-0a60-4f62-ba3d-18ae8b4ea9a3/scratchpad
 rm -rf $S/fl1 $S/fl0
 find Music -type f \( -name "*ELEMENT*" -o -name "*These Walls*" -o -name "*06 - Change*" -o -name "*LOYALTY*" -o -name "*Tale of 2*" -o -name "15. i.mp3" \) | while read f; do

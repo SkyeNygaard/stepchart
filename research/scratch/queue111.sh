@@ -2,7 +2,7 @@
 # 11-20 (NOTEBOOK "f13 and f14", written before they run). After the lean runs (queue110): f13 = the base recipe with
 # levelled sound and the beat finder's sureness; f14 = f13 with own-writing practice. The base: f11's recipe, plus the
 # switches in runs/base_next.txt if that file exists when a run starts (e.g. "LEAN=1"). One GPU job at a time.
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 R=research/scratch; PY=".venv/bin/python -W ignore"
 while pgrep -f "fill.py train" > /dev/null || pgrep -f "queue1(08|09|10).sh" > /dev/null || pgrep -f "python -W ignore (research/scratch|src)/" > /dev/null; do sleep 20; done
 echo "starts $(date +%H:%M)"

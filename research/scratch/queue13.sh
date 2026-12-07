@@ -1,7 +1,7 @@
 #!/bin/bash
 # After queue12 (one GPU job at a time): old and new timing model on the 54 test songs with the drums REALLY removed,
 # then one test run with the new timing model whose charts are kept (songs_eval/) for the craft checks on the same songs.
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 S=/tmp/claude/2f28590c-0a60-4f62-ba3d-18ae8b4ea9a3/scratchpad
 while pgrep -f "scratchpad/queue12.sh" > /dev/null; do /bin/sleep 30; done
 echo "GPU free $(date +%H:%M)"

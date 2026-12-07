@@ -1,6 +1,6 @@
 #!/bin/bash
 # With the adopted settings (runs/meta.json): six blind pairs (human chart and ours, unlabelled), then the whole library again.
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 S=/tmp/claude/2f28590c-0a60-4f62-ba3d-18ae8b4ea9a3/scratchpad
 .venv/bin/python -W ignore src/blindtest.py make songs=6 levels=6,10 > runs/blind_make.log 2>&1; echo "blind pairs: $(tail -1 runs/blind_make.log | cut -c1-120) $(date +%H:%M)"
 bash $S/rebuild12.sh; echo "library rebuilt $(date +%H:%M)"

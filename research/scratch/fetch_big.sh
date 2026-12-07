@@ -1,7 +1,7 @@
 #!/bin/bash
 # The large packs (fetch_more.py BIG), one retry of their failures, then - once fetch_rest.sh has finished its own
 # spectrograms - spectrograms for these too (src/prep.py skips songs already done).
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 .venv/bin/python research/scratch/fetch_more.py big > data/fetch_variety3.log 2>&1
 .venv/bin/python research/scratch/fetch_more.py big retry >> data/fetch_variety3.log 2>&1
 while pgrep -f "research/scratch/fetch_rest.sh" > /dev/null; do sleep 20; done

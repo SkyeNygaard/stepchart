@@ -1,6 +1,6 @@
 #!/bin/bash
 # confirmation on the 62 held-out test songs, default release style
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 run() { tag=$1; shift; .venv/bin/python src/endtoend.py 62 test "$@" > runs/e2e_t2_$tag.log 2>&1 && mv runs/endtoend_test.json runs/endtoend_test_t2_$tag.json; echo "done $tag $(date +%H:%M)"; }
 run old bars=b2 vocal_led=false dynamics=0
 run b3 bars=b3 vocal_led=false dynamics=0

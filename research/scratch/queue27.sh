@@ -1,7 +1,7 @@
 #!/bin/bash
 # The combined check: freeze-length model h1, per-song jump / freeze character, same-panel-repeat dial off (jack_bias 0),
 # bar-start-jump dial 0.3 (was 0.4). Whole pipeline, 54 test songs, charts kept.
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 S=/tmp/claude/2f28590c-0a60-4f62-ba3d-18ae8b4ea9a3/scratchpad
 cp runs/endtoend_test.json $S/endtoend_test_hfit2.json
 .venv/bin/python src/endtoend.py 62 test keep=true hold_model=h1 "arrow_style_q=$(cat runs/style_q.json)" jack_bias=0 down_jump=0.3 > runs/e2e_t2_h1sj.log 2>&1 && mv runs/endtoend_test.json runs/endtoend_test_t2_h1sj.json

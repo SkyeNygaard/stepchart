@@ -1,6 +1,6 @@
 #!/bin/bash
 # temperature as a creativity dial: 30 validation songs, rhythm and arrows separately
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 run() { tag=$1; shift; .venv/bin/python src/endtoend.py 30 val "$@" > runs/e2e_n_$tag.log 2>&1 && mv runs/endtoend_val.json runs/endtoend_val_n_$tag.json; echo "done $tag $(date +%H:%M)"; }
 cp runs/endtoend_val.json /tmp/endtoend_val_keep.json
 run T_base

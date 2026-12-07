@@ -3,7 +3,7 @@
 # Train f16 = Flow's recipe (f14) + FINE (told per chart how often it steps under a quarter beat apart; told 0 when
 # writing), then score it against Flow (the only difference) and f15: the spam measures first, then every check that must
 # not get worse. (12-04, 14:20: first started as f15 + FINE; f15 failed its marks, so restarted on Flow before round 1.) Nothing here changes runs/meta.json or the site. One GPU job at a time; stops below 25 GB free (Skye, 12-04: go ahead below the usual 30).
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 R=research/scratch; PY=".venv/bin/python -W ignore"; export SPLIT=val PYTORCH_MPS_HIGH_WATERMARK_RATIO=0.7 PYTORCH_MPS_LOW_WATERMARK_RATIO=0.0; clean() { grep -v -i "warn\|pkg_res"; }
 free() { df -g /System/Volumes/Data | tail -1 | awk '{print $4}'; }
 while pgrep -f "[q]ueue115.sh" > /dev/null || pgrep -f "fill.py train" > /dev/null || pgrep -f "python -W ignore (research/scratch|src)/" > /dev/null; do sleep 30; done

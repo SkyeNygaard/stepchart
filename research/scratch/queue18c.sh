@@ -1,6 +1,6 @@
 #!/bin/bash
 # After queue18b: the "dynamics" setting at 1.5 and 2.0 on the 54 test songs (today 1.0: steps per 10 s follow the song's intensity at +0.70, human charts +0.77).
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 S=/tmp/claude/2f28590c-0a60-4f62-ba3d-18ae8b4ea9a3/scratchpad
 while pgrep -f "scratchpad/queue18b.sh" > /dev/null; do /bin/sleep 20; done
 echo "GPU free $(date +%H:%M)"

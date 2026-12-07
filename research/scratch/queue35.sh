@@ -1,7 +1,7 @@
 #!/bin/bash
 # With every chart on its own random draws: (1) the song library and fresh blind pairs - what gets played;
 # (2) charts for validation and training songs and a second whole-chart critic trained against them.
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 S=/tmp/claude/2f28590c-0a60-4f62-ba3d-18ae8b4ea9a3/scratchpad
 if grep -q Blind songs/ratings.jsonl 2>/dev/null; then echo "blind pairs already rated: left alone"; else
   rm -rf songs/Blind\ 0[1-6] songs/blind_key.json

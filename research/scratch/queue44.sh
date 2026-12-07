@@ -1,7 +1,7 @@
 #!/bin/bash
 # After queue43: is today's code, all trial switches off, still the generator that wrote the baseline (t2_seed, 7:56 am)?
 # The first songs of the test set again, seed 0; their chart files must be the same, byte for byte.
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 S=/tmp/claude/2f28590c-0a60-4f62-ba3d-18ae8b4ea9a3/scratchpad
 while pgrep -f "scratchpad/queue43.sh" > /dev/null; do /bin/sleep 20; done
 cp runs/endtoend_test.json $S/endtoend_test_keep8.json

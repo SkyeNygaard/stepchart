@@ -2,7 +2,7 @@
 # 2026-11-17 (NOTEBOOK "Plan: is f6 an upgrade over f5 in the whole generator?"): f6 in the generator on 62 validation
 # songs, seeds 0-2 (g6a-c), every measure beside the cleaned pipeline (dwn0-2) and f5 (g4a-c); then f5's harness bands
 # again with the window fix. Waits for every job of the project.
-cd ~/Programming/ddr-chart-gen/.worktrees/cleanup
+cd "$(dirname "$0")/../.."/.worktrees/cleanup
 R=research/scratch; PY=".venv/bin/python -W ignore"; export SPLIT=val; clean() { grep -v -i "warn\|pkg_res"; }
 busy() { pgrep -f "python -W ignore (research/scratch|src)/" > /dev/null || pgrep -f "queue(7[0-9]|8[0-9]|90)\.sh" > /dev/null; }
 while busy; do sleep 10; done

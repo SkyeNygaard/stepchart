@@ -5,7 +5,7 @@
 # A (v3e + b11s, have: b11sh10s0-2), all with the mixed rule at push 1.0: 54 test cuts x 3 seeds, 16 full songs, four rap
 # songs for rests. One GPU job at a time. runs/meta.json is not touched.
 #   caffeinate -i bash research/scratch/queue62.sh <rap weight in the plain half>
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 R=research/scratch; RAP=${1:-3}; PY=".venv/bin/python -W ignore"; S=()
 for s in "Alright" "King Kunta" "LOVE. (FEAT. ZACARI.)" "i" "A Tale of 2 Citiez" "G.O.M.D." "No Role Modelz" "Killers" "Change" "These Walls" "Numb (Linkin Park Cover)" "Neighbors" "HUMBLE." "This Year" "Neon Laser Horizon" "Sin Dancing"; do S+=("songs/$s/$s.ogg"); done
 WES="Music/Kendrick Lamar -To Pimp a Butterfly (2015) [WEB]/01. Wesley_s Theory.mp3"

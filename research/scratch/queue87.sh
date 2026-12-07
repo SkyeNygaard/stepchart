@@ -2,7 +2,7 @@
 # 2026-11-17 (NOTEBOOK "Plan: f5 in the whole generator on the validation songs"): f5 (hear the whole song, write left to
 # right; style for the level) in the generator on 62 validation songs, seeds 0-2, beside dwn0-2 (queue84) and tim0-2
 # (queue86). Waits for every job of the project.
-cd ~/Programming/ddr-chart-gen/.worktrees/cleanup
+cd "$(dirname "$0")/../.."/.worktrees/cleanup
 R=research/scratch; PY=".venv/bin/python -W ignore"; export SPLIT=val; clean() { grep -v -i "warn\|pkg_res"; }
 busy() { pgrep -f "python -W ignore (research/scratch|src)/" > /dev/null || pgrep -f "queue(7[0-9]|8[0-6])\.sh" > /dev/null; }
 while busy; do sleep 10; done

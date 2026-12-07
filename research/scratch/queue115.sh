@@ -5,7 +5,7 @@
 # 62-song charts and video charts of 11-21 are reused (nothing that writes them has changed since; checked below on one
 # video). Nothing here changes runs/meta.json or the site. One GPU job at a time; copies of song audio deleted as soon as
 # a run is scored. Stops below 25 GB free (Skye, 12-04: go ahead below the usual 30).
-cd ~/Programming/ddr-chart-gen
+cd "$(dirname "$0")/../.."
 R=research/scratch; PY=".venv/bin/python -W ignore"; export SPLIT=val PYTORCH_MPS_HIGH_WATERMARK_RATIO=0.7 PYTORCH_MPS_LOW_WATERMARK_RATIO=0.0; clean() { grep -v -i "warn\|pkg_res"; }
 free() { df -g /System/Volumes/Data | tail -1 | awk '{print $4}'; }
 while pgrep -f "fill.py train" > /dev/null || pgrep -f "python -W ignore (research/scratch|src)/" > /dev/null; do sleep 30; done

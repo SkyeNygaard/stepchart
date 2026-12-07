@@ -1,6 +1,6 @@
 # 11-17 9:20 pm: where a song's time goes with f6, slow writer against fast_write.py, on an idle machine
 # (NOTEBOOK "Plan: where a song's time goes with f6"). Processor only; waits for every project job (queue94: f7).
-cd ~/Programming/ddr-chart-gen/.worktrees/cleanup
+cd "$(dirname "$0")/../.."/.worktrees/cleanup
 PY=".venv/bin/python -W ignore"; clean() { grep -v -i "warn\|pkg_res"; }
 busy() { pgrep -f "python -W ignore (research/scratch|src)/" > /dev/null || pgrep -f "queue(8[0-9]|9[0-4])\.sh" > /dev/null; }
 while busy; do sleep 10; done

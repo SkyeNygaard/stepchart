@@ -1,12 +1,11 @@
 """Download the StepMania Online pack catalogue (names, sizes, song counts) to data/catalog/packs.json."""
 import html, json, re, subprocess, time, urllib.parse
 
-UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15"
 rows, start = [], 0
 while True:
     q = urllib.parse.urlencode({"draw": 1, "start": start, "length": 200, "style_filters": "dance-single",
                                 "order[0][column]": 1, "order[0][dir]": "asc"})
-    out = subprocess.run(["curl", "-s", "-m", "60", "-A", UA, f"https://stepmaniaonline.net/api/packs/datatables?{q}"],
+    out = subprocess.run(["curl", "-s", "-m", "60", f"https://stepmaniaonline.net/api/packs/datatables?{q}"],
                          capture_output=True, text=True).stdout
     data = json.loads(out)["data"]
     if not data:

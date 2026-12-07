@@ -32,17 +32,16 @@ def resume(pid):
     requests, so carry on from the kept .part file until the size the server states is reached; src/fetch.py then finds
     the zip in place and only unpacks it."""
     import subprocess, pathlib, re
-    from artist_packs import UA
     url = f"https://stepmaniaonline.net/download/pack/{pid}/"; z = pathlib.Path(f"data/zips/{pid}.zip"); part = pathlib.Path(str(z) + ".part")
     if z.exists(): return True
-    head = subprocess.run(["curl", "-sL", "-m", "60", "-A", UA, "-r", "0-0", "-D", "-", "-o", "/dev/null", url], capture_output=True, text=True).stdout
+    head = subprocess.run(["curl", "-sL", "-m", "60", "-r", "0-0", "-D", "-", "-o", "/dev/null", url], capture_output=True, text=True).stdout
     m = re.findall(r"content-range: bytes 0-0/(\d+)", head, re.I)
     if not m: return False
     total = int(m[-1])
     for _ in range(40):
         have = part.stat().st_size if part.exists() else 0
         if have >= total: break
-        subprocess.run(["curl", "-sL", "-m", "3600", "-A", UA, "-C", str(have), "-o", str(part), url])
+        subprocess.run(["curl", "-sL", "-m", "3600", "-C", str(have), "-o", str(part), url])
         if (part.stat().st_size if part.exists() else 0) == have: break          # no progress: give up
     if part.exists() and part.stat().st_size == total:
         part.rename(z); return True

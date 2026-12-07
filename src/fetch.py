@@ -5,7 +5,6 @@ import pathlib, re, subprocess, sys, zipfile
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 from packs import STYLE_OF
 
-UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15"
 KEEP = {".sm", ".ssc", ".ogg", ".mp3", ".wav", ".oga", ".m4a", ".flac", ".opus"}
 ROOT = pathlib.Path("data")
 clean = lambda s: re.sub(r"[^\w .,'()\[\]&!+~-]", "_", s).strip(". ") or "_"
@@ -21,7 +20,7 @@ for pid in (int(a) for a in sys.argv[1:]) if len(sys.argv) > 1 else STYLE_OF:
     except FileExistsError:
         continue
     if not z.exists():
-        r = subprocess.run(["curl", "-sL", "--retry", "3", "-m", "3600", "-A", UA, "-o", str(z) + ".part",
+        r = subprocess.run(["curl", "-sL", "--retry", "3", "-m", "3600", "-o", str(z) + ".part",
                             f"https://stepmaniaonline.net/download/pack/{pid}/"])
         if r.returncode:
             print(pid, "DOWNLOAD FAILED", r.returncode, flush=True)

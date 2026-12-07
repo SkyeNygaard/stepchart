@@ -4,7 +4,6 @@ country and Latin songs sit scattered in mixed packs. Asks stepmaniaonline.net's
   python research/scratch/artist_packs.py"""
 import re, json, html, time, subprocess, urllib.parse, collections
 
-UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15"
 KINDS = {
  "rap": """Kendrick Lamar|Drake|Kanye West|Jay-Z|Eminem|J. Cole|Nicki Minaj|Cardi B|Travis Scott|Lil Wayne|50 Cent|OutKast|Missy Elliott|Snoop Dogg|Dr. Dre|2Pac|Notorious|Nas|Wu-Tang|Tyler, The Creator|Megan Thee Stallion|Doja Cat|Post Malone|Migos|Future|A$AP Rocky|Childish Gambino|Chance the Rapper|Lil Nas X|Ludacris|T.I.|Busta Rhymes|Run-DMC|Beastie Boys|Public Enemy|A Tribe Called Quest|MF DOOM|Mac Miller|Logic|Lil Uzi Vert|Juice WRLD|XXXTENTACION|21 Savage|Flo Rida|Pitbull|Macklemore|Run The Jewels|Denzel Curry|Vince Staples|Death Grips|Black Eyed Peas|Lil Jon|Nelly|DMX|Ice Cube|N.W.A|Cypress Hill|Salt-N-Pepa|LL Cool J|MC Hammer|Will Smith|Sir Mix-A-Lot|Soulja Boy|Wiz Khalifa|Kid Cudi|Lupe Fiasco|B.o.B|Tyga|Big Sean|Rae Sremmurd|Lizzo|Jack Harlow|Playboi Carti|Lil Pump|Timbaland|Fort Minor|Gorillaz|Jurassic 5|De La Soul|House of Pain|Coolio|Fugees|Lauryn Hill|Kris Kross|Vanilla Ice|Young Thug|Gucci Mane|Chief Keef|Lil Baby|DaBaby|Roddy Ricch|Kodak Black|Tech N9ne|Twista|Xzibit|Method Man|Mos Def|Common|The Roots|Akon|T-Pain|Sean Paul|M.I.A.|Iggy Azalea""",
  "rnb": """Beyonce|Rihanna|Usher|The Weeknd|Frank Ocean|SZA|Alicia Keys|TLC|Destiny's Child|Ne-Yo|Chris Brown|Bruno Mars|Michael Jackson|Janet Jackson|Stevie Wonder|Prince|Earth, Wind & Fire|Marvin Gaye|Aretha Franklin|Anderson .Paak|Mary J. Blige|Aaliyah|Ciara|Jason Derulo|Mariah Carey|Whitney Houston|James Brown|Bee Gees|Daft Punk""",
@@ -14,7 +13,7 @@ KINDS = {
 
 def search(artist):
     url = "https://stepmaniaonline.net/search/artist/" + urllib.parse.quote(artist, safe="")
-    page = subprocess.run(["curl", "-sL", "-m", "60", "-A", UA, url], capture_output=True, text=True).stdout
+    page = subprocess.run(["curl", "-sL", "-m", "60", url], capture_output=True, text=True).stdout
     rows = []
     for tr in page.split("<tr")[1:]:
         m = re.search(r'href="/song/(\d+)">([^<]*)</a></td>\s*<td[^>]*>([^<]*)</td>\s*<td[^>]*><a href="/pack/(\d+)">([^<]*)', tr)

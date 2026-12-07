@@ -62,7 +62,7 @@ I spliced made-up "no music" stretches into the training songs. Now the later wr
 - **Repeats.** It brings a bar's rhythm back less often than human charters do.
 - **No mines, stops, doubles or gimmick BPM changes.**
 - **Levels are approximate.** At the same number, the other writers put down about 9% fewer steps than Classic.
-- **Phones.** Writing works, but playing a busy chart dropped to about 10 frames a second on my phone. A computer plays smoother.
+- **Phones.** Writing works but is slower than on a computer. Playing a busy chart was choppy on my phone; I've since made drawing about 3 times faster, but a computer still plays smoother.
 - I've only played it on keyboard and phone, not on a pad.
 
 ## Questions for you

@@ -5,7 +5,8 @@ the hardest level the song can honestly carry (at most 19; a sparse song stops e
 play in a browser with the arrow keys or W A S D.
 
 **Try it without installing anything: https://stepchart.pages.dev** (it runs in your browser; your audio stays on your
-device). The code is under the MIT licence (`LICENSE`).
+device). The code is under the MIT licence (`LICENSE`); the trained models are at
+https://huggingface.co/skyenyg/stepchart.
 
 **The app (drag and drop, play, check sync):**
 
@@ -31,6 +32,10 @@ open songs/index.html                                                # list of e
 
 Each `songs/<title>/` folder (chart `.sm`, Ogg audio, `play.html`) can also be dropped into StepMania / ITGmania /
 Project OutFox under `Songs/<any pack>/`. Generating needs only `runs/` (the trained models), not the training data.
+The trained models are on Hugging Face (https://huggingface.co/skyenyg/stepchart, MIT licence); from the repository's
+folder, `pip install huggingface_hub` and then
+`hf download skyenyg/stepchart --include "runs/*" --include "web/*" --local-dir .` puts them in `runs/` and
+`web/models/` (about 290 MB).
 
 **Status, 2026-11-20.** The generator now uses the small Beat This! beat tracker (**small0**), the rhythm writer
 network **f10d** (`src/writer.py`: hears the song and writes each level's steps itself, told the level's typical steps

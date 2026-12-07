@@ -7230,6 +7230,30 @@ longer, and Smooth told 0 is already about as long as official charts at levels 
   lengthens the runs. **Smooth stays on the site as it is (told 0); `fill_fine` stays in writer.py, off unless asked
   for.** Next, Skye's call: step 2, teach run length as a second told number (about 2.5 h of training), or leave it.
 
+## Getting the repository ready to be public (12-07)
+
+Skye: "I would like to make repo public if there isn't any problematic info", then "remove [the Gmail address]", "add [a
+licence]", "Update main, merge in", "clean up private left overs", "publish just the trained models as a public Hugging
+Face repo and link it".
+- **Checked (observed):** no passwords, keys or tokens in any version; no audio, charts or training data ever committed
+  (2.7 MB of history); the only personal details were the Gmail address on every commit and the home-folder path in 175
+  scripts; the Cloudflare ratings-store id in `wrangler.toml` needs the account's login to use.
+- **History rewritten twice** (`git filter-repo`): every commit's author is now GitHub's private address
+  (`36653727+SkyeNygaard@users.noreply.github.com`, also this repository's `user.email`), and old versions say `~/`
+  where they said the home folder. Today's files came out identical. Commit ids cited in this notebook and
+  EXPERIMENTS_TRIED were mapped to the new ones. Copies of the history before each rewrite:
+  `runs/git_before_rewrite_1207.bundle`, `runs/git_before_rewrite2_1207.bundle`. GitHub still serves the old commits
+  to anyone with their exact id until it cleans them up; the Gmail address is public on most of Skye's other public
+  repositories anyway.
+- **MIT licence**; GitHub's `main` = this branch; the scripts find their folder themselves; the pack download scripts
+  no longer pretend to be Safari (the site answers curl's own name).
+- **The trained models are public: https://huggingface.co/skyenyg/stepchart** (289 MB, MIT; Beat This!'s MIT notice
+  beside it): `runs/` for the local app (writers f10d, f11, f13, f14, f16 with their `writer.npz`, arrows a6s,
+  `h1.npz`, `meta*.json`) and `web/models/` (what the site loads). Scanned first: no paths, names or addresses inside.
+  *Checked:* a fresh clone plus the README's download command gets all 45 files byte-for-byte and writes all 19 levels
+  of a 40 s test song. The Hugging Face backup (`skyenyg/stepchart-backup`) stays private: it holds the packs' own
+  charts, spectrograms of commercial songs and the site's ratings.
+
 ## Measuring mistakes made, so they are not repeated
 
 1. **The critic miscounted bar lines** (R8, 11-13). Positions read back from a written file were off by a hair, so

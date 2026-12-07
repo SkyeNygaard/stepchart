@@ -6697,6 +6697,12 @@ afterwards (Skye's own song kept). Synthetic songs made in the page (a drum loop
   `data/` logs (where the packs came from). Both uploaded and checked; `src/backup.sh` now includes them, writes
   `data/audio_files.tsv` (every audio file kept only here: 1,752 files, 6.7 GB) and makes archives without macOS "._"
   companions.
+- **Backup refreshed 12-07** (Skye: "Anything to backup?"). The 12-04 run came before f15 and f16 were trained, so
+  f16 (the site's "Smooth") existed only here for three days. `sh src/backup.sh` (after `sh src/ratings_pull.sh`, 7
+  ratings in the site's store) sent what changed, 09:34-09:37 (`runs/backup_1207.log`); checked online: `runs/f16`
+  (2 of 2 files), `runs/meta_f16.json`, its training log, `runs/f15`, `songs/ratings_web.jsonl`. Re-run after every
+  training. Kept only on this disk on purpose: `DDRVideos/` (Skye's videos, 0.6 GB) and the pre-11-14 history bundle
+  beside the project folder (it holds copies of commercial songs).
 
 ## Public site against localhost: the same speed (12-04)
 

@@ -138,9 +138,20 @@ Test the box against a throwaway store, never the real one: `sh src/site_test.sh
   the browser (kept in its local storage, so one person's ratings can be told from another's); a SHA-256 of the audio
   file. **Never the audio.** The line under the buttons says so.
 - **Not stored:** address, cookies, browser or device details.
-- **Refused:** posts from any other site's page, bodies over 400 kB, anything that is not a rating with a chart.
+- **Refused:** posts from any other site's page, bodies over 400 kB, anything that is not a rating with a chart, and
+  (since 12-07) any post without a valid token from Cloudflare's bot check.
+- **Bot check (12-07):** Cloudflare Turnstile. When a rating is sent, the page fetches Turnstile's script from
+  challenges.cloudflare.com (not before: nothing loads for people who never rate), gets a fresh single-use token for each
+  sending, and `rate.js` checks it with Cloudflare (`siteverify`) before storing; the token is not stored. Most people see
+  nothing (widget mode "Managed", appearance "interaction-only": a box appears only if Cloudflare wants a click). The
+  secret key is the project's secret `TURNSTILE_SECRET`; the site key is `TS_KEY` in `web/app.js` (public by design).
+  Refused for good: this browser goes back to the rating last saved. Cloudflare unreachable: sent again later. On
+  localhost the page and `src/site_test.sh` use Cloudflare's published always-pass test keys
+  (`TS_SECRET=2x0000000000000000000000000000000AA sh src/site_test.sh` for always-fail). Before this, a script could post
+  ratings by faking the page's origin, 10 a minute per address.
 - **Read them:** `sh src/ratings_pull.sh` -> `songs/ratings_web.jsonl` (not in git).
-- **Try it locally:** `npx wrangler pages dev web` from the repository root (ratings go to `.wrangler/`, not to Cloudflare).
+- **Try it locally:** `sh src/site_test.sh` (a throwaway store on this disk). Plain `npx wrangler pages dev web` binds the
+  REAL store (`remote = true`), and since 12-07 refuses every rating there, as it has no bot-check secret.
 - `wrangler.toml` now decides the project's settings instead of the dashboard. Its date is the newest the pinned
   wrangler can run locally (2026-10-30); the dashboard had 2026-11-14.
 - The local app's own ratings (`songs/ratings.jsonl`, `src/app.py`) are separate and unchanged.

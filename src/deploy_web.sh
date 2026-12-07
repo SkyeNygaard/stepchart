@@ -11,6 +11,7 @@ cd "$(dirname "$0")/.."
 # Two sessions work in this folder. One that has the generator or the worker half-changed leaves DEPLOY_HOLD.txt here,
 # saying why; nothing is published while it exists (delete the file to lift it).
 if [ -f DEPLOY_HOLD.txt ]; then echo "not deploying - DEPLOY_HOLD.txt says:"; cat DEPLOY_HOLD.txt; exit 1; fi
+grep -q "'TS_KEY_HERE'" web/app.js && { echo "not deploying: web/app.js still has no Turnstile site key (TS_KEY)"; exit 1; }
 .venv/bin/python -W ignore src/export_onnx.py --half   # 16-bit weights since 11-18 (queue98); the networks -> web/models (checks they match PyTorch;
                                                      # stops if not)
 .venv/bin/python -B -W ignore src/vendor_web.py      # runtime, wheels, Python copies, LICENSES.txt -> web/

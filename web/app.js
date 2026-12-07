@@ -926,6 +926,17 @@ function syncVideo(force){
 // Sent with the rating: the chart as played (its part of the .sm), the song's title, artist, length and tempo, how the play
 // went, the player's options, which chart writer this page runs, a random name for this browser, and a fingerprint (SHA-256)
 // of the audio file so the same song can be recognised. Never the audio. The stars are also kept in this browser (myRatings).
+// Each sending carries a fresh token from Cloudflare's bot check (Turnstile), which functions/rate.js verifies, so a script
+// cannot post ratings. Its code is fetched from Cloudflare only when a rating is sent. Widget mode "Managed", shown only if
+// it needs a click (appearance "interaction-only"). On localhost: Cloudflare's always-pass test key.
+const TS_KEY = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? '1x00000000000000000000AA' : 'TS_KEY_HERE';
+let tsLoad = null;
+function botToken(){
+  tsLoad = tsLoad || new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+    s.onload = ok; s.onerror = () => { tsLoad = null; s.remove(); no(new Error('bot check did not load')); }; document.head.append(s); });
+  return tsLoad.then(() => new Promise((ok, no) => { const box = document.createElement('div'); $('ts').replaceChildren(box);
+    turnstile.render(box, {sitekey: TS_KEY, appearance: 'interaction-only', action: 'rate',
+      callback: t => { ok(t); setTimeout(() => box.remove()); }, 'error-callback': () => { no(new Error('bot check failed')); return true; }}); })); }
 const TAGS = ['too sparse', 'too dense', 'off the beat', 'awkward arrows', 'repetitive', 'too many jumps', 'too many holds', 'great patterns'];
 const RNOTE = 'Choose stars, then Submit. Your rating goes with this chart and the song\u2019s title and artist.';
 let stars = 0, sentAs = null;   // the stars chosen; this chart's rating as last sent from this browser (myRatings), or null
@@ -982,14 +993,18 @@ async function rate(r){
     Object.assign(body, {sha256: s.sha || null, writer: await writerOf(s)});
     await post(body);
     say(`Saved: ${r} of 5, thank you. Change anything and press Update to replace it.`);
-  } catch (e) { if (e.again === false) return say('Not saved: the server refused it');
+  } catch (e) { if (e.again === false){   // refused for good: this browser goes back to what was last saved for the chart
+      store.set('ratings', [...myRatings().filter(x => x.id != s.id || x.level != body.level), ...(old ? [old] : [])]);
+      if (here()) sentAs = old || null;
+      return say(old ? `Not saved: the server refused it. Your earlier ${old.rating} of 5 stands.` : 'Not saved: the server refused it.'); }
     store.set('unsent', [...store.get('unsent', []), body]); setTimeout(resend, 60000);
     say('Not sent yet: it will go by itself ' + (navigator.onLine === false ? 'when you are back online' : 'in a minute')); } }
 // A rating that could not be sent (offline, the server busy, over the limit of about 10 a minute from one address: limit/)
 // waits in this browser and goes again a minute later, when the browser is back online and on the next visit.
 // Only a refusal that sending again cannot change (a bad rating, too big) drops it.
 async function post(b){
-  const res = await fetch('rate', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(b)}).catch(e => { throw Object.assign(e, {again: true}); });
+  const token = await botToken().catch(e => { throw Object.assign(e, {again: true}); });
+  const res = await fetch('rate', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({...b, token})}).catch(e => { throw Object.assign(e, {again: true}); });
   if (!res.ok) throw Object.assign(new Error(res.status), {again: res.status == 429 || res.status >= 500}); }
 let resending = false;
 async function resend(){ if (resending) return; resending = true;   // oldest first; stops at the first that still cannot go

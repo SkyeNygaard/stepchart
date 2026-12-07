@@ -68,7 +68,7 @@ I spliced made-up "no music" stretches into the training songs. Now the later wr
 
 ## Questions for you
 
-- Which writer feels best, and on what song? After each song there's a rating box (stars, a few tags, a note). It sends those, the chart, the song's title and artist as read from the file, its length and tempo, a fingerprint of the file, your score and settings, and a random ID. Never the audio, and your internet address isn't stored.
+- Which writer feels best, and on what song? After each song there's a rating box (stars, a few tags, a note). It sends those, the chart, the song's title and artist as read from the file, its length and tempo, a fingerprint of the file, your score and settings, and a random ID. Never the audio, and your internet address isn't stored. Sending a rating also runs Cloudflare's bot check (Turnstile), to keep out scripted ratings.
 - What's the first thing that tells you a chart was made by a machine?
 - Pad players: if you download a song folder and play it in StepMania or ITGmania, what feels wrong?
 

@@ -7256,6 +7256,20 @@ Face repo and link it".
   of a 40 s test song. The Hugging Face backup (`skyenyg/stepchart-backup`) stays private: it holds the packs' own
   charts, spectrograms of commercial songs and the site's ratings.
 
+## Fake ratings: a bot check on sending (12-07)
+
+Skye: "Can you fix Fake ratings: a script could post fake ratings, up to 10 a minute from one address." The server's only
+check on where a rating came from was the page's origin, which any script can fake. Now each sending carries a token from
+Cloudflare Turnstile (Cloudflare's free bot check), verified by `functions/rate.js` before storing (WEBSITE.md, "Bot
+check"). Turnstile's script loads only when a rating is sent, and works under the page's strict cross-origin settings
+(the page stays cross-origin isolated). *Tested* on the throwaway-store site with Cloudflare's test keys, real clicks:
+always-pass -> "Saved", stored without the token; always-fail -> "Not saved", nothing queued. The test found an older
+fault, now fixed: after a refusal the button still said "Saved" and this browser kept the refused rating as its own; it
+now goes back to the last rating really saved. Checked directly with Cloudflare: a missing token is refused even by the
+test key. *Not yet live:* needs Skye's Turnstile widget (site key into `TS_KEY`; secret as the project's
+`TURNSTILE_SECRET`), then a deploy; `src/deploy_web.sh` refuses while the site key is unset. It does not make fake
+ratings impossible (a person, or a real browser driven by a program, can still rate), but a plain script cannot.
+
 ## Measuring mistakes made, so they are not repeated
 
 1. **The critic miscounted bar lines** (R8, 11-13). Positions read back from a written file were off by a hair, so

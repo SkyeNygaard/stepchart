@@ -929,7 +929,7 @@ function syncVideo(force){
 // Each sending carries a fresh token from Cloudflare's bot check (Turnstile), which functions/rate.js verifies, so a script
 // cannot post ratings. Its code is fetched from Cloudflare only when a rating is sent. Widget mode "Managed", shown only if
 // it needs a click (appearance "interaction-only"). On localhost: Cloudflare's always-pass test key.
-const TS_KEY = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? '1x00000000000000000000AA' : 'TS_KEY_HERE';
+const TS_KEY = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? '1x00000000000000000000AA' : '0x4AAAAAAGkjPMbzNeiSvIsa';
 let tsLoad = null;
 function botToken(){
   tsLoad = tsLoad || new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';

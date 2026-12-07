@@ -7180,6 +7180,56 @@ Skye: "Try 1" (the no-training step above).
 - **Cost:** about 25 minutes of the graphics chip for writing (62 songs x 3 draws about 5 min; videos 5 runs x 3.5 min),
   about 10 minutes of scoring. Under 1 GB kept (no audio). One job at a time; stops below 30 GB free (84 now).
 
+### Step 1 results (12-07, 10:50; `runs/queue117.log`)
+
+**What was learned: telling Smooth the official charts' "how often" made fast steps more common *and* the runs longer on
+slow songs, so the setting is not used and Smooth stays as it is.** 3 of 5 marks fail; bursts and the detector are
+unchanged. The setting did reach the writer (5 of 55 test songs' files changed in draw 0; most test songs are fast,
+where the official number is 0).
+
+Skye's 24 videos, 3 draws each, charts that have any step under a quarter beat after the one before (note values on our
+beat grid):
+
+| levels, tempo (charts) | official: charts with any, run in a row median / 90th pct | Smooth told 0: any, run, per 1000 steps | told official: any, run, per 1000 steps |
+|---|---|---|---|
+| 13-15, under 100 BPM (54) | (too few; 100-130 used) | 61%, 6 / 12, 8.2 | 81%, 8 / 25, 34.9 |
+| 13-15, 100-130 (72) | 36%, 2 / 3-4 | 50%, 3 / 12, 4.3 | 79%, 8 / 18, 30.8 |
+| 16-19, under 100 (72) | (none) | 64%, 12 / 14, 9.8 | 82%, 12 / 36, 30.9 |
+| 16-19, 100-130 (96) | (3 charts) | 68%, 6 / 16, 7.4 | 85%, 12 / 72, 72.7 |
+
+On the 62 arcade test songs, levels 13-15 at 130-160 BPM (21 charts), the one group with both a told number and human
+charts beside it: human 29% with any, runs 2 / 3; Smooth 38%, 2 / 3; told official 48%, 2 / 3. There it lands near the
+human charts; the trouble is the slow songs.
+
+| mark (fixed before the run) | result | |
+|---|---|---|
+| 1. runs, levels 13-15, videos under 130 BPM: median at most 3, 90th pct at most 6 | 8 / 25 and 8 / 18 (Smooth 6 / 12, 3 / 12) | **fail** |
+| 2. runs, levels 16-19, videos under 130 BPM: median at most 4 | 12 and 12 | **fail** |
+| 3. charts with any, levels 13-15 at 100-130 BPM: 18-72%; above 160 BPM at most 5% | 79%; above 160 25% (songs) and 36% (videos) | **fail** |
+| 4. bursts a minute, levels 13-15 on the 62 songs at most Flow's 4.5; videos level 13 at most 1.5 | 4.2; 1.2 (Smooth 4.0; 1.0) | pass |
+| 5. detector within 0.01 of Smooth, overlap within 0.005 (3 draws) | 0.722 against 0.719; 0.734 against 0.735 | pass |
+
+The "above 160 BPM" half of mark 3 could not be reached by this setting: the official number there is 0, the same as
+Smooth already gets, so those 25-36% are Smooth's own strays. That should have been checked before writing the mark.
+
+**Checked after the run (not a mark): the same in seconds**, in case our beat grid reads some slow videos at half their
+real tempo (then their "fast steps" would be ordinary 16ths). Longest run of steps each under 0.1 s after the one
+before, in every chart: official DDR levels 13-15 median 2, 90th pct 11 (724 charts, all tempos); videos under 130 BPM,
+Smooth 1 / 9, told official 4 / 16. Levels 16-19: official 16 / 52; Smooth 2 / 25, told official 6 / 46. The fast steps on
+the slow videos are 0.085-0.093 s apart (32nds at about 85-100 BPM). So in seconds too, telling the number made the runs
+longer, and Smooth told 0 is already about as long as official charts at levels 13-15.
+
+- **What it means (inferred):** the writer learned the number from all training charts, and most charts with a high
+  number are community charts, whose fast steps come in long streams, largely fast songs written at half tempo (see the
+  entry above). Told "some", on a song our grid calls slow, it writes what those charts do: long streams. The number
+  carries "how often" and "how long" together, so no choice of the number alone gives "often enough, but short".
+- **Correction to the entry above:** "Smooth still writes runs of 9-13 on slow songs" came from one draw. With 3 draws
+  it is 3-6 (median), 12 (90th pct) at levels 13-15. Still longer than official charts' 2 / 3-4 at 100-130 BPM, but less
+  so.
+- Of the outcomes written beforehand this is (b) and worse: the told number does not control run length, and raising it
+  lengthens the runs. **Smooth stays on the site as it is (told 0); `fill_fine` stays in writer.py, off unless asked
+  for.** Next, Skye's call: step 2, teach run length as a second told number (about 2.5 h of training), or leave it.
+
 ## Measuring mistakes made, so they are not repeated
 
 1. **The critic miscounted bar lines** (R8, 11-13). Positions read back from a written file were off by a hair, so

@@ -11,6 +11,7 @@ Drop in an audio or video file. On my Mac a 4-minute song gets all 19 levels in 
 - On held-out arcade songs, its steps line up with the official chart about as well as two different human charts of the same song line up with each other. That turned out to be a low bar.
 - A classifier can still tell its charts from human ones, and it has known weak spots (list below).
 - I built it over about three weeks with heavy help from an AI coding assistant.
+- Code (MIT licence): https://github.com/SkyeNygaard/stepchart. Trained models: https://huggingface.co/skyenyg/stepchart
 
 ## How it works
 

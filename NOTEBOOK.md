@@ -346,7 +346,7 @@ Pairs separated by "then" are E-M then H-C unless the row says otherwise.
 | 11-14 | Count a chart's level over the seconds that have music, not from its first step to its last | none reported | Before: two charts with nearly the same steps were labelled 6 and 11 | Adopted | R13 |
 | 11-14 | Library after the R14 defaults | 37 songs, uncut, bar model | Hardest level 7 / 12 / 18 (8 / 13 / 19 before); 10.1 charts per song; top chart's steps on a sound typically 86% (81%); 22% of songs with a stretch level (32%); 16% with long stretches of sound but no steps (22%) | Superseded | R14 |
 | 11-15 | Library after the R15 defaults | 37 full-length songs | Bar model: 10 / 13 / 18; 11.1 charts per song; top chart on a sound typically 80%; 30% of songs with a stretch level. Chooser: 9 / 14 / 19; 13.1 charts; 93%. More and harder charts, at the price of more steps where nothing audibly starts | Adopted (current) | R15 |
-| 11-16 | Website: rate a chart from the player (Skye asked for it, to collect ratings while playing). Not for me / OK / Fun, eight tags, a note -> POST `/rate` -> Cloudflare key-value space `RATINGS` | Local copy of the site (`wrangler pages dev`): a click stored a complete rating (2.8 kB for a 50 s song); seven kinds of request to the endpoint, six refused as they should be. Live: page has the box, a test rating stored and read back with `src/ratings_pull.sh`, then deleted | Live at stepchart.pages.dev since 9:42 am (commits `c5f4ce7`, `24f0ece`; only 2 of 53 site files changed). **Five stars since 9:52 am** (`0aaaf7a`; Skye: "5 stars ... labels underneath at 1, 3, 5"): 1 not for me, 3 OK, 5 fun, a click on a star sends it, every rating carries `scale: 5`; the local app's play pages got the same box (88 pages rewritten with `preview.write`, `songs/ratings.jsonl`), and `blindtest.py report` now compares star counts (it had been comparing words the pages never sent, so every pair would have come out a tie). Sends the chart, song details, play data, the version that wrote the chart and a hash of the audio - never the audio (Skye's choice). **The site's chart writer was deliberately left as it was** (Skye's choice): Friday's version, step-by-step rhythm, with the one-random-sequence bug; every rating records the commit and the weights' hashes, so they can be sorted later | Adopted | WEBSITE.md "Ratings" |
+| 11-16 | Website: rate a chart from the player (Skye asked for it, to collect ratings while playing). Not for me / OK / Fun, eight tags, a note -> POST `/rate` -> Cloudflare key-value space `RATINGS` | Local copy of the site (`wrangler pages dev`): a click stored a complete rating (2.8 kB for a 50 s song); seven kinds of request to the endpoint, six refused as they should be. Live: page has the box, a test rating stored and read back with `src/ratings_pull.sh`, then deleted | Live at stepchart.pages.dev since 9:42 am (commits `a462c92`, `baca24c`; only 2 of 53 site files changed). **Five stars since 9:52 am** (`f195848`; Skye: "5 stars ... labels underneath at 1, 3, 5"): 1 not for me, 3 OK, 5 fun, a click on a star sends it, every rating carries `scale: 5`; the local app's play pages got the same box (88 pages rewritten with `preview.write`, `songs/ratings.jsonl`), and `blindtest.py report` now compares star counts (it had been comparing words the pages never sent, so every pair would have come out a tie). Sends the chart, song details, play data, the version that wrote the chart and a hash of the audio - never the audio (Skye's choice). **The site's chart writer was deliberately left as it was** (Skye's choice): Friday's version, step-by-step rhythm, with the one-random-sequence bug; every rating records the commit and the weights' hashes, so they can be sorted later | Adopted | WEBSITE.md "Ratings" |
 | n.d. | Generated songs (with commercial audio) were committed to git until commit `fcb8250` | none | `songs/` is now ignored; the old commits still hold the audio and must be purged before the folder is pushed anywhere | Open | DNW |
 | n.d. | Decode every song ahead of time in the beat-tracking script | full data set | 29 GB of memory, swap, disk briefly full. Now 24 songs at a time (1.6 GB) | Rejected | DNW |
 | n.d. | Instrument-aware features on the website | none | Separating a song needs a GPU or a minute or two of CPU; the website cannot do it | Open | KL |
@@ -1924,7 +1924,7 @@ freeze lengths from h1) is not on the site.
   in the session scratchpad are in `research/scratch/` (seven of them were stale copies of `src/` files and of
   `web/worker.js` under the same names and were not kept: they would shadow the real ones); 8 scripts pointing at scratchpad paths now
   point at `web/` or `runs/` (`runs/kunta_parts.npz`, `runs/beats_cache.json`); timing songs in `runs/speedtest/`.
-- **Found in passing: no song had been saved in any browser since 11-14** (commit 7ff7e74). In `web/app.js`
+- **Found in passing: no song had been saved in any browser since 11-14** (commit 85b99ec). In `web/app.js`
   `tx()`, the line opening the storage transaction had been joined onto the end of a comment, so every save threw
   and every visitor saw "Storage blocked: songs not saved" (Skye's screenshot shows it). Split back onto its line.
 - **Progress no longer jumps between Timing and Steps** (Skye: "weird rendering ... going back and forth with
@@ -3035,10 +3035,10 @@ freeze lengths from h1) is not on the site.
   evaluation." Read as: Skye's ten songs were played on the browser site (localhost:8824, songs uploaded and
   generated in the page), not the previews page with ready-made charts - so what Skye heard is the site's older
   copy of the generator, rhythm network b5, push 2.0, filter on, no separated instruments. *To confirm with Skye.*
-  *Done:* commit 47e809a on a new branch `snapshot-2026-11-17` (everything; not pushed; models, data and
+  *Done:* commit f628644 on a new branch `snapshot-2026-11-17` (everything; not pushed; models, data and
   `runs/meta.json` are not in git). Cleanup happens on branch `cleanup` in `.worktrees/cleanup`, so the three
   queued jobs keep importing the untouched tree; it is merged when they end.
-  *Cleanup 1 (commit e861a5f): switched-off rules removed* - bars_keep / bars_keep_fair, bars_critic, the "aim" and
+  *Cleanup 1 (commit c383241): switched-off rules removed* - bars_keep / bars_keep_fair, bars_critic, the "aim" and
   mix-level inputs at generation, jack_bias, echo_copy, hold_temp / hold_fit / hold_fit_easy. 87 lines out.
   *Cleanup 2: the switch that did two jobs is split* - `honest` is the filter, `relabel` the renumbering (unset: as
   honest). `src/endtoend.py` now runs the filter as the site does, levels as asked; `honest=false` is the path of
@@ -3047,9 +3047,9 @@ freeze lengths from h1) is not on the site.
   app's path, the site's path) x (today's settings, the settings to be adopted), .sm files compared with those of
   the untouched tree.
 - **Cleanup, proofs and one change that is not neutral (11-17, 6:00 am).** `ident_cpu.py` against the untouched tree
-  (commit 47e809a): cleanup 1 (switched-off rules) and cleanup 2 (the switch split, the wide reach removed) each
+  (commit f628644): cleanup 1 (switched-off rules) and cleanup 2 (the switch split, the wide reach removed) each
   give 24 of 24 chart files identical - 3 test songs x test / test with the filter / the app's path / the site's
-  path x today's settings / the settings to adopt. Commits e861a5f and ea16d53 on branch `cleanup`.
+  path x today's settings / the settings to adopt. Commits c383241 and 6b63bab on branch `cleanup`.
   *Cleanup 3, the arrow network's density input as in its training* (steps a second from first step to last,
   instead of per second of music with confident moments) is **not** neutral, as expected - and it moves the jump
   count: over the same 24 files, jumps 1,447 -> 1,566 on the test path (+8%), 1,967 -> 2,161 on the site's path
@@ -4619,7 +4619,7 @@ freeze lengths from h1) is not on the site.
   its charts differ from the slow writer's as another seed's would (same procedure: Gumbel noise per half bar,
   most likely kept). `e2e_fill.py` takes `FAST=1` / `FAST=exact`; unset, it is unchanged. Clean timings (idle
   machine, a 2- and a 4-minute song) after f7's queue.
-- **Clean timings, idle machine (queue95, 21:09-21:11; processor, all 19 levels, the generator code of `f2a8867`,
+- **Clean timings, idle machine (queue95, 21:09-21:11; processor, all 19 levels, the generator code of `e028636`,
   i.e. without the unused chooser's load).**
 
   | seconds | 2-minute song (Dance Music test file, 118 s), slow / fast | King Kunta (235 s), slow / fast |
@@ -4650,7 +4650,7 @@ freeze lengths from h1) is not on the site.
   12,000). Also in its log: its listening layers' own step head ranks a step position above a stepless one 0.9878 of
   the time on 106,970 validation half bars, the timing network 0.9841 (f6: 0.9876) - f6 hears where steps go at least
   as well as the timing network does.
-- **f6 in the generator and on the local site (9:25-10:05 pm; merge `af1ab18`).** `src/writer.py` is the writer
+- **f6 in the generator and on the local site (9:25-10:05 pm; merge `e896f1f`).** `src/writer.py` is the writer
   (network definition, `load`, the per-half-bar inputs as `fill.pack_rows` makes them, the fast writer's kept work
   through `nets.unread` / `nets.step_through`, the rhythm stage of `e2e_fill.fill_rhythms`); three network requests,
   `fill_hear` (the song's half bars heard, once a song), `fill_enc` (a window, once per window and level),
@@ -4667,7 +4667,7 @@ freeze lengths from h1) is not on the site.
   levels and the same steps; with every network from ONNX Runtime too (step counts identical at all 19 levels).
   Download: 111.6 MB (fill_step 15.7 MB, fill_enc 8.4, fill_hear 0.3; the bar network b5 no longer shipped; before
   about 109). The cleanup branch was merged into the main folder (`snapshot-2026-11-17`, where Skye had committed the
-  website queue and cut tool as `fbd980b`, "f6 is good"); the local site rebuilt (`export_onnx.py`,
+  website queue and cut tool as `fd19abe`, "f6 is good"); the local site rebuilt (`export_onnx.py`,
   `vendor_web.py --working`; its last step, refreshing LICENSES.txt from the web, failed on a 404 - the old file stays).
   *Browser check (built-in browser, port 8824; f7 training beside it and the tab in the background, so no speed
   figure):* a song cut from Dance Music to its whole length went through the queue; 19 levels written by v3e / f6 /
@@ -5368,8 +5368,8 @@ freeze lengths from h1) is not on the site.
   0.255). **Closed:** loudness against the song as an input (this representation: one number per half bar into the
   song-wide layers). With plan D (0.69 readable from the listening layers) this is two tests saying the writer is
   not short of the information. The input is removed again: `src/writer.py`, `src/export_onnx.py` and
-  `research/scratch/fill.py` are back byte for byte to the code that wrote r5f10d102 (61550e9), so no identity run
-  is needed; `runs/f10e` stays on disk, unused; queue104.sh stays as the record (it needs d6d692e's code to re-run).
+  `research/scratch/fill.py` are back byte for byte to the code that wrote r5f10d102 (01f53a1), so no identity run
+  is needed; `runs/f10e` stays on disk, unused; queue104.sh stays as the record (it needs da1e102's code to re-run).
   *What it leaves (inferred, not shown):* the shortfall is in what training asks of the writer or in how writing runs
   (each half bar is chosen given the writer's own earlier half bars, never the human's), not in what it hears. Its
   charts also vary less in density across a song than human ones (spread 0.25-0.27 against 0.33) - the same shape
@@ -5588,8 +5588,8 @@ freeze lengths from h1) is not on the site.
       combined network with each part stopped at its own best round. Not worth running - even the arrows' best,
       1.054, misses a6s, so it could not replace any shipped part.
 - **Site rebuilt and deployed (11-19, ~11:45 pm; Skye: "Can you rebuild the website with the latest best code ... test
-  the in app browser and make sure everything runs in reasonable time").** Commit 8ee6691, live at stepchart.pages.dev.
-  - *What the live site ran until now:* commit 8482a32 of 11-14 (timing net v3, step-by-step rhythm, arrows a4).
+  the in app browser and make sure everything runs in reasonable time").** Commit 9388527, live at stepchart.pages.dev.
+  - *What the live site ran until now:* commit b85950e of 11-14 (timing net v3, step-by-step rhythm, arrows a4).
     `DEPLOY_HOLD.txt`, written by this session on 11-16 while the speed work was half done, had never been lifted.
     Now: small0 + f9t (`fill_ends` hearing) + a6s + h1, the same settings as `runs/meta.json`; every parity check of
     `export_onnx.py --half` passes (whole analysis identical with ONNX Runtime; arrows 0 of 484 / 437 steps differ).
@@ -5607,7 +5607,7 @@ freeze lengths from h1) is not on the site.
     killers levels 1-3 have 244 / 174 / 168. Recorded for f5/f6 on 11-17 (level 19 lighter than 18 in 4-6 of 8
     songs); never fixed. Across difficulties it is near human (2.1-3.1% of pairs against human 2.7%).
 - **The shipped code measured end to end (queue106; 11-19, ~11:45 pm; written before running).** *What:* today's
-  committed code (140cd04) with the site's settings (f9t, `fill_ends` hearing, a6s, h1, small0) writes the 62 validation
+  committed code (29b3e13) with the site's settings (f9t, `fill_ends` hearing, a6s, h1, small0) writes the 62 validation
   cut songs at the human charts' levels, seeds 0-2, `src/endtoend.py 62 val keep=true seed=k` - exactly the 11-18 run
   `f9t100` (queue100), which used the code before 11-19's deletions. Scored together with f9t100 on the same measures:
   judge (`judge_fair.py`), whole-chart critic (`c_pipe2`), overlap, and the measure table flagged AWAY where today's
@@ -5649,7 +5649,7 @@ freeze lengths from h1) is not on the site.
     (`fill_ends` "song", `hold_model` null with the arrow network's own lengths, `echo_mirror` 0, `ddr_intro`);
     `bars.py`'s training and drafting code and `halfbar.py` (the writer's training uses them); `intensity` and
     `stamina` (measures the tests read).
-  - *Checks:* six validation songs x six levels on the CPU (the rule tests' songs), committed code c512bc9 against the
+  - *Checks:* six validation songs x six levels on the CPU (the rule tests' songs), committed code f22f689 against the
     new code: identical .sm for all six; identical again with the 11 stale settings removed; with the mirror rule off
     all six differ (the check can see a change). The site's export (`export_onnx.py --half`, into a scratch copy): all
     19 parity checks pass. `vendor_web.py --working`: the Python copies import in the browser set-up and the manifest
@@ -5660,7 +5660,7 @@ freeze lengths from h1) is not on the site.
   - *Settings:* `runs/meta.json` still holds the 11 stale keys (`placer`, `rhythm`, `bars`, `bars_asks`, `bars_own`,
     `bars_guide`, `jump_bias`, `jack_bias`, `echo_copy`, `inst_bias`, `relabel`): the code before this change reads
     `meta["placer"]`, so removing them first would stop it. Remove them when this is merged. `stamina` stays (the
-    stamina measure reads it). **Done at the merge (b851ac3):** the 11 keys removed (backup `runs/meta_r27.json`). After merging with the
+    stamina measure reads it). **Done at the merge (2c3e76a):** the 11 keys removed (backup `runs/meta_r27.json`). After merging with the
     tempo-grid deletions, the six songs again: the two whose grid did not move (7, 27) give the same .sm as the
     cleanup branch; the four whose grid moved (by up to 5 ms, or 0.015 BPM) differ, as the grid change implies. The
     cleanup's worktree and the old `.worktrees/joint` (only links to `data`, `runs`, `.venv`) are removed, and the
@@ -5809,7 +5809,7 @@ freeze lengths from h1) is not on the site.
     closed, so the page ran in the background - the same caveat as 11-19): first run with the new models downloading,
     2-minute song 9.3 s; warm, **2-minute song 8.5 s** (levels 6.0 s), **5-minute song 18.0 s** (levels 12.3 s), all 19
     levels with arrows. f9t on 11-19: 7.1 s and 13.8 s, so +19% and +30%, inside the 1.5x set above.
-  - *Committed 048b762, deployed:* the live site serves that commit with f10d and `fill_refit` 0.05; the 60 s test beat
+  - *Committed a6b3d4b, deployed:* the live site serves that commit with f10d and `fill_refit` 0.05; the 60 s test beat
     gave 19 levels in 4.4 s (f9t 3.4 s), `128 BPM`. Pushed to GitHub (branch `snapshot-2026-11-17`) at Skye's word.
   - **Result of queue107 (09:56-10:16; `runs/queue107.log`): f10d on today's code scores the same as f10d before
     11-19's deletions.** Seed means, today / 11-19 (11-19's range): judge **0.742** / 0.735 (0.724-0.750); critic
@@ -6671,7 +6671,7 @@ afterwards (Skye's own song kept). Synthetic songs made in the page (a drum loop
   128 BPM, page memory 42 MB. Seeks to NaN, -5, 1e9, text; 40 play/pause pairs; 300 mashed keys; junk in every Options
   field: no error. Cut: no parts = button off; under half a second refused; a two-part cut kept the 95 BPM. Skye's video
   (i'm confident that i'm insecure): title cleaned, picture kept, video in step with the sound (40.49 s against 40.50 s).
-- **Broke, fixed (0b31e49, live):** two quick clicks on "Make with Steady" made two identical Steady songs, a third
+- **Broke, fixed (f67c3b3, live):** two quick clicks on "Make with Steady" made two identical Steady songs, a third
   click a third, all listed by Compare. Versions queued or being made now count as made and the button turns off on the
   first click; re-checked live: three clicks, one song.
 - **Not fixed, noted:** 30 s of white noise gets a full chart (Classic 84 steps at level 9, Steady 44; a real song of
@@ -6755,11 +6755,11 @@ Skye: "limit how often ratings can be sent, with one Cloudflare setting."
 Skye: "Worried about 3 maybe? How much of a problem do you think this is? Anything to do about 4? Can you give me link
 to test 5? I want arrows to default to bottom and use taps on phone. Fix 6" (3 = noise charted as music, 4 = endings,
 5 = phones, 6 = a refused rating was lost).
-- **Phones (live, bb134ef):** on a touch screen with no mouse, Reverse (targets at the bottom) is the default; taps were
+- **Phones (live, f734f2f):** on a touch screen with no mouse, Reverse (targets at the bottom) is the default; taps were
   already the input there (the lower four fifths of the screen, a quarter of its width per arrow). A phone that already
   stored options keeps them. Checked in the built-in browser at 375 x 812 as a phone: Reverse on, targets about 72% of
   the way down, arrows coming down to them.
-- **Ratings resend (live, bb134ef):** a rating that cannot be sent (offline, server error, over the limit) waits in the
+- **Ratings resend (live, f734f2f):** a rating that cannot be sent (offline, server error, over the limit) waits in the
   browser ("Not sent yet: it will go by itself in a minute") and goes again after a minute, when the browser comes back
   online, and on the next visit, oldest first; a refusal sending again cannot change (bad rating, too big) drops it.
   Checked on localhost with the rating call stubbed (the page's own call captured, nothing on the network): over the

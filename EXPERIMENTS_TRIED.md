@@ -1,7 +1,7 @@
 # What has been tried
 
 A catalogue of the experiments in `NOTEBOOK.md`, compiled on 2026-11-17 by a helper that read the whole notebook and
-the README. Line numbers refer to `NOTEBOOK.md` as of commit `6277037`; entries added later that day sit after line
+the README. Line numbers refer to `NOTEBOOK.md` as of commit `920eade`; entries added later that day sit after line
 3250 and shift what follows. Everything was measured in this project unless marked otherwise. Where the helper could
 not confirm something, it says so.
 

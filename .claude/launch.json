@@ -30,6 +30,14 @@
       "port": 8824
     },
     {
+      "name": "site-test",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "src/site_test.sh"
+      ],
+      "port": 8828
+    },
+    {
       "name": "song-previews",
       "runtimeExecutable": ".venv/bin/python",
       "runtimeArgs": [

@@ -124,10 +124,12 @@ Why: README, Results 16-18.
 ## Ratings from the site's player (2026-11-16)
 
 Under the level buttons in the player: "How was this chart?", five stars (1 = not for me, 3 = OK, 5 = fun, labelled under
-those three), eight tags, a note. A click on a star posts (tags and note are set before it; a second click is a second
-rating, and the latest per browser, song and level is the one to count)
+those three), eight tags, a note, and a Submit button (since 12-07; before, a click on a star posted at once) that posts
 to `/rate`, the site's only server code (`functions/rate.js`, a Pages Function; `wrangler.toml` binds the key-value space
-`RATINGS`, title "stepchart-ratings"). One entry per rating, key `r/<time>/<8 characters>`.
+`RATINGS`, title "stepchart-ratings"). A chart rated in this browser shows its rating again, and "Update rating" sends
+the changed one with the same id (time of its first sending + 12 random letters): key `r/<id>`, so it replaces the
+earlier entry. Pages older than 12-07 send no id: a new entry each time, key `r/<time>/<8 characters>`.
+Test the box against a throwaway store, never the real one: `sh src/site_test.sh` (launcher "site-test", port 8828).
 
 - **Sent** (`ratingOf` in `web/app.js`): rating (1-5, with `scale: 5`), tags, note; title, artist, length, tempo, the levels the song carries;
   the level played and that level's part of the `.sm`; how the play went (per cent, judgements, longest combo, seconds

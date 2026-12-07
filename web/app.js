@@ -302,7 +302,8 @@ function worker(m = genM){   // the chart maker for method m: the one running, o
   return genReady || (genReady = new Promise((ok, no) => {
   const fail = msg => { const e = new Error(msg); waiting.splice(0).forEach(w => w.no(e)); no(e); if (gen) gen.terminate(); gen = null; genReady = null;
     wstat('Error: ' + msg, null, true); };
-  const q = [oneThread && 'threads=1', m && 'method=' + encodeURIComponent(m)].filter(Boolean).join('&');
+  const T = +new URLSearchParams(location.search).get('threads') || 0;   // ?threads=N in the address: the chart maker on N threads (to measure)
+  const q = [oneThread ? 'threads=1' : T > 0 && 'threads=' + T, m && 'method=' + encodeURIComponent(m)].filter(Boolean).join('&');
   let me; try { me = gen = new Worker('worker.js' + (q && '?' + q)); } catch (e) { return fail(e.message); }
   // Loading talks every MB; 60 s of silence before 'ready' means the many-thread runtime hung: start over on one thread.
   const stuck = () => { if (gen !== me) return;   // (another method's worker has taken this one's place)
@@ -679,7 +680,8 @@ $('trimgo').onclick = () => { const s = TR.s, grid = [];
 // ---------------------------------------------------------------- the player
 const cv = $('c'), g = cv.getContext('2d');
 let W = 0, H = 0, dpr = 1;
-function fit(){ dpr = Math.max(1, devicePixelRatio || 1); W = innerWidth; H = innerHeight; cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+function fit(){ dpr = Math.min(2, Math.max(1, devicePixelRatio || 1));   // at most 2 canvas pixels per screen point: a 3x phone screen has 2.25 times the pixels to fill for little visible gain
+  W = innerWidth; H = innerHeight; cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
 addEventListener('resize', fit); fit();
 cv.addEventListener('click', () => { if (dragged){ dragged = false; return; } if (performance.now() - tapAt < 600) return; if (cur && buf) src ? pause() : play(); });   // as Space (and the only way on a touch screen)
 // Drag to seek (Options, off by default): press on the progress bar along the top (drawn thicker) and move: the song
@@ -735,7 +737,7 @@ function diffButtons(){   // every level the song carries: a written one switche
   const have = writtenOf(song);
   $('diffs').replaceChildren(...song.levels.map(l => { const b = block(l, have); b.innerHTML = `<b>${l.level}</b>`;
     b.classList.toggle('busy', pend.has(song.id + ':' + l.level)); b.classList.toggle('on', !!cur && cur.meter == l.level); b.onclick = () => chooseLevel(l.level); return b; })); }
-function pick(ch){ cur = ch; wantLevel = ch.meter; diffButtons(); store.set('level', ch.meter); reset();
+function pick(ch){ cur = ch; wantLevel = ch.meter; diffButtons(); store.set('level', ch.meter); reset(); rateBox();
   $('ssub').textContent = `${song.artist} · ${(D.bpm || '').replace(/ \(.*\)$/, '')}`; }   // (drops "(tempo follows the song)")
 function chooseLevel(lv){ const s = song, ch = D && D.charts.find(c => c.meter == lv), k = s.id + ':' + lv; wantLevel = lv;
   if (ch) return pick(ch);
@@ -763,7 +765,7 @@ async function open(id, level){   // the player on this song, at `level` or the 
   $('home').hidden = true; $('stage').hidden = false; if (document.activeElement) document.activeElement.blur();
   showTitle(); $('b-cmp').hidden = METHODS.length < 2 || versions(s).length < 2;
   const want = level == null ? store.get('level', 5) : level;
-  if (D && D.charts.length) pick(D.charts.reduce((a, b) => Math.abs(b.meter - want) < Math.abs(a.meter - want) ? b : a)); else { diffButtons(); loadMsg = ''; }
+  if (D && D.charts.length) pick(D.charts.reduce((a, b) => Math.abs(b.meter - want) < Math.abs(a.meter - want) ? b : a)); else { diffButtons(); loadMsg = ''; rateBox(); }
   showVideo(null);
   try { const f = await audioOf(id); if (tok != openTok) return id; if (s.video) showVideo(f);
     ac = ac || new AudioContext(); const b = await soundOf(f, s.file, ac.sampleRate); if (tok == openTok) buf = b; }
@@ -778,21 +780,59 @@ function hit(c, t){ let best = -1, bd = 1e9;
   if (best < 0 || bd > 0.18) return;
   const w = WINS.find(x => bd <= x[0]); st[best] = 1; errs.push(t - N[best][0]); judge(w[1], w[2], w[3], w[3] >= 2, c);
   if (N[best][3] > N[best][0]) holds.push({i: best, c, end: N[best][3], let: null}); }
-function shape(){ g.beginPath(); g.moveTo(0, 28); g.lineTo(-26, 2); g.lineTo(-11, 2); g.lineTo(-11, -26); g.lineTo(11, -26); g.lineTo(11, 2); g.lineTo(26, 2); g.closePath(); }
-function arrow(x, y, rot, cols, alpha){ g.save(); g.translate(x, y); g.rotate(rot); g.globalAlpha = alpha; shape();
-  const gr = g.createLinearGradient(0, -26, 0, 28); gr.addColorStop(0, cols[0]); gr.addColorStop(1, cols[1]); g.fillStyle = gr; g.fill();
-  g.lineJoin = 'round'; g.lineWidth = 3.5; g.strokeStyle = '#0d0f14'; g.stroke(); g.lineWidth = 1.2; g.strokeStyle = 'rgba(255,255,255,.75)'; g.stroke(); g.restore(); }
-function receptor(c, y, lit){ g.save(); g.translate(COLS[c], y); g.rotate(ROT[c]); const k = lit ? 0.93 : 1; g.scale(k, k); shape();
-  g.fillStyle = lit ? 'rgba(255,255,255,.22)' : 'rgba(255,255,255,.06)'; g.fill(); g.lineJoin = 'round'; g.lineWidth = 2.5; g.strokeStyle = lit ? '#ffffff' : '#8a92a8'; g.stroke(); g.restore(); }
-// canvas text in the page's type (heavy capitals) with a dark edge, so it reads over any video
-function text(s, y, size, color, alpha, x = 0, align = 'center'){ g.save(); g.globalAlpha = alpha == null ? 1 : alpha; g.font = `700 ${size}px "Chakra Petch", system-ui`; g.textAlign = align;
-  g.lineJoin = 'round'; g.lineWidth = size / 5; g.strokeStyle = 'rgba(0,0,0,.8)'; g.strokeText(s, x, y); g.fillStyle = color; g.fillText(s, x, y); g.restore(); }
+// Arrows, targets and words are each drawn once into a small picture at the screen's scale, then copied every frame: a
+// phone is slow at gradients, outlines and glows (the judgment's glow alone held a phone near 10 frames a second, 12-04).
+// sprite(key, make): make(scale) paints one and returns {c: canvas, w, h: its size in the current units, ox, oy: where
+// the drawing's origin sits in it}; kept per key and scale (device pixels per unit, in half steps).
+const SPR = new Map();
+document.fonts && document.fonts.addEventListener('loadingdone', () => SPR.clear());   // words painted before the page's font arrived
+function sprite(key, make){ const sc = Math.ceil(g.getTransform().a * 2) / 2, k = key + '@' + sc; let sp = SPR.get(k);
+  if (!sp){ if (SPR.size > 400) SPR.clear(); SPR.set(k, sp = make(sc)); } return sp; }
+function canvasOf(w, h, sc, ox, oy){ const c = document.createElement('canvas'); c.width = Math.ceil(w * sc); c.height = Math.ceil(h * sc);
+  const x = c.getContext('2d'); x.scale(sc, sc); x.translate(ox, oy); return [c, x]; }
+const blit = (sp, x, y) => g.drawImage(sp.c, x - sp.ox, y - sp.oy, sp.w, sp.h);
+function shape(x){ x.beginPath(); x.moveTo(0, 28); x.lineTo(-26, 2); x.lineTo(-11, 2); x.lineTo(-11, -26); x.lineTo(11, -26); x.lineTo(11, 2); x.lineTo(26, 2); x.closePath(); }
+function arrow(X, Y, rot, cols, alpha){ g.globalAlpha = alpha;
+  blit(sprite(`a${cols}${rot}`, sc => { const [c, x] = canvasOf(64, 64, sc, 32, 32); x.rotate(rot); shape(x);
+    const gr = x.createLinearGradient(0, -26, 0, 28); gr.addColorStop(0, cols[0]); gr.addColorStop(1, cols[1]); x.fillStyle = gr; x.fill();
+    x.lineJoin = 'round'; x.lineWidth = 3.5; x.strokeStyle = '#0d0f14'; x.stroke(); x.lineWidth = 1.2; x.strokeStyle = 'rgba(255,255,255,.75)'; x.stroke();
+    return {c, w: 64, h: 64, ox: 32, oy: 32}; }), X, Y); g.globalAlpha = 1; }
+function receptor(c, y, lit){
+  blit(sprite(`r${c}${lit}`, sc => { const [cn, x] = canvasOf(64, 64, sc, 32, 32); x.rotate(ROT[c]); const k = lit ? 0.93 : 1; x.scale(k, k); shape(x);
+    x.fillStyle = lit ? 'rgba(255,255,255,.22)' : 'rgba(255,255,255,.06)'; x.fill(); x.lineJoin = 'round'; x.lineWidth = 2.5; x.strokeStyle = lit ? '#ffffff' : '#8a92a8'; x.stroke();
+    return {c: cn, w: 64, h: 64, ox: 32, oy: 32}; }), COLS[c], y); }
+// canvas text in the page's type (heavy capitals) with a dark edge, so it reads over any video; a glow set by the caller
+// (shadowBlur, shadowColor) is painted into the word's picture
+function text(s, y, size, color, alpha, x = 0, align = 'center'){ s = String(s);
+  const blur = g.shadowBlur, glow = blur ? g.shadowColor : '', font = `700 ${size}px "Chakra Petch", system-ui`;
+  const sp = sprite(`t${s}|${size}|${color}|${glow}|${blur}|${align}`, sc => {
+    const m = size / 10 + 2 + (blur ? 1.5 * blur / sc : 0), probe = canvasOf(1, 1, 1, 0, 0)[1]; probe.font = font;
+    const tw = probe.measureText(s).width, w = tw + 2 * m, h = 1.3 * size + 2 * m, [c, q] = canvasOf(w, h, sc, 0, 0);
+    q.font = font; q.lineJoin = 'round'; q.lineWidth = size / 5; q.strokeStyle = 'rgba(0,0,0,.8)'; if (blur){ q.shadowColor = glow; q.shadowBlur = blur; }
+    q.strokeText(s, m, size + m); q.fillStyle = color; q.fillText(s, m, size + m);
+    return {c, w, h, ox: m + (align == 'left' ? 0 : align == 'right' ? tw : tw / 2), oy: size + m}; });
+  const a0 = g.globalAlpha; g.globalAlpha = alpha == null ? 1 : alpha; g.shadowBlur = 0; blit(sp, x, y); g.globalAlpha = a0; g.shadowBlur = blur; }
 function keycap(s, cx, y, size = 12){ g.save(); g.font = `700 ${size}px "Chakra Petch", system-ui`; const w = Math.max(2.2 * size, g.measureText(s).width + 1.2 * size), h = 1.9 * size;
   g.fillStyle = '#181a2b'; g.strokeStyle = '#3d4168'; g.lineWidth = 1.5; g.beginPath(); g.roundRect(cx - w / 2, y - 0.75 * h, w, h, 4); g.fill(); g.stroke();
   g.fillStyle = '#fff'; g.textAlign = 'center'; g.fillText(s, cx, y); g.restore(); }
 const GRADEC = {AAA: '#3fe0ff', AA: '#ffd21f', A: '#3dff7a', B: '#6aa5ff', C: '#c0c0c0', D: '#ff5470'};
+// How fast the player draws: ddr.perf() gives frames a second and the drawing's own milliseconds over the last 2 s;
+// "?fps" in the address shows them in the corner (to check a phone).
+const PERF = {at: [], ms: []}, SHOWFPS = new URLSearchParams(location.search).has('fps');
+function perf(){ const n = PERF.at.length, s = [...PERF.ms].sort((a, b) => a - b);
+  return n < 2 ? null : {fps: +((n - 1) / ((PERF.at[n - 1] - PERF.at[0]) / 1000)).toFixed(1), ms: +(s.reduce((a, b) => a + b, 0) / n).toFixed(2), p95: +s[Math.floor(0.95 * (n - 1))].toFixed(2), canvas: [cv.width, cv.height]}; }
 function frame(){
   requestAnimationFrame(frame);
+  const a = performance.now(); draw(); PERF.at.push(a); PERF.ms.push(performance.now() - a);
+  while (a - PERF.at[0] > 2000){ PERF.at.shift(); PERF.ms.shift(); }
+  if (SHOWFPS && !$('stage').hidden){ const p = perf(); if (p){ g.setTransform(dpr, 0, 0, dpr, 0, 0); g.font = '12px system-ui'; g.fillStyle = '#7dff9a'; g.textAlign = 'left'; g.fillText(`${p.fps} fps  ${p.ms} ms`, 6, 20); } } }
+// ddr.bench(n): draw the current frame n times, each finished on the canvas (the one-pixel read forces the drawing to
+// happen now, as a screen refresh would), and give the milliseconds per frame: drawing cost without the browser's frame pacing.
+function bench(n = 200, judged = false){   // judged: as mid-song for a player, a judgment showing and a combo
+  const keep = {engaged, combo, flash}, a = performance.now();
+  for (let i = 0; i < n; i++){ if (judged){ engaged = true; combo = 120; flash = {name: 'PERFECT', color: '#ffe680', t: performance.now() - 60}; } draw(); g.getImageData(0, 0, 1, 1); }
+  ({engaged, combo, flash} = keep); return +((performance.now() - a) / n).toFixed(3); }
+function draw(){
   pollPads();
   if ($('stage').hidden) return;
   const now = performance.now(), raw = songTime(now), t = raw - opt.offset / 1000, B = D ? D.beats : [];
@@ -880,14 +920,33 @@ function syncVideo(force){
   if (force || Math.abs(drift) > 0.04) jump(); }
 
 // ---------------------------------------------------------------- rating: what the visitor thought of this chart -> POST /rate (functions/rate.js)
-// One to five stars (1 not for me, 3 OK, 5 fun); a click on a star sends it, with any tags and note set before the click.
+// One to five stars (1 not for me, 3 OK, 5 fun), any tags and a note; the Submit button sends them. A chart rated in this
+// browser shows its rating again when it is opened, and Update sends the changed one under the same name (id: the time
+// of the first sending and 12 random letters), which the server keeps in place of the earlier one (functions/rate.js).
 // Sent with the rating: the chart as played (its part of the .sm), the song's title, artist, length and tempo, how the play
 // went, the player's options, which chart writer this page runs, a random name for this browser, and a fingerprint (SHA-256)
 // of the audio file so the same song can be recognised. Never the audio. The stars are also kept in this browser (myRatings).
 const TAGS = ['too sparse', 'too dense', 'off the beat', 'awkward arrows', 'repetitive', 'too many jumps', 'too many holds', 'great patterns'];
-const RNOTE = 'A click on a star sends your rating with this chart and the song\u2019s title and artist.';
-$('tags').append(...TAGS.map(t => { const b = document.createElement('button'); b.textContent = t; b.onclick = () => b.classList.toggle('on'); return b; }));
-$('rmsg').textContent = RNOTE;
+const RNOTE = 'Choose stars, then Submit. Your rating goes with this chart and the song\u2019s title and artist.';
+let stars = 0, sentAs = null;   // the stars chosen; this chart's rating as last sent from this browser (myRatings), or null
+const tagEls = () => [...$('tags').children], starEls = () => [...$('stars').children];
+const chosen = () => [stars, tagEls().filter(b => b.classList.contains('on')).map(b => b.textContent), $('note').value.trim()];
+function showStars(n){ stars = n; starEls().forEach((b, i) => { b.classList.toggle('on', i < n); b.setAttribute('aria-pressed', i < n); }); }
+function rateState(msg){   // Submit: off until a star is chosen; once sent, "Saved" and off until something is changed, then "Update"
+  const same = !!sentAs && JSON.stringify(chosen()) == JSON.stringify([sentAs.rating, sentAs.tags || [], sentAs.note || '']);
+  $('rsend').textContent = !sentAs ? 'Submit rating' : same ? 'Saved' : 'Update rating'; $('rsend').disabled = !stars || same;
+  if (msg == null && sentAs) msg = same ? `You gave this chart ${sentAs.rating} of 5.` : `Press Update to replace your earlier ${sentAs.rating} of 5.`;
+  if (msg != null) $('rmsg').textContent = msg; }
+function rateBox(){   // the box for the chart on screen: empty, or showing what this browser sent for it
+  sentAs = song && cur && myRatings().find(r => r.id == song.id && r.level == cur.meter) || null;
+  showStars(sentAs ? sentAs.rating : 0); const on = new Set(sentAs && sentAs.tags || []);
+  tagEls().forEach(b => b.classList.toggle('on', on.has(b.textContent))); $('note').value = sentAs && sentAs.note || '';
+  rateState(sentAs ? `You gave this chart ${sentAs.rating} of 5. Change anything and press Update to replace it.` : RNOTE); }
+$('tags').append(...TAGS.map(t => { const b = document.createElement('button'); b.textContent = t; b.onclick = () => { b.classList.toggle('on'); rateState(); }; return b; }));
+starEls().forEach(b => b.onclick = () => { showStars(+b.dataset.r); rateState(); });
+$('note').oninput = () => rateState();
+$('rsend').onclick = () => { if (song && cur && stars) rate(stars); };
+rateBox();
 const smOf = (sm, meter) => { const [head, ...charts] = sm.split('#NOTES:'), c = charts.find(x => +x.split(':')[3] == meter); return c ? head + '#NOTES:' + c : ''; };   // the .sm with one level's chart
 const hex = async blob => [...new Uint8Array(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer()))].map(x => x.toString(16).padStart(2, '0')).join('');
 const writers = {}, getj = u => fetch(u, {cache: 'no-cache'}).then(r => r.json());
@@ -906,18 +965,23 @@ function ratingOf(r){   // everything about the chart on screen and how its play
     played: engaged ? {percent: judged ? +(100 * pts / (3 * judged)).toFixed(1) : null, judged, of: total, counts, max_combo: maxCombo, heard_s: Math.round(Math.max(0, songTime())),
                        late_ms: mean == null ? null : Math.round(1000 * mean)} : null,
     options: {...opt}, rater: store.get('rater') || (r => (store.set('rater', r), r))(Math.random().toString(36).slice(2, 10)), page: location.host}; }
+const rid = () => new Date().toISOString() + '/' + [...crypto.getRandomValues(new Uint8Array(12))].map(x => 'abcdefghijklmnopqrstuvwxyz0123456789'[x % 36]).join('');
 async function rate(r){
-  const s = song, body = ratingOf(r), say = t => { $('rmsg').textContent = t; clearTimeout(say.t); say.t = setTimeout(() => $('rmsg').textContent = RNOTE, 5000); };
+  const s = song, body = ratingOf(r), old = myRatings().find(x => x.id == s.id && x.level == body.level), here = () => song === s && cur && cur.meter == body.level;
+  body.id = old && old.rid || rid();   // the same name as this chart's earlier rating: the server replaces it
+  const say = t => { if (here()) rateState(t); };
   // kept here too, whether or not it can be sent (the latest for a chart counts); a hidden method shows from now on
-  store.set('ratings', [...myRatings().filter(x => x.id != s.id || x.level != body.level), {id: s.id, method: mOf(s) || DEFM, rating: r, title: s.title, level: body.level, when: new Date().toISOString()}]);
+  const kept = {id: s.id, method: mOf(s) || DEFM, rating: r, title: s.title, level: body.level, when: new Date().toISOString(), rid: body.id, tags: body.tags, note: body.note};
+  store.set('ratings', [...myRatings().filter(x => x.id != s.id || x.level != body.level), kept]);
+  if (here()) sentAs = kept;
+  store.set('unsent', store.get('unsent', []).filter(b => b.id != body.id));   // an older version of this rating still waiting: this one replaces it
   if (s.hide){ delete s.hide; put(s).catch(() => {}); if (song === s) showTitle(); }
-  $('rmsg').textContent = 'Sending';
+  say('Sending');
   try {
     if (!s.sha){ s.sha = await audioOf(s.id).then(hex).catch(() => ''); if (s.sha) put(s).catch(() => {}); }   // once per song (the file is read whole)
     Object.assign(body, {sha256: s.sha || null, writer: await writerOf(s)});
     await post(body);
-    [...$('tags').children].forEach(b => b.classList.remove('on')); $('note').value = ''; say(`Saved: ${r} of 5, thank you`);
-    [...$('stars').children].forEach((b, i) => b.classList.toggle('on', i < r)); setTimeout(() => [...$('stars').children].forEach(b => b.classList.remove('on')), 5000);   // the stars given stay lit a moment
+    say(`Saved: ${r} of 5, thank you. Change anything and press Update to replace it.`);
   } catch (e) { if (e.again === false) return say('Not saved: the server refused it');
     store.set('unsent', [...store.get('unsent', []), body]); setTimeout(resend, 60000);
     say('Not sent yet: it will go by itself ' + (navigator.onLine === false ? 'when you are back online' : 'in a minute')); } }
@@ -930,10 +994,10 @@ async function post(b){
 let resending = false;
 async function resend(){ if (resending) return; resending = true;   // oldest first; stops at the first that still cannot go
   try { for (let q; (q = store.get('unsent', [])).length; store.set('unsent', store.get('unsent', []).slice(1)))
-    try { await post(q[0]); } catch (e) { if (e.again !== false){ setTimeout(resend, 60000); break; } } }
+    try { await post(q[0]); if (sentAs && q[0].id && q[0].id == sentAs.rid) rateState(`Sent now: ${q[0].rating} of 5.`); }
+    catch (e) { if (e.again !== false){ setTimeout(resend, 60000); break; } } }
   finally { resending = false; } }
 addEventListener('online', resend); resend();
-document.querySelectorAll('#rate [data-r]').forEach(b => b.onclick = () => { if (song && cur) rate(+b.dataset.r); });
 
 // ---------------------------------------------------------------- for automation and testing
 function state(){ const on = !vid.hidden && !!vid.src;
@@ -978,9 +1042,10 @@ async function check(){   // self-check of the pure helpers: ddr.check() -> 'ok'
   eq([jr.length, r4(jr[400]), r4(jr[800]), r4(jr[1200])], [1600, 0.2, 0.45, 0.7], 'joinParts: where each part comes from, half of each at the join');
   eq([jf[0], jf[60], r4(jf[760]), r4(jf[800]), r4(jf[840])], [0.5, 1, 1, 1, 1], 'joinParts: the crossfade adds up to one');
   return 'ok'; }
-window.ddr = {makeFromFile, list, open, exportZip, setAuto, state, seek, check, readZip, timing, ratingOf, levels: () => (current() || {}).levels,
+window.ddr = {makeFromFile, list, open, exportZip, setAuto, state, seek, check, readZip, timing, ratingOf, perf, bench, del, levels: () => (current() || {}).levels,
   methods: async () => (await mload, METHODS), setMethod: async id => (await mload, setMethod(id)), another, compare: async (id, level) => sideBySide(await getSong(id), level),
   write: async lv => { const s = await write(current(), lv); if (song === s){ setChart(s.chart); diffButtons(); } return writtenOf(s); }};
 
 showOpts(); refresh(); frame();
+if (new URLSearchParams(location.search).has('bench')) import('./bench.js');   // ?bench: time the player on this device (web/bench.js)
 mload.then(() => { if (!PHONE) worker(METHODS.length ? method : null).catch(() => {}); });   // loads while the visitor chooses a file; a phone, only once a file is chosen

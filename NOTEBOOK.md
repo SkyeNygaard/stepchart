@@ -7070,6 +7070,49 @@ too-close pairs across a join 1.1 -> 0.2 per 100 half bars; in charts that still
   picker's list holds Smooth, and f16's files and the page's Python are byte-for-byte the tested ones. Not checked: a
   phone, and whether Smooth feels better (Skye's play).
 
+## Phone speed, and a rating that can be changed (12-07)
+
+Skye: "Can you work hard to speed up phone runtime? ... Can you play test the rating screen? Add a submit button that
+overrides previous rating if they change things, don't rely on clicking the star to submit."
+
+- **A way to measure on any phone: `?bench`** (`web/bench.js`, loaded only with that in the address). It makes a 70 s drum
+  loop in the page (140 BPM), writes its charts, opens levels 12 and 17 twenty seconds in, draws that frame again and
+  again as mid-song for a player (a judgment showing, a combo; `ddr.bench(n, true)`, each frame finished on the canvas
+  by a one-pixel read), shows milliseconds per frame and the song's writing time by stage, then deletes the test song.
+  Nothing is sent. `?fps` shows frames a second in the corner while playing (`ddr.perf()`). The built-in browser pane
+  cannot time frames (it slows a page it does not show), so drawing is timed this way.
+- **Drawing, before and after (observed; iPhone Air simulator's Safari on this Mac, and Chrome at phone size):**
+  | | Safari (simulator) level 12 / 17 | Chrome level 12 / 17 |
+  |---|---|---|
+  | before (canvas 1260x2238 at 3x) | 2.48 / 3.50 ms | 0.72 / 1.01 ms (2x) |
+  | after | 0.77 / 1.14 ms; again 0.88 / 1.41 | |
+  Two changes (`web/app.js`, "the player"): arrows, targets and words are drawn once into small pictures at the screen's
+  scale and copied each frame (they were redrawn with gradients, two outlines and, for the judgment and the grade, a
+  glow every frame); the canvas has at most 2 pixels per screen point (a 3x phone screen had 2.25 times the pixels).
+  Old and new frames side by side at phone size look the same (arrows, targets, PAUSED and its key labels).
+  *What this does not show:* the simulator runs on this Mac's processor, so a real phone is slower, and Skye's 10 frames
+  a second (12-04) was never measured; whether the glow was its cause is inferred. **Check on the phone:**
+  https://stepchart.pages.dev/?bench after the deploy (under 16.7 ms a frame is 60 frames a second).
+- **Writing a song is the slower part on a phone (observed, simulator):** the 70 s test song took 37.3 s the first time
+  (models downloaded), 20-21 s after; ready 2.5 s, steps written by 14.9 s, arrows by 20.0 s (8 threads). Chrome on this
+  Mac: about 6 s. On one thread instead of 8 (`?threads=1`, now passed to the chart maker for measuring): 25.2 s, steps
+  by 18.9 s, so threads already help and are not the gap; Safari runs the chart maker's code (Python under Pyodide, the
+  networks under ONNX Runtime) about 3 times slower than Chrome on the same Mac. *Not done:* which of the two takes the
+  time in Safari; that is the next thing to measure before changing anything (per-call cost of the many small network
+  calls is the first suspect).
+- **Rating box (`web/app.js` "rating", `web/index.html`, `functions/rate.js`):** a star now only chooses; the Submit
+  button sends stars, tags and note. Once sent, the box keeps showing them, the button reads "Saved" and turns into
+  "Update rating" when anything changes; opening that chart again (another level, a reload) shows what was sent. Update
+  sends the rating again with the same id (time of the first sending + 12 random letters) and the server stores it under
+  `r/<id>`, replacing the earlier one; keys still sort by first sending. A rating waiting to be sent (offline, over the
+  limit) is replaced in the queue by a newer version of itself. Pages older than this send no id: kept as before.
+  *Play-tested* with real clicks on a local copy whose ratings go to a throwaway store on this disk (`src/site_test.sh`,
+  launcher "site-test", port 8828; the "site" launcher writes to the REAL store): submit 4 stars + tag + note -> one
+  entry; change to 2 + new note, Update -> still one entry, now 2; reload and level switch show the saved rating; another
+  level starts empty; offline (the page's own call blocked, the block dry-run first) twice -> one waiting rating, the
+  newer, sent when back online ("Sent now: 1 of 5"); the server keeps an old-style rating with no id, refuses a malformed
+  id (400) and another site's page (403). Phone-size layout checked.
+
 ## Measuring mistakes made, so they are not repeated
 
 1. **The critic miscounted bar lines** (R8, 11-13). Positions read back from a written file were off by a hair, so

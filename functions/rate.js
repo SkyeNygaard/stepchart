@@ -12,7 +12,11 @@ export async function onRequestPost({ request, env }) {
   let b;
   try { b = JSON.parse(await request.text()); } catch (e) { return no(400); }
   if (!b || typeof b != 'object' || Array.isArray(b) || ![1, 2, 3, 4, 5].includes(b.rating) || typeof b.sm != 'string') return no(400);
+  // A rating sent again with the same id (the page's Update, or a resend) replaces the earlier one: the id is the time it was
+  // first sent and 12 random letters, so keys still sort by first sending and nobody can guess another's. Without one (pages
+  // older than 12-07): a new key, as before.
+  if (b.id != null && !(typeof b.id == 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z\/[a-z0-9]{12}$/.test(b.id))) return no(400);
   const when = new Date().toISOString();
-  await env.RATINGS.put(`r/${when}/${crypto.randomUUID().slice(0, 8)}`, JSON.stringify({ ...b, when }));
+  await env.RATINGS.put(b.id ? `r/${b.id}` : `r/${when}/${crypto.randomUUID().slice(0, 8)}`, JSON.stringify({ ...b, when }));
   return Response.json({ ok: true });
 }

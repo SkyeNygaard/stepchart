@@ -4,6 +4,9 @@ Give it an audio file; it writes a StepMania song folder of 4-panel dance charts
 the hardest level the song can honestly carry (at most 19; a sparse song stops earlier) — plus a `play.html` you can
 play in a browser with the arrow keys or W A S D.
 
+**Try it without installing anything: https://stepchart.pages.dev** (it runs in your browser; your audio stays on your
+device). The code is under the MIT licence (`LICENSE`).
+
 **The app (drag and drop, play, check sync):**
 
 ```bash

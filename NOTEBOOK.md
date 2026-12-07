@@ -7112,6 +7112,30 @@ overrides previous rating if they change things, don't rely on clicking the star
   level starts empty; offline (the page's own call blocked, the block dry-run first) twice -> one waiting rating, the
   newer, sent when back online ("Sent now: 1 of 5"); the server keeps an old-style rating with no id, refuses a malformed
   id (400) and another site's page (403). Phone-size layout checked.
+- **Deployed 12-07** (Skye: "Yes, deploy it"; `runs/deploy_2026-12-07.log`): the public page, player code, `bench.js`,
+  worker and every Python file are byte-for-byte the tested ones. Not checked: a real phone (`?bench` there is Skye's).
+
+## Steps closer than a 16th: what human charts do, by tempo (12-07)
+
+Skye (12-07): "I do sometimes want steps closer than 16th note, but mostly on slower songs, and I don't want too many in a
+row, I want to reflect reality seen in high level songs in data." `research/scratch/fine_reality.py` (stored data and
+stored charts only). Steady-tempo single charts; "in a row" = the longest run of consecutive steps each under a quarter
+beat after the one before. *Observed:*
+- **Official DDR (arcade + home) charts:** mostly on slower songs and in short runs. Levels 13-15: 36% of charts at
+  100-130 BPM, 12% at 130-160, under 1% above 160; runs median 2, 90th percentile 3-4. Levels 16-19: 56% at 130-160
+  (32 charts; runs 4, 90th pct 27), 12% above 160. Levels 8-12: 9% under 100 BPM, 3% at 100-130, near 0 above.
+  Gaps 0.06-0.12 s. Fewer than 20 official charts under 100 BPM at levels 13+: no figure there.
+- **Community charts** (most of the training data): far more, and in long runs at levels 13+ (median 20-24 in a row at
+  100-160 BPM; levels 16-19 at 130-160: median 224). *Inferred:* largely fast songs written at half tempo, so their
+  16th streams read as 32nds; in seconds the gaps (0.07 s) are ordinary 16ths at about 210 BPM.
+- **The writers on Skye's 24 videos** (many slow): Flow writes them in every level 13-15 chart under 100 BPM, runs 12
+  (90th pct 27); levels 16-19 under 100 BPM, runs 76. Smooth (told "none") halves how many charts have any, but those
+  that do still run 9-13 in a row (levels 13-15, under 100 BPM) and 12-15 (16-19). On the 62 arcade validation songs
+  (mostly 130+ BPM) both are near the official charts.
+- **What it means:** the mismatch with what Skye asked for is run length on slow songs, which Smooth's told number
+  (how many half bars hold one) does not carry. Proposed, not run: (1) no training: tell Smooth a number drawn from
+  official charts of the same tempo and level instead of 0, and measure runs and bursts on the videos and the 62 songs;
+  (2) only if runs stay long: retrain with the run length as a second told number (about 2.5 h of GPU).
 
 ## Measuring mistakes made, so they are not repeated
 

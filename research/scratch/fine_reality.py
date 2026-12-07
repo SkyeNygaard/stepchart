@@ -4,7 +4,9 @@ arcade + home, community, ITG), song tempo and level: how many charts have steps
 beat after the step before), how many per 1000 steps, how many come in a row, how fast they are in seconds, and the number
 f16 is told (the square root of the share of stepped half bars that hold one). Steady-tempo single charts only (no tempo
 changes or stops), all splits except "copy". Reads data/index.pkl only.
-  python research/scratch/fine_reality.py"""
+  python research/scratch/fine_reality.py                 the tables (humans, then writers f14 f16)
+  python research/scratch/fine_reality.py writers f16 f16t  the writers' table for these
+  python research/scratch/fine_reality.py target          runs/meta_f16t.json = f16 + "fill_fine" (NOTEBOOK 12-07 "Step 1")"""
 import pickle, numpy as np
 
 FAM = {"ddr_ac": "DDR", "ddr_cs": "DDR", "community": "community", "itg": "ITG"}
@@ -71,8 +73,8 @@ def writers(names=("f14", "f16")):
                     t, b = g[lv]; W.setdefault((n, T, L), []).append(measure(b, t))
                     if n == names[0] and k == 0:
                         st = np.asarray(c["is_step"], bool); W.setdefault(("human", T, L), []).append(measure(np.asarray(c["beat"])[st], np.asarray(c["t"])[st]))
-        V = pathlib.Path("runs/vid1203/f14" if n == "f14" else f"runs/videos_{n}")
-        for d in sorted(p for p in V.iterdir() if p.is_dir()):
+        V = [pathlib.Path("runs/vid1203/f14" if n == "f14" else f"runs/videos_{n}")] + [pathlib.Path(f"runs/videos_{n}_s{k}") for k in (1, 2)]   # (12-07: other draws, VIDEO_SEED)
+        for d in sorted(p for v in V if v.exists() for p in v.iterdir() if p.is_dir()):
             sm = next(d.glob("*.sm"), None)
             if sm is None: continue
             from preview import chart_json
@@ -81,7 +83,7 @@ def writers(names=("f14", "f16")):
             for lv, (t, b) in gen(sm).items():
                 L = next((l for l in LEVELS if l[0] <= lv <= l[1]), None)
                 if L and T: W.setdefault((n + " videos", T, L), []).append(measure(b, t))
-    print("\nwriters (62 arcade validation songs, 3 draws; videos, 1 draw): charts with any % | per 1000 steps | longest run in a row, median / 90th pct, in charts with any")
+    print("\nwriters (62 arcade validation songs, 3 draws; videos, every draw found): charts with any % | per 1000 steps | longest run in a row, median / 90th pct, in charts with any")
     for L in LEVELS:
         for T in TEMPO:
             row = []
@@ -93,5 +95,31 @@ def writers(names=("f14", "f16")):
             if row: print(f"  levels {L[0]:2d}-{L[1]:2d}, {T[0]:3d}-{T[1] if T[1] < 999 else '':3} BPM: " + " | ".join(row))
 
 
+def target(out="runs/meta_f16t.json", bpm=(100, 130, 160), levels=(8, 13, 16)):
+    """writer.fine_told's table: per level band and tempo band, 40 evenly spaced values of the told number over official
+    DDR charts of the training split (the 62 test songs are validation, not in it); a group under 20 charts takes the next
+    faster tempo band's. Written into a copy of f16's settings."""
+    import json
+    V = {}
+    for s in pickle.load(open("data/index.pkl", "rb")):
+        if s["split"] != "train" or s["style"] not in ("ddr_ac", "ddr_cs"): continue
+        for c in s["charts"]:
+            st = np.asarray(c["is_step"], bool)
+            if c["slot"] > 4 or c["n_bpm_changes"] or c["n_stops"] or st.sum() < 50: continue
+            k = (int(np.searchsorted(levels, c.get("level", c["meter"]), "right")), int(np.searchsorted(bpm, c["bpm_max"], "right")))
+            V.setdefault(k, []).append(np.sqrt(measure(np.asarray(c["beat"])[st], np.asarray(c["t"])[st])[3]))
+    q = [[None] * (len(bpm) + 1) for _ in range(len(levels) + 1)]
+    for i in range(len(levels) + 1):
+        for j in range(len(bpm) + 1):
+            jj = next(x for x in range(j, len(bpm) + 1) if len(V.get((i, x), [])) >= 20)
+            q[i][j] = [round(float(x), 4) for x in np.quantile(V[(i, jj)], (np.arange(40) + 0.5) / 40, method="inverted_cdf")]
+            print(f"levels band {i}, tempo band {j}: {len(V.get((i, j), []))} charts, uses band {jj}: any {np.mean(np.array(q[i][j]) > 0):.0%}")
+    m = json.load(open("runs/meta_f16.json")); m["fill_fine"] = {"bpm": list(bpm), "levels": list(levels), "q": q}
+    json.dump(m, open(out, "w"), indent=1); print("wrote", out)
+
+
 if __name__ == "__main__":
-    humans(); writers()
+    import sys
+    if sys.argv[1:2] == ["target"]: target()
+    elif sys.argv[1:2] == ["writers"]: writers(tuple(sys.argv[2:]))
+    else: humans(); writers()

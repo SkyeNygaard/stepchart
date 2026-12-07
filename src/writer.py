@@ -73,6 +73,15 @@ def end_feats(t):
     return np.stack([np.minimum(t, 16) / 16, np.minimum(t, 64) / 64], 1).astype(np.float32)
 
 
+def fine_told(table, bpm, level, rng):
+    """12-07 (NOTEBOOK "Step 1: Smooth told official DDR's fast-step number"): the number f16 is told, drawn for one chart
+    from official DDR charts of its tempo and level band. table (meta "fill_fine", fine_reality.py target): "bpm" and
+    "levels" band edges, "q"[level band][tempo band] = 40 evenly spaced values of that group's spread. None -> 0."""
+    if not table: return 0.0
+    q = table["q"][int(np.searchsorted(table["levels"], level, "right"))][int(np.searchsorted(table["bpm"], bpm, "right"))]
+    return float(q[rng.integers(len(q))])
+
+
 def hear(slices, shift=0.0):
     """Generator: [N, 104, 40] uint8 -> the network's hearing of each half bar [N + 1, 768], row 0 = no half bar."""
     x = np.concatenate([np.zeros((1,) + slices.shape[1:], np.uint8), slices]).astype(np.float32); out = []
@@ -94,7 +103,7 @@ def write(c, table, seed, d):
     told["dens"] = np.array([c["dens"]], np.float32)               # f10d (11-19): log2(steps a second / 3); likewise
     told["peak"] = np.array([c["peak"]], np.float32)               # f11 (11-20): log2(steps a second in the busiest 2 s / 6); likewise
     told["quiet"] = np.array([c["quiet"]], np.float32)             # f11: the pace in the song's quietest fifth as a share of the chart's own; likewise
-    told["fine"] = np.zeros(1, np.float32)                         # f16 (12-04): told "no step under a quarter beat after the one before", as most human charts up to level 19 (fill.py FINE); likewise
+    told["fine"] = np.array([c.get("fine", 0.0)], np.float32)      # f16 (12-04): how often a step comes under a quarter beat after the one before (fill.py FINE); 0 = none, as most human charts up to level 19; meta "fill_fine": drawn per chart (fine_told); likewise
     es = []                                                        # the listening layers' output per half bar (c["E"]: the combined model's arrows read it)
     for a in range(0, n, CTX):
         w = min(n - a, CTX); idx = np.zeros(CTX + 1, np.int64); idx[:w] = np.arange(a + 1, a + w + 1); idx[CTX] = a + CTX + 1 if a + CTX < n else 0
@@ -164,6 +173,7 @@ def rhythms(meta, wanted, grid, mel, seed, title, pack, style, beat=None):
         c = dict(twin=twin, alike=alike, beat=told_beat, loud=loud, end=(T - 1) / FPS - grid.time_at(2.0 * (u0 + np.arange(nu))), allowed=bits(ok), slot=slot, meter=level, pack=pack, fam=STYLES[style], code=code, b0=u0, tempo=lt,
                  dens=np.log2(meta["level_nps"][str(level)] * meta.get("pace_scale", 1.0) / 3.0),      # f10d: the level's typical steps a second (human arcade median), whatever the tempo; "pace_scale" 0.9 = a tenth lighter
                  peak=np.log2(meta.get("level_peak", {}).get(str(level), 6.0) * meta.get("pace_scale", 1.0) / 6.0), quiet=float(meta.get("fill_quiet", 0.5)), cool=meta.get("fill_cool"),      # f11; the draw
+                 fine=fine_told(meta.get("fill_fine"), 150 * 2 ** lt, level, np.random.default_rng([seed, crc, level, 2])),   # f16: 0 unless meta "fill_fine"
                  below=np.zeros((nu, P + 3), np.float32) if prev is None else bars.below_feats(prev[0], u0, prev[1], nu, u0, P))
         on = lambda pat: tick[((pat[:, None] >> np.arange(P)) & 1).astype(bool).ravel()]
         pat = yield from write(c, table, [seed, crc, level], d); want = meta["level_nps"][str(level)]

@@ -7137,6 +7137,49 @@ beat after the one before. *Observed:*
   official charts of the same tempo and level instead of 0, and measure runs and bursts on the videos and the 62 songs;
   (2) only if runs stay long: retrain with the run length as a second told number (about 2.5 h of GPU).
 
+### Step 1: Smooth told official DDR's fast-step number by tempo and level (12-07, written before it runs)
+
+Skye: "Try 1" (the no-training step above).
+- **What I will do:** Smooth (f16) is told one number per chart: how many of its stepped half bars hold a step under a
+  quarter beat after the one before (as its square root). Today the site always tells it 0. Instead, each chart draws its
+  number from official DDR charts (arcade + home, **training split only**, so the 62 test songs are not in it) of the
+  same tempo band (under 100 / 100-130 / 130-160 / 160+ BPM) and level band (1-7 / 8-12 / 13-15 / 16-19): one of 40
+  evenly spaced values of that group's spread, so a group where 36% of charts have some gives about 36% of charts a
+  number above 0. A group with fewer than 20 official charts takes the next faster tempo band's (levels 13-15 under 100
+  BPM: 4 charts -> 100-130; levels 16-19 under 130: 0 and 3 charts -> 130-160). The draw uses its own random sequence,
+  so every other choice in the chart is the same as Smooth's; with the setting absent the writer tells 0 as before
+  (checked on two songs before the run: identical files). Setting: `fill_fine` in `runs/meta_f16t.json` (built by
+  `fine_reality.py target`). Written: the 62 arcade test songs, 3 draws, and Skye's 24 videos, 3 draws; Smooth's own
+  videos get draws 1 and 2 as well (it has draw 0), so both sides have 3.
+  | official training charts | under 100 BPM | 100-130 | 130-160 | 160+ |
+  |---|---|---|---|---|
+  | levels 8-12: charts with any / number told, median when any | 11% / 0.68 (27 charts) | 3% / 0.43 | under 1% | under 1% |
+  | levels 13-15 | (4 charts: uses 100-130) | 36% / 0.51 (22) | 11% / 0.31 (134) | under 1% (236) |
+  | levels 16-19 | (0: uses 130-160) | (3: uses 130-160) | 56% / 0.20 (27) | 12% / 0.12 (127) |
+- **Why:** on slow songs Smooth still writes fast steps 9-13 in a row (levels 13-15) where official charts go 2, rarely 4.
+  The told number says how *often*, not how *many in a row*. This finds out, without training, whether telling it the
+  official "how often" also brings the official run length. If it does, the fix is a setting; if not, the run length
+  has to be taught (step 2, about 2.5 h of training).
+- **Pass marks (fixed now; Smooth = f16 told 0, all 3 draws; official = the table above or the human charts of the same
+  songs):**
+  1. Runs, levels 13-15, videos under 130 BPM, charts that have any: median longest run in a row at most 3, 90th
+     percentile at most 6 (official 2 / 3-4; Smooth now 9-13).
+  2. Runs, levels 16-19, videos under 130 BPM: median at most 4 (official 4 at 130-160; Smooth now 12-15).
+  3. Where: levels 13-15, 100-130 BPM (videos and songs pooled), charts with any between 18% and 72% (official 36%);
+     above 160 BPM at most 5% (official under 1%).
+  4. Bursts a minute (5+ steps in half a second): levels 13-15 on the 62 songs no higher than Flow's 4.5; videos at
+     level 13 no higher than Flow's 1.5.
+  5. Nothing else worse than Smooth: detector within 0.01, overlap with the human steps within 0.005 (62 songs, 3 draws).
+- **What each outcome would mean:** (a) all pass: official-like fast steps from a setting alone; a candidate for Smooth
+  on the site (Skye plays first; a deploy needs a yes). (b) Marks 3-5 pass, runs fail: the number controls how often,
+  not how long; step 2 (teach run length, about 2.5 h) is the next thing, asked first. (c) Few fast steps even where told
+  (mark 3 under 18%): the network ties a nonzero number to community-style long runs it rarely writes elsewhere, or
+  barely reads the number; step 2 would face the same question, so look at single charts before anything else.
+  (d) Bursts or the detector worse: a trade, Skye's call. Boring result (nothing moves): the told number has little say
+  above 0, which also says f16's 80% drop came from "0 vs not" alone.
+- **Cost:** about 25 minutes of the graphics chip for writing (62 songs x 3 draws about 5 min; videos 5 runs x 3.5 min),
+  about 10 minutes of scoring. Under 1 GB kept (no audio). One job at a time; stops below 30 GB free (84 now).
+
 ## Measuring mistakes made, so they are not repeated
 
 1. **The critic miscounted bar lines** (R8, 11-13). Positions read back from a written file were off by a hair, so

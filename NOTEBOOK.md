@@ -7381,6 +7381,15 @@ storage. Self-check `cutMap and along` added (`ddr.check()` ok).
   and a level needs 8 steps, so only levels busy enough to fit 8 steps in 2 s stayed. The late start is most likely the
   chart maker treating the cut's opening like a song's intro (the 50%-sure start rule; inferred). Skye's own 2:45 cut has
   all 19 levels. Not changed.
+- **A cut with its video, in ITGmania itself (12-08).** Skye installed ITGmania 1.3.0 (macOS, Apple chip; the download's
+  SHA-256 matches the one GitHub publishes for the release; macOS called the unsigned app "damaged" until Skye cleared
+  its quarantine flag as ITGmania's page says). Skye's own 2:45 cut of an Ariana Grande video (three stretches, video
+  kept) was downloaded with the page's Download button (13.9 MB zip: .sm, .ogg, 10.8 MB MP4) and unzipped into
+  `~/Library/Application Support/ITGmania/Songs/Step Chart Maker/`. The MP4: H.264 854x480, 165.02 s against 165.00 s of
+  music; ffmpeg decodes it cleanly. ITGmania (restarted) listed it (96 BPM, 2:44) and played it with autoplay: the video
+  ran behind the arrows, changed scene across the first join (1:05), and at 1:39 showed the frame the file holds at
+  1:38-1:40 (screen times are whole seconds, so about a second's precision; observed). Not watched by a person, not
+  heard (I see the screen only), and the second join (1:55) was not caught on screen.
 
 ## Measuring mistakes made, so they are not repeated
 

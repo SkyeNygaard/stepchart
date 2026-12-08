@@ -218,41 +218,40 @@ const folderOf = s => s.music.replace(/\.[^.]+$/, '').replace(/\.app$/i, '') + (
 // crossfade, rewind, loop, effect, file2, transition, color1, color2. "-nosongbg-" keeps ITGmania from switching to the
 // still song background at the last beat.
 const bgChanges = (file, b0) => `#BGCHANGES:${b0.toFixed(3)}=${file}=1.000=0=0=0=StretchNoLoop====,\n99999=-nosongbg-=1.000=0=0=0=====;`;
-function smOut(s, music = s.music, video = s.video, levels = null){   // the .sm as downloaded: the song's title and artist as last typed, its music file, the video as its background, only `levels` (null: every one written)
+function smOut(s, music = s.music, video = s.video, mains = null){   // the .sm as downloaded: the song's title and artist as last typed, its music file, the video as its background, `mains` as its named charts (null: as made)
   const t = s.sm.replace(/^#TITLE:[^;]*;/m, () => `#TITLE:${s.title};`).replace(/^#SUBTITLE:[^;]*;/m, () => `#SUBTITLE:${byWhom(s)};`).replace(/^#ARTIST:[^;]*;/m, () => `#ARTIST:${s.artist};`).replace(/^#MUSIC:[^;]*;/m, () => `#MUSIC:${music};`);
-  const u = levels ? pickLevels(t, s, levels) : t;
+  const u = mains ? pickLevels(t, mains) : t;
   return video ? u.replace(/^#STOPS:[^;]*;/m, x => x + '\n' + bgChanges(`${folderOf(s)}.${video}`, beatAt(0, s.chart.beats.map(b => b[0])))) : u; }
-// A .sm has five named difficulties (StepMania's Beginner ... Challenge); a song here has up to 19 levels. Of the levels in a
-// file, the middle one of each difficulty takes its name and the others go in as "Edit" charts called "Level N" (as
-// src/generate.py names them when all are in).
-function namedOf(s, levels){   // {difficulty: the level that takes its name}
+// A .sm has five named charts (StepMania's Beginner, Easy, Medium, Hard, Challenge); a song here has up to 19 levels. As
+// made, the middle level of each difficulty is named and the others are "Edit" charts called "Level N" (src/generate.py).
+// A download lets the player choose the (up to) five named ones instead; every level stays in the file.
+function namedOf(s, levels){   // {difficulty: its middle level}: the five named as made
   const out = {}; for (let k = 0; k < 5; k++){ const ls = s.levels.filter(l => l.slot == k && levels.includes(l.level)).map(l => l.level).sort((a, b) => a - b); if (ls.length) out[k] = ls[ls.length >> 1]; }
   return out; }
-function pickLevels(sm, s, levels){   // the .sm with only the charts of `levels`, named again among themselves
-  const nm = namedOf(s, levels), slot = lv => (s.levels.find(l => l.level == lv) || {}).slot;
+function pickLevels(sm, mains){   // the .sm with `mains` (up to five) as its named charts, lowest Beginner on up, and every other level an "Edit" chart
+  const m = [...mains].sort((a, b) => a - b);
   return sm.replace(/\n#NOTES:\s*([^:]*):\s*([^:]*):\s*([^:]*):\s*(\d+):\s*([^:]*):([^;]*);\n/g, (all, type, desc, diff, meter, radar, notes) => {
-    const lv = +meter, named = nm[slot(lv)] == lv; if (!levels.includes(lv)) return '';
-    return `\n#NOTES:\n     ${type.trim()}:\n     ${named ? 'Step Chart Maker' : 'Level ' + lv}:\n     ${named ? SM[slot(lv)] : 'Edit'}:\n     ${lv}:\n     ${radar.trim()}:${notes};\n`; }); }
-function askLevels(s){   // the levels to put in a download, picked in a small window (null: cancelled); the choice is kept for next time
-  const all = s.levels.map(l => l.level), last = store.get('dlLevels', null), on = new Set(last ? all.filter(lv => last.includes(lv)) : all), d = $('dlg');
-  if (!on.size) all.forEach(lv => on.add(lv));
-  const draw = () => { const nm = namedOf(s, [...on]), box = $('dlgl'); box.replaceChildren();
+    const lv = +meter, k = m.indexOf(lv);
+    return `\n#NOTES:\n     ${type.trim()}:\n     ${k >= 0 ? 'Step Chart Maker' : 'Level ' + lv}:\n     ${k >= 0 ? SM[k] : 'Edit'}:\n     ${lv}:\n     ${radar.trim()}:${notes};\n`; }); }
+function askLevels(s){   // the (up to) five named levels of a download, picked in a small window (null: cancelled); kept for next time
+  const all = s.levels.map(l => l.level), five = () => Object.values(namedOf(s, all)), last = store.get('dlMains', null), d = $('dlg');
+  const on = new Set(last ? all.filter(lv => last.includes(lv)) : five()); if (!on.size) five().forEach(lv => on.add(lv));
+  const draw = (note = '') => { const m = [...on].sort((a, b) => a - b), box = $('dlgl'); box.replaceChildren();
     for (let k = 0; k < 5; k++){ const ls = s.levels.filter(l => l.slot == k); if (!ls.length) continue;
       const g = document.createElement('div'), n = document.createElement('span'), r = document.createElement('div'); g.className = 'grp'; r.className = 'row';
       n.textContent = SLOTS[k]; n.style.setProperty('--c', SLOTC[k]); g.append(n, r);
       for (const l of ls){ const b = document.createElement('button'), lv = l.level; b.type = 'button'; b.className = 'lvb' + (on.has(lv) ? '' : ' todo'); b.style.setProperty('--c', SLOTC[k]);
-        b.innerHTML = `<b>${lv}</b><small>${!on.has(lv) ? '' : nm[k] == lv ? 'main' : 'extra'}</small>`;   // main: named for its difficulty in the file b.title = on.has(lv) ? 'In the file: click to leave it out' : 'Left out: click to put it in';
-        b.onclick = () => { on.has(lv) ? on.delete(lv) : on.add(lv); draw(); }; r.append(b); }
+        b.innerHTML = `<b>${lv}</b><small>${on.has(lv) ? SM[m.indexOf(lv)] : 'extra'}</small>`;   // a main one: the name it gets in the file
+        b.onclick = () => { if (on.has(lv)) on.delete(lv); else if (on.size < 5) on.add(lv); else return draw('Five at most: click a chosen one to free it.'); draw(); }; r.append(b); }
       box.append(g); }
-    $('dlggo').disabled = !on.size; };
+    $('dlgn').textContent = note; $('dlggo').disabled = !on.size; };
   $('dlg-h').textContent = 'Download · ' + s.title;
-  $('dlgall').onclick = () => { all.forEach(lv => on.add(lv)); draw(); };
-  $('dlgfive').onclick = () => { on.clear(); Object.values(namedOf(s, all)).forEach(lv => on.add(lv)); draw(); };
+  $('dlgfive').onclick = () => { on.clear(); five().forEach(lv => on.add(lv)); draw(); };
   draw(); d.returnValue = ''; d.showModal();
-  return new Promise(ok => d.addEventListener('close', () => { const r = d.returnValue == 'ok' ? [...on].sort((a, b) => a - b) : null; if (r) store.set('dlLevels', r); ok(r); }, {once: true})); }
-async function exportZip(id, show = () => {}, levels = null){   // show(text, fraction or null): how far it got; levels: those to put in (null: all)
-  const s = await getSong(id), miss = levels && levels.filter(lv => !writtenOf(s).includes(lv));
-  if (levels ? miss.length : !s.complete) await write(s, levels ? miss : 'all', m => show(stepText(m), m.stage == 'arrows' && m.total ? m.done / m.total : null, m));
+  return new Promise(ok => d.addEventListener('close', () => { const r = d.returnValue == 'ok' ? [...on].sort((a, b) => a - b) : null; if (r) store.set('dlMains', r); ok(r); }, {once: true})); }
+async function exportZip(id, show = () => {}, mains = null){   // show(text, fraction or null): how far it got; mains: the five named levels (null: as made)
+  const s = await getSong(id);
+  if (!s.complete) await write(s, 'all', m => show(stepText(m), m.stage == 'arrows' && m.total ? m.done / m.total : null, m));
   const f = await audioOf(id), safe = folderOf(s); show('Audio', null);
   // Ogg is copied as is (ITGmania reads it exactly); anything else is encoded to Ogg Vorbis from this browser's decode, which
   // is the timeline the chart was written against (MP3 players disagree by tens of milliseconds about where an MP3 starts).
@@ -263,7 +262,7 @@ async function exportZip(id, show = () => {}, levels = null){   // show(text, fr
     if (music) name = s.music.replace(/\.wav$/i, '.ogg'); else music = wav(b); }
   let vf = s.video ? f : null, vext = s.video;   // a cut's video: only the stretches it plays, made into a new file here
   if (s.vcut){ vf = await cutVideo(await videoOf(s), s.vcut.map, x => show('Video', x)).catch(() => null); vext = vf ? 'mp4' : ''; }
-  const files = [[`${safe}/${safe}.sm`, smOut(s, name, vext, levels)], [`${safe}/${name}`, music]];
+  const files = [[`${safe}/${safe}.sm`, smOut(s, name, vext, mains)], [`${safe}/${name}`, music]];
   if (vf) files.push([`${safe}/${safe}.${vext}`, vf]);
   return zip(files, x => show('Zip', x)); }
 
@@ -620,14 +619,13 @@ function wheel(code){   // keys on the song list: up/down picks a song, left/rig
   if (!inside || (k < 0 && /Left|Right/.test(code))){ select(openRow); return true; }
   if (/Up|Down/.test(code)){ const j = i + (code == 'ArrowUp' ? -1 : 1); if (rows[j]) select(rows[j].dataset.id); return true; }
   bs[(k + (code == 'ArrowLeft' ? bs.length - 1 : 1)) % bs.length].focus(); return true; }
-async function zipButton(b, id, smOnly){ const levels = await askLevels(await getSong(id)); if (!levels) return;
+async function zipButton(b, id, smOnly){ const mains = await askLevels(await getSong(id)); if (!mains) return;
   const t = b.textContent; b.disabled = true; b.classList.add('busy');
   const show = (text, f) => { b.textContent = f == null ? text : `${text} ${Math.round(100 * f)}%`; b.style.setProperty('--p', f || 0); };
   try { const s = await getSong(id);
-    if (smOnly){ const miss = levels.filter(lv => !writtenOf(s).includes(lv));
-      if (miss.length) await write(s, miss, m => show(stepText(m), m.stage == 'arrows' && m.total ? m.done / m.total : null));
-      download(new Blob([smOut(s, undefined, undefined, levels)], {type: 'text/plain'}), folderOf(s) + '.sm'); }
-    else download(await exportZip(id, show, levels), folderOf(s) + '.zip'); }
+    if (smOnly){ if (!s.complete) await write(s, 'all', m => show(stepText(m), m.stage == 'arrows' && m.total ? m.done / m.total : null));
+      download(new Blob([smOut(s, undefined, undefined, mains)], {type: 'text/plain'}), folderOf(s) + '.sm'); }
+    else download(await exportZip(id, show, mains), folderOf(s) + '.zip'); }
   catch (e) { alert('Download failed: ' + brief(e.message)); }
   b.disabled = false; b.classList.remove('busy'); b.textContent = t; refresh(); if (song && song.id == id){ setChart(song.chart); diffButtons(); } }
 $('songs').onclick = async e => { const b = e.target.closest('button'); if (!b) return; const id = b.closest('li').dataset.id, s = mem.get(id), a = b.dataset.a;
@@ -1143,7 +1141,8 @@ async function check(){   // self-check of the pure helpers: ddr.check() -> 'ok'
   eq(smOut({sm, title: 'Old', artist: 'A', music: 'My Song.wav', video: '', method: 'f13'}), sm.replace('#SUBTITLE:;', `#SUBTITLE:${who};`), 'smOut audio');
   const ch = (d, nm, lv) => `\n#NOTES:\n     dance-single:\n     ${d}:\n     ${nm}:\n     ${lv}:\n     0,0,0,0,0:\n0000\n;\n`, ps = {levels: [1, 2, 3, 4, 5, 6].map(level => ({level, slot: level < 5 ? 0 : 1}))};
   const five = '#TITLE:x;\n' + [1, 2, 3, 4, 5, 6].map(lv => lv == 3 ? ch('Step Chart Maker', 'Beginner', 3) : lv == 6 ? ch('Step Chart Maker', 'Easy', 6) : ch('Level ' + lv, 'Edit', lv)).join('');
-  eq(pickLevels(five, ps, [1, 2, 5]), '#TITLE:x;\n' + ch('Level 1', 'Edit', 1) + ch('Step Chart Maker', 'Beginner', 2) + ch('Step Chart Maker', 'Easy', 5), 'pickLevels: only those, the middle of each difficulty named');
+  eq(pickLevels(five, [5, 1, 2]), '#TITLE:x;\n' + ch('Step Chart Maker', 'Beginner', 1) + ch('Step Chart Maker', 'Easy', 2) + ch('Level 3', 'Edit', 3) + ch('Level 4', 'Edit', 4) + ch('Step Chart Maker', 'Medium', 5) + ch('Level 6', 'Edit', 6), 'pickLevels: the chosen named lowest first, every other level an extra');
+  eq(Object.values(namedOf(ps, [1, 2, 3, 4, 5, 6])), [3, 6], 'namedOf: the middle of each difficulty');
   const b = new AudioBuffer({length: 10, numberOfChannels: 2, sampleRate: 8000}); b.getChannelData(0).fill(0.5); b.getChannelData(1).fill(-0.25);
   eq(Math.round(mono(b)[3] * 1e6), Math.round(0.25 / Math.SQRT2 * 1e6), 'mono');
   const w = new DataView(await wav(b).arrayBuffer()); eq([w.getUint32(24, true), w.getUint16(22, true), w.byteLength, w.getInt16(44, true), w.getInt16(46, true)], [8000, 2, 84, 16384, -8192], 'wav');

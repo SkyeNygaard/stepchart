@@ -612,7 +612,7 @@ function trimNow(){   // where in the song the sound being heard comes from (nul
   const m = TR.map.find(([a, b, o]) => u < o + b - a); return m ? m[0] + u - m[2] : null; }
 const trimPos = () => TR.src ? trimNow() : TR.at;
 const toggleTrim = () => { if (!TR.b) return; if (TR.src) stopTrim(); else playTrim(TR.b, TR.at >= TR.b.duration - 0.05 ? 0 : TR.at); };
-function bar(d){   // the playhead to the next (d = 1) or previous (-1) bar line; 2 seconds when there are none
+function toBar(d){   // the playhead to the next (d = 1) or previous (-1) bar line; 2 seconds when there are none
   const t = trimPos(); if (t == null || !TR.b) return; const D = TR.b.duration, L = [0, ...TR.bars.filter(x => x > 0 && x < D), D];
   const to = !TR.bars.length ? Math.max(0, Math.min(D, t + 2 * d)) : d > 0 ? L.find(x => x > t + 0.05) ?? D : L.findLast(x => x < t - 0.05) ?? 0;
   if (TR.src) playTrim(TR.b, to); else TR.at = to; }
@@ -666,7 +666,7 @@ $('trimout').onclick = () => { const t = trimPos(); if (t == null || TR.mark == 
   if (b - a > 0.5){ TR.parts = mergeParts([...TR.parts, [a, b]]); TR.mark = null; showParts(); } };
 $('trimplay').onclick = () => { let o = 0; const map = TR.parts.map(([a, b]) => [a, b, (o += b - a) - (b - a)]); playTrim(joinParts(TR.b, TR.parts), 0, map); };
 $('trimd').addEventListener('keydown', e => {   // Space plays or pauses, ← → a bar, I and O start and end a part
-  const k = {Space: toggleTrim, ArrowLeft: () => bar(-1), ArrowRight: () => bar(1), KeyI: () => $('trimin').click(), KeyO: () => $('trimout').click()}[e.code];
+  const k = {Space: toggleTrim, ArrowLeft: () => toBar(-1), ArrowRight: () => toBar(1), KeyI: () => $('trimin').click(), KeyO: () => $('trimout').click()}[e.code];
   if (!k || e.repeat || e.metaKey || e.ctrlKey || e.target.matches('input, select, textarea')) return; e.preventDefault(); if (e.target.tagName == 'BUTTON') e.target.blur(); k(); });
 $('trimd').addEventListener('close', () => { stopTrim(); dropTrimVideo(); });
 $('trimgo').onclick = () => { const s = TR.s, grid = [];

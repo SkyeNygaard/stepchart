@@ -7401,6 +7401,12 @@ storage. Self-check `cutMap and along` added (`ddr.check()` ok).
   renames; a self-check). *Checked* in Chrome on Skye's cut: opens on 3, 6, 10, 15, 19; swapping 10 for 12 moves
   Medium to 12; a sixth is refused; 6, 9, 12, 15, 19 gives a file of all 19 charts with exactly those five named in that
   order and 14 Edits.
+- **Deployed 12-08** (Skye: "Deploy everything, push everything"; deploy 567c7b9f, from commit 26ab08a): Smooth for new
+  visitors, the drag sound, cuts keeping their video (with the checkbox), cut-video downloads, beat snapping, edge
+  handles, Start/End part gone, the download window. *Checked* on the live site: its page, script and worker match this
+  copy (4 of 4 fetches each); `ddr.check()` ok; a new visitor gets Smooth; the new controls are there and the old ones
+  gone; no errors in the console. Not checked live: making a song or a cut (all of that was tested on the local copy
+  with the same files, in Chrome and Safari).
 
 ## Measuring mistakes made, so they are not repeated
 

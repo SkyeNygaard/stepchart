@@ -7270,6 +7270,12 @@ test key. *Not yet live:* needs Skye's Turnstile widget (site key into `TS_KEY`;
 `TURNSTILE_SECRET`), then a deploy; `src/deploy_web.sh` refuses while the site key is unset. It does not make fake
 ratings impossible (a person, or a real browser driven by a program, can still rate), but a plain script cannot.
 
+*Live 12-08* (deploy ab2f66d4): widget "stepchart ratings" (Managed, hostname stepchart.pages.dev), site key in `TS_KEY`,
+secret saved by Skye as `TURNSTILE_SECRET` (wrangler lists the name). Live checks, posted with the site's own origin: a bad
+body -> 400 (the function runs), no token -> 403, a made-up token -> 403; nothing stored. *Not yet checked:* that a real
+rating from the page is accepted. A 403 would also come from a wrongly pasted secret, so only a real rating by a person
+proves the secret right (no test ratings go to the real store).
+
 ## Measuring mistakes made, so they are not repeated
 
 1. **The critic miscounted bar lines** (R8, 11-13). Positions read back from a written file were off by a hair, so

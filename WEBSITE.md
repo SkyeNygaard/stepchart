@@ -148,7 +148,7 @@ Test the box against a throwaway store, never the real one: `sh src/site_test.sh
   Refused for good: this browser goes back to the rating last saved. Cloudflare unreachable: sent again later. On
   localhost the page and `src/site_test.sh` use Cloudflare's published always-pass test keys
   (`TS_SECRET=2x0000000000000000000000000000000AA sh src/site_test.sh` for always-fail). Before this, a script could post
-  ratings by faking the page's origin, 10 a minute per address.
+  ratings by faking the page's origin, 10 a minute per address. Live since 12-08 (fake posts get 403).
 - **Read them:** `sh src/ratings_pull.sh` -> `songs/ratings_web.jsonl` (not in git).
 - **Try it locally:** `sh src/site_test.sh` (a throwaway store on this disk). Plain `npx wrangler pages dev web` binds the
   REAL store (`remote = true`), and since 12-07 refuses every rating there, as it has no bot-check secret.

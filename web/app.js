@@ -243,7 +243,7 @@ const sameFile = (a, b) => a.sha && b.sha ? a.sha == b.sha : a.file == b.file &&
 const versions = s => sorted().filter(x => sameFile(x, s));   // s and its other versions
 const mload = fetch('models/methods.json', {cache: 'no-cache'}).then(r => r.ok ? r.json() : []).catch(() => []).then(ms => {   // never fails
   METHODS = Array.isArray(ms) ? ms : []; if (!METHODS.length) return;
-  method = store.get('method', 'f14'); if (!METHODS.some(p => p.id == method)) method = METHODS[0].id;   // a new visitor starts on Flow (Skye 12-04)
+  method = store.get('method', 'f16'); if (!METHODS.some(p => p.id == method)) method = METHODS[0].id;   // a new visitor starts on Smooth (Skye 12-08)
   $('method').replaceChildren(...METHODS.map(p => new Option(p.name, p.id))); $('mhide').checked = !!store.get('hide', false); showMethod(); });
 function showMethod(){ const blind = hideOn();   // the picker as it stands, and the song list with it
   $('mbox').hidden = METHODS.length < 2; $('method').value = method; $('method').disabled = blind;
@@ -603,7 +603,7 @@ async function openTrim(id){
   const b = await soundOf(f, s.file, 48000);
   if (TR.s === s){ Object.assign(TR, {b, env: envelope(b)}); showParts(); } }
 function dropTrimVideo(){ const v = $('trimv'); v.pause(); v.hidden = true; v.removeAttribute('src'); v.load(); if (TR.url) URL.revokeObjectURL(TR.url); TR.url = null; }
-function stopTrim(){ const s = TR.src, t = s ? trimNow() : null; TR.src = null; if (s) try { s.stop(); } catch (e) {} if (t != null) TR.at = t; }   // the playhead stays where it stopped
+function stopTrim(){ hush(); const s = TR.src, t = s ? trimNow() : null; TR.src = null; if (s) try { s.stop(); } catch (e) {} if (t != null) TR.at = t; }   // the playhead stays where it stopped
 function playTrim(buf, from, map = null){ stopTrim(); ac = ac || new AudioContext(); ac.resume(); if (!map) TR.at = from;
   const s = ac.createBufferSource(); s.buffer = buf; s.connect(ac.destination); s.start(0, from); s.onended = () => { if (TR.src === s) stopTrim(); };
   Object.assign(TR, {src: s, t0: ac.currentTime, from, map}); }
@@ -616,12 +616,16 @@ function toBar(d){   // the playhead to the next (d = 1) or previous (-1) bar li
   const t = trimPos(); if (t == null || !TR.b) return; const D = TR.b.duration, L = [0, ...TR.bars.filter(x => x > 0 && x < D), D];
   const to = !TR.bars.length ? Math.max(0, Math.min(D, t + 2 * d)) : d > 0 ? L.find(x => x > t + 0.05) ?? D : L.findLast(x => x < t - 0.05) ?? 0;
   if (TR.src) playTrim(TR.b, to); else TR.at = to; }
-function blip(t){   // a short taste of the sound at t, as a drag moves: each bar line once, or every 80 ms without bar lines
-  const e = snap(t), n = performance.now(); if (TR.bars.length ? e === TR.edge : n - TR.edge < 80) return; TR.edge = TR.bars.length ? e : n;
-  if (TR.blip) try { TR.blip.stop(); } catch (x) {}
-  ac = ac || new AudioContext(); ac.resume(); const s = ac.createBufferSource(), g = ac.createGain(), c = ac.currentTime, len = TR.bars.length ? 0.4 : 0.12;
-  g.gain.setValueAtTime(0, c); g.gain.linearRampToValueAtTime(1, c + 0.01); g.gain.setValueAtTime(1, c + len - 0.03); g.gain.linearRampToValueAtTime(0, c + len);
-  s.buffer = TR.b; s.connect(g); g.connect(ac.destination); s.start(c, Math.min(e, TR.b.duration - 0.01), len); TR.blip = s; }
+function blip(t){   // while a drag moves: the music from the bar line under it (anywhere, without bar lines), on until the drag ends;
+  TR.want = snap(t); if (TR.want === TR.edge) return;   // a new place blends in over 30 ms, and at most every 90 ms, so a fast sweep does not stutter
+  clearTimeout(TR.later); const wait = TR.last + 90 - performance.now();
+  if (wait > 0){ TR.later = setTimeout(() => { if (TR.drag) blip(t); }, wait); return; }   // the last place reached is always heard
+  TR.last = performance.now(); TR.edge = TR.want; ac = ac || new AudioContext(); ac.resume();
+  const c = ac.currentTime, s = ac.createBufferSource(), g = ac.createGain(); hush(c);
+  g.gain.setValueAtTime(0, c); g.gain.linearRampToValueAtTime(1, c + 0.03);
+  s.buffer = TR.b; s.connect(g); g.connect(ac.destination); s.start(c, Math.min(TR.edge, TR.b.duration - 0.01)); TR.blip = {s, g}; }
+function hush(c = ac?.currentTime){ clearTimeout(TR.later); const b = TR.blip; TR.blip = null; if (!b) return;   // the drag's sound fades out (no click)
+  try { b.g.gain.cancelScheduledValues(c); b.g.gain.setValueAtTime(b.g.gain.value, c); b.g.gain.linearRampToValueAtTime(0, c + 0.03); b.s.stop(c + 0.03); } catch (x) {} }
 function trimVideo(){   // the music video shows what is heard, or the frame under the pointer when nothing plays
   const v = $('trimv'); if (v.hidden || v.readyState < 1 || v.seeking || !TR.b) return;
   const t = TR.src ? trimNow() : TR.look ?? TR.at; if (t == null) return;
@@ -654,11 +658,11 @@ $('trimc').onpointermove = e => { if (!TR.b) return; const t = trimAt(e), d = TR
   if (d && (d.to != null || Math.abs(e.clientX - d.x) > 4)){ if (d.to == null){ stopTrim(); TR.edge = null; } d.to = t; TR.look = snap(t); blip(t); }   // a drag: hear and see where it ends
   else if (!d && e.pointerType == 'mouse') TR.look = t; };
 $('trimc').onpointerleave = () => { if (!TR.drag) TR.look = null; };
-$('trimc').onpointerup = e => { const d = TR.drag; TR.drag = null; TR.look = e.pointerType == 'mouse' && TR.b ? trimAt(e) : null; if (!d) return;
+$('trimc').onpointerup = e => { const d = TR.drag; TR.drag = null; hush(); TR.look = e.pointerType == 'mouse' && TR.b ? trimAt(e) : null; if (!d) return;
   if (d.to == null) return playTrim(TR.b, trimAt(e));   // a click: listen from there
   d.to = trimAt(e); const a = snap(Math.min(d.t, d.to)), b = snap(Math.max(d.t, d.to));
   if (b - a > 0.5){ TR.parts = mergeParts([...TR.parts, [a, b]]); TR.at = a; showParts(); } };   // the playhead to the new part's start: Play hears it
-$('trimc').onpointercancel = () => { TR.drag = null; TR.look = null; };
+$('trimc').onpointercancel = () => { TR.drag = null; TR.look = null; hush(); };
 $('trimpl').onclick = toggleTrim;
 $('trimv').onerror = () => { if (TR.url) $('trimv').hidden = true; };   // a picture this browser cannot show: the sound alone
 $('trimin').onclick = () => { const t = trimPos(); if (t != null){ TR.mark = snap(t); showParts(); } };

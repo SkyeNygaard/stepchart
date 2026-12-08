@@ -7288,6 +7288,33 @@ nothing deleted) and a new public `SkyeNygaard/stepchart` was made and given the
 link stays right. Checked: the old ids are "not found" in the new one, its Activity shows only the two branches being
 created, and logged out it opens while `stepchart-old` does not. The site links to it ("Code on GitHub", under the drop box).
 
+## Smooth by default, a better drag sound in the cut editor, and where the time goes now (12-08)
+
+Skye: "Can you make smooth the default thing. And can you make audio when dragging for the cut better? And can you
+generally improve performance?"
+- **Smooth (f16) is what a new visitor starts on** (`web/app.js`; a choice already stored in a browser is kept).
+  *Checked* as a new visitor (stored choice removed, then put back), local site: picker shows Smooth.
+- **Cut editor, sound while dragging.** Before: 0.4 s of music from each bar line the drag reached, then silence
+  until the next one, each cut off with a click. Now the music plays on from the bar line under the pointer until
+  the drag ends; a new bar line blends in over 30 ms, at most every 90 ms (a fast sweep does not stutter, and the
+  last bar line reached is always heard); letting go fades it out. *Checked* in the built-in browser with a scripted
+  drag over the 40 s test song: during a 650 ms sweep the sound moved 9 times, about 90 ms apart, ending on the bar
+  line the sweep ended on; it kept playing while the pointer held still; it stopped on release; the part was added
+  as before; the audio really ran. Not heard by a person yet.
+- **Where a visitor's time goes now** (Skye's Chrome, test copy of the site with the real headers, 12 cores, 8
+  threads, tab in front; observed; one run each). Making a song: Latin Industries (3:20) 11.4 s, Funkorama 10.1 s,
+  levels shown after 7.3 / 6.3 s. Funkorama by the worker's clock: arrow network 2.4 s (1,211 calls, all 19 levels at
+  once), beat finder 2.2 s (7 calls), rhythm network 1.7 s (3,230 calls of 0.5 ms), Python 3.3 s (around the arrows
+  1.1, the two spectrograms 1.0, resampling 0.4). The page never froze while a song was made (no task over 50 ms).
+  Player: 5.8 ms a frame at levels 12 and 17 (60 a second needs under 16.7). First visit: programs already travel
+  compressed (ONNX Runtime 14.8 -> 3.6 MB, Python 8.6 -> 2.7 MB); network files do not, and compress poorly (beat finder
+  6.4 -> 3.8 MB, rhythm network 11.2 -> 9.8 MB).
+- **No cheap large win is left.** The rhythm cannot be written for all levels at once (each level is written on the
+  chart of the one below); the arrows already are; the sound code is vectorised and deliberately copies ffmpeg's
+  resampler. What remains, offered to Skye: (a) the beat finder on the graphics chip (about 2 of 10 s, where WebGPU
+  exists; bigger runtime download; its beats need checking against this Mac's); (b) network files sent compressed
+  (about 4-5 MB off a first visit of about 40 MB); (c) trimming the Python around the arrow calls (maybe 0.5 s).
+
 ## Measuring mistakes made, so they are not repeated
 
 1. **The critic miscounted bar lines** (R8, 11-13). Positions read back from a written file were off by a hair, so

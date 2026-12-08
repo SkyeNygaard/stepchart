@@ -7355,6 +7355,32 @@ storage. Self-check `cutMap and along` added (`ddr.check()` ok).
   songs removed every stored file at once (0 left), and the browser's usage went from 69.7 MB back to 57.1 within about
   a minute (64.2 MB right after; it tidies its files in the background). What stays, 56.6 MB, is the site's own programs
   and networks, kept so the next visit does not download them again.
+- **Safari and Chrome, the same self-test (12-08).** Skye: "Can you control my computer and test in safari as well as
+  chrome". Safari's own automation (safaridriver; Skye switched on "Allow remote automation") was set up, then dropped:
+  the screen-control grant for a browser is look-only and forbids driving it by automation. Instead a temporary page
+  (`?cuttest`, not committed) ran every check in whatever browser opened it after one real click; Skye ran it in Safari
+  and I read the screen. Safari 27.2 (WebCodecs yes): 13 of 15 passed; the two failures had one cause - the downloaded
+  video was 320x320, its size read from a frame already closed (Safari then says 0; MP4Box falls back to 320; Chrome
+  happened to keep the size). Now the encoder's own size. After the fix both browsers pass every check: the checkbox;
+  kept and unticked cuts; the player paused (0 ms off) and playing across the join (Safari 56 ms at most before it, 14
+  after; Chrome 13-18); the drag sound (8-9 starts, about 90-107 ms apart, on while held, off on release); the download
+  (0.6-0.7 s; 640x360, 16.28 s; frames 1-4.7 of 255 from the original at the same moment, 50-88 at 3 s off); deleting.
+- **Start part / End part removed** (Skye: "don't make sense to me" ... "Remove them"): the buttons, their I/O keys and
+  the marker they drew. A drag across the waveform does the same.
+- **A kept part's edges can be dragged** (Skye: "drag at the edges of the cuts to adjust them ... like the arrow <-> thing
+  that audio things have"): a handle at each edge, the ↔ cursor over it (a wider reach for touch), the edge following
+  the pointer to the nearest snap point, the music heard from there; a part never shrinks below half a second, and parts
+  dragged over each other become one. Checked with scripted drags in Chrome.
+- **Parts snap to beats, not bar lines** (Skye: "more granularity, not snap to coarse 2-3 second boundaries"): about four
+  times finer (0.51 s in the test song). Not free: a join off the beat would put every step after it off the music.
+  Faint beat lines are drawn where they are 6 pixels apart or more. *Checked* (Chrome): every edge landed on a beat and
+  none on a bar line; a cut joined mid-bar kept one even beat through the join (0.508-0.509 s apart, a beat right at the
+  join, 118 BPM, no jump) and all 19 levels. The original song's bar starts are carried as they are, so after a mid-bar
+  join one side's bars sit where the music's do and the other side's where the grid puts them (inferred; not measured).
+- **Why a short test cut had only levels 13-19** (Skye asked): an 8.1 s cut's charts all ran from 6.1 s to 8.0 s (measured),
+  and a level needs 8 steps, so only levels busy enough to fit 8 steps in 2 s stayed. The late start is most likely the
+  chart maker treating the cut's opening like a song's intro (the 50%-sure start rule; inferred). Skye's own 2:45 cut has
+  all 19 levels. Not changed.
 
 ## Measuring mistakes made, so they are not repeated
 

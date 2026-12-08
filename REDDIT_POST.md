@@ -2,11 +2,11 @@
 
 **Try it: https://stepchart.pages.dev**
 
-Drop in an audio or video file. On my Mac a 4-minute song gets all 19 levels in about 13 seconds. Then play it in the browser (arrow keys or WASD, or tap on a phone), or download a song folder for StepMania, ITGmania or Project OutFox. Everything runs in your browser, so your audio never leaves your device. The first visit downloads about 57 MB of models.
+Drop in an audio or video file. On my Mac a 4-minute song gets all 19 levels in about 13 seconds. Then play it in the browser (arrow keys or WASD, or tap on a phone), or download a song folder for StepMania, ITGmania or Project OutFox. You can also cut a song down to the parts you want; a music video keeps its picture, in the player and in the download. Everything runs in your browser, so your audio never leaves your device. The first visit downloads about 57 MB of models.
 
 **TL;DR**
 
-- You can pick from five "writers" and compare them on the same song: Classic, Breather, Steady, Flow (the default) and Smooth.
+- You can pick from five "writers" and compare them on the same song: Classic, Breather, Steady, Flow and Smooth (the default).
 - Trained on about 11,700 songs and 38,000 charts from StepMania Online packs: official arcade DDR, home DDR, ITG and community packs. About 1,150 songs were held out and never trained on.
 - On held-out arcade songs, its steps line up with the official chart about as well as two different human charts of the same song line up with each other. That turned out to be a low bar.
 - A classifier can still tell its charts from human ones, and it has known weak spots (list below).

@@ -7390,6 +7390,17 @@ storage. Self-check `cutMap and along` added (`ddr.check()` ok).
   ran behind the arrows, changed scene across the first join (1:05), and at 1:39 showed the frame the file holds at
   1:38-1:40 (screen times are whole seconds, so about a second's precision; observed). Not watched by a person, not
   heard (I see the screen only), and the second join (1:55) was not caught on screen.
+- **Choosing the levels in a download** (Skye: "How are difficulties chosen for download?" then "Can you make the user
+  select what the levels they want in file are for download"). Before: every level the song has, the middle one of each
+  difficulty named (Beginner ... Challenge; 3, 6, 10, 15, 19 when all 19 are there), the rest "Edit" charts called "Level N"
+  (src/generate.py). Now Download and .sm first open a small window with the song's levels as blocks to tick, labelled
+  "main" (named for its difficulty in the file) or "extra"; "All" and "One per difficulty" set it at once; the choice is
+  kept for the next download (`dlLevels`), all levels the first time. Only the chosen levels are written (if not yet)
+  and put in the file, named again among themselves by the same middle-of-each-difficulty rule (`pickLevels`; a
+  self-check). *Checked* in Chrome on Skye's cut: the window opens with all 19 and the five main ones marked; "One per
+  difficulty" gives 3, 6, 10, 15, 19; adding 12 makes 12 the Medium and 10 an extra; that choice gives a file of exactly
+  those six charts, the header and every chart's steps unchanged; a zip of 6, 10, 15 holds Easy 6, Medium 10, Hard 15
+  with the video; Cancel downloads and saves nothing. With two levels in one difficulty the upper one becomes main.
 
 ## Measuring mistakes made, so they are not repeated
 

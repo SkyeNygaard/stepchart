@@ -60,6 +60,7 @@
  .tb{width:100%;border-collapse:collapse;font-size:13px} .tb th,.tb td{padding:6px 0 6px 10px;text-align:right;white-space:nowrap} .tb th:first-child,.tb td:first-child{padding-left:0;text-align:left}
  .tb th{font:700 10px/1.25 var(--ui);text-transform:uppercase;letter-spacing:.06em;color:var(--dim);vertical-align:bottom;white-space:normal} .tb td{border-top:1px solid var(--line)}
  .tb td button{all:unset;cursor:pointer} .tb td button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+ #dlg{width:min(680px,calc(100vw - 32px))} #dlgl{padding:0;margin:4px 0 12px}
  #cmpd{width:min(680px,calc(100vw - 32px))} #cmpt{margin:12px 0 16px} #cmpt tr{cursor:pointer} #cmpt tr:hover td{background:rgba(255,255,255,.05)} #cmpt tr.on td{font-weight:700;box-shadow:inset 0 -1px 0 var(--acc)}
  #bym{margin-top:16px}
  #ptext{font:700 15px/1 var(--ui);text-transform:uppercase;letter-spacing:.06em;min-height:15px} #ptext.err,.msg.err{font:700 13px/1.3 var(--ui);text-transform:none;letter-spacing:0}
@@ -210,6 +211,12 @@
  <p id="trimm" class="dim small"></p>
  <label class="ck" id="trimkv" hidden><input type="checkbox" id="trimkeep" checked><span></span></label>
  <div class="row"><button type="button" id="trimplay">Play cut</button><span class="grow"></span><button type="button" class="primary" id="trimgo">Make chart</button><button>Close</button></div>
+</form></dialog>
+<dialog id="dlg" aria-labelledby="dlg-h"><form method="dialog">
+ <h2 id="dlg-h">Download</h2>
+ <p class="dim small">Choose the levels to put in the file. In each difficulty, the middle one you choose is its main chart; any others go in as extra charts (ITGmania lists them as Edits).</p>
+ <div id="dlgl" class="pick"></div>
+ <div class="row"><button type="button" id="dlgall">All</button><button type="button" id="dlgfive">One per difficulty</button><span class="grow"></span><button value="ok" class="primary" id="dlggo">Download</button><button value="">Cancel</button></div>
 </form></dialog>
 <dialog id="cmpd" aria-labelledby="cmp-h"><form method="dialog">
  <h2 id="cmp-h">Compare</h2>

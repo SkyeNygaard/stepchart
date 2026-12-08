@@ -233,9 +233,8 @@ function pickLevels(sm, mains){   // the .sm with `mains` (up to five) as its na
   return sm.replace(/\n#NOTES:\s*([^:]*):\s*([^:]*):\s*([^:]*):\s*(\d+):\s*([^:]*):([^;]*);\n/g, (all, type, desc, diff, meter, radar, notes) => {
     const lv = +meter, k = m.indexOf(lv);
     return `\n#NOTES:\n     ${type.trim()}:\n     ${k >= 0 ? 'Step Chart Maker' : 'Level ' + lv}:\n     ${k >= 0 ? SM[k] : 'Edit'}:\n     ${lv}:\n     ${radar.trim()}:${notes};\n`; }); }
-function askLevels(s){   // the (up to) five named levels of a download, picked in a small window (null: cancelled); kept for next time
-  const all = s.levels.map(l => l.level), five = () => Object.values(namedOf(s, all)), last = store.get('dlMains', null), d = $('dlg');
-  const on = new Set(last ? all.filter(lv => last.includes(lv)) : five()); if (!on.size) five().forEach(lv => on.add(lv));
+function askLevels(s){   // the (up to) five named levels of a download, picked in a small window (null: cancelled); none picked at first
+  const all = s.levels.map(l => l.level), five = () => Object.values(namedOf(s, all)), d = $('dlg'), on = new Set();
   const draw = (note = '') => { const m = [...on].sort((a, b) => a - b), box = $('dlgl'); box.replaceChildren();
     for (let k = 0; k < 5; k++){ const ls = s.levels.filter(l => l.slot == k); if (!ls.length) continue;
       const g = document.createElement('div'), n = document.createElement('span'), r = document.createElement('div'); g.className = 'grp'; r.className = 'row';
@@ -244,11 +243,11 @@ function askLevels(s){   // the (up to) five named levels of a download, picked 
         b.innerHTML = `<b>${lv}</b><small>${on.has(lv) ? SM[m.indexOf(lv)] : 'extra'}</small>`;   // a main one: the name it gets in the file
         b.onclick = () => { if (on.has(lv)) on.delete(lv); else if (on.size < 5) on.add(lv); else return draw('Five at most: click a chosen one to free it.'); draw(); }; r.append(b); }
       box.append(g); }
-    $('dlgn').textContent = note; $('dlggo').disabled = !on.size; };
+    $('dlgn').textContent = note || (on.size ? '' : 'Choose at least one main level.'); $('dlggo').disabled = !on.size; };
   $('dlg-h').textContent = 'Download · ' + s.title;
   $('dlgfive').onclick = () => { on.clear(); five().forEach(lv => on.add(lv)); draw(); };
   draw(); d.returnValue = ''; d.showModal();
-  return new Promise(ok => d.addEventListener('close', () => { const r = d.returnValue == 'ok' ? [...on].sort((a, b) => a - b) : null; if (r) store.set('dlMains', r); ok(r); }, {once: true})); }
+  return new Promise(ok => d.addEventListener('close', () => { ok(d.returnValue == 'ok' ? [...on].sort((a, b) => a - b) : null); }, {once: true})); }
 async function exportZip(id, show = () => {}, mains = null){   // show(text, fraction or null): how far it got; mains: the five named levels (null: as made)
   const s = await getSong(id);
   if (!s.complete) await write(s, 'all', m => show(stepText(m), m.stage == 'arrows' && m.total ? m.done / m.total : null, m));

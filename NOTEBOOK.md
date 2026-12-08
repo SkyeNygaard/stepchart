@@ -7396,8 +7396,8 @@ storage. Self-check `cutMap and along` added (`ddr.check()` ok).
   difficulty named (Beginner ... Challenge; 3, 6, 10, 15, 19 when all 19 are there), the rest "Edit" charts called
   "Level N" (src/generate.py). Now Download and .sm first open a small window of the song's levels: up to five are main,
   shown filled with the name each gets in the file (lowest Beginner, then Easy, Medium, Hard, Challenge), the rest
-  outlined as "extra"; a sixth is refused with a note; "One per difficulty" restores the five as made, which is also the
-  first choice; the choice is kept for the next download (`dlMains`). Every level stays in the file (`pickLevels`
+  outlined as "extra"; a sixth is refused with a note; "One per difficulty" picks the five as made. Nothing is picked
+  when it opens (Skye: "Don't start with any selected"), and Download waits for at least one. Every level stays in the file (`pickLevels`
   renames; a self-check). *Checked* in Chrome on Skye's cut: opens on 3, 6, 10, 15, 19; swapping 10 for 12 moves
   Medium to 12; a sixth is refused; 6, 9, 12, 15, 19 gives a file of all 19 charts with exactly those five named in that
   order and 14 Edits.

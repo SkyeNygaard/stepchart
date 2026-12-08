@@ -7335,6 +7335,26 @@ storage. Self-check `cutMap and along` added (`ddr.check()` ok).
   (`o.grid`, since 12-03) instead of finding them again. In the test cut the join fell on a bar line and every beat was
   0.508-0.509 s apart, 118 BPM as in the whole song, no jump. A file cut elsewhere, off the beat, is heard from
   scratch: the grid code mends one jump in the beat (`chart.jumped`), not several.
+- **Skye: "I want to download the cut video, can we re-encode? And tell them how much storage the cut video will use
+  and ask if they want to save video too, just a simple checkbox that defaults to on."** (The deploy of the work above
+  was stopped by Skye mid-run; checked: nothing reached the site, the tree stayed clean.)
+  - *Checkbox:* the cut editor shows "Keep the video (N MB more in this browser)", ticked, for a song with a video; N is
+    the size of the video file stored again. Unticked, the cut has no video (as before 12-08).
+  - *Download:* a cut's video is made into a new file of only its stretches (`cutVideo`: MP4Box takes the frames out,
+    the browser's own decoder and H.264 encoder (WebCodecs) make them again, MP4Box writes the MP4; picture only; a key
+    frame at each join; the source's bit rate, 0.5-8 Mbit/s). The .sm names it as the background from the music's start.
+    Where the browser has no WebCodecs, or the file is one MP4Box cannot read (WebM), the download leaves the video out.
+  - *Checked* in Skye's Chrome, test copy of the site, 60 s clip of the Stromae video, two-part cut (16.27 s): the
+    download took 0.6 s in all and holds a 1.08 MB MP4, 640x360, 16.28 s long; frames at six moments (both sides of the
+    join) match the original at the mapped moment (mean pixel difference 1.0-2.5 of 255, against 50-82 for the original
+    3 s later); the .sm's BGCHANGES names it at beat 0.002. ffmpeg (which ITGmania plays videos with) reads an MP4 written
+    the same way (MP4Box, one fragment per frame, 1e6 timescale; rebuilt on this Mac in Node from the clip's own frames):
+    249 frames decoded, no errors. Not yet opened in ITGmania itself, and not tried in Safari or Firefox.
+  - *Unticked:* the second cut came out with no video.
+- **Skye: "And if I delete things in browser, the space is cleaned up right?"** Yes, measured: deleting the three test
+  songs removed every stored file at once (0 left), and the browser's usage went from 69.7 MB back to 57.1 within about
+  a minute (64.2 MB right after; it tidies its files in the background). What stays, 56.6 MB, is the site's own programs
+  and networks, kept so the next visit does not download them again.
 
 ## Measuring mistakes made, so they are not repeated
 

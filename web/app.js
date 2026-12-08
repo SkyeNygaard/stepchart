@@ -218,9 +218,9 @@ const folderOf = s => s.music.replace(/\.[^.]+$/, '').replace(/\.app$/i, '') + (
 // crossfade, rewind, loop, effect, file2, transition, color1, color2. "-nosongbg-" keeps ITGmania from switching to the
 // still song background at the last beat.
 const bgChanges = (file, b0) => `#BGCHANGES:${b0.toFixed(3)}=${file}=1.000=0=0=0=StretchNoLoop====,\n99999=-nosongbg-=1.000=0=0=0=====;`;
-function smOut(s, music = s.music){   // the .sm as downloaded: the song's title and artist as last typed, its music file, and the video as its background
+function smOut(s, music = s.music, video = s.video){   // the .sm as downloaded: the song's title and artist as last typed, its music file, and the video as its background
   const t = s.sm.replace(/^#TITLE:[^;]*;/m, () => `#TITLE:${s.title};`).replace(/^#SUBTITLE:[^;]*;/m, () => `#SUBTITLE:${byWhom(s)};`).replace(/^#ARTIST:[^;]*;/m, () => `#ARTIST:${s.artist};`).replace(/^#MUSIC:[^;]*;/m, () => `#MUSIC:${music};`);
-  return s.video ? t.replace(/^#STOPS:[^;]*;/m, x => x + '\n' + bgChanges(`${folderOf(s)}.${s.video}`, beatAt(0, s.chart.beats.map(b => b[0])))) : t; }
+  return video ? t.replace(/^#STOPS:[^;]*;/m, x => x + '\n' + bgChanges(`${folderOf(s)}.${video}`, beatAt(0, s.chart.beats.map(b => b[0])))) : t; }
 async function exportZip(id, show = () => {}){   // show(text, fraction or null): how far it got
   const s = await getSong(id);
   if (!s.complete) await write(s, 'all', m => show(stepText(m), m.stage == 'arrows' && m.total ? m.done / m.total : null, m));
@@ -232,8 +232,10 @@ async function exportZip(id, show = () => {}){   // show(text, fraction or null)
   if (!s.music.endsWith('.ogg')){ const b = await soundOf(f, s.file, 44100);
     music = await oggOf(b, x => show('Audio', x)).catch(() => null);
     if (music) name = s.music.replace(/\.wav$/i, '.ogg'); else music = wav(b); }
-  const files = [[`${safe}/${safe}.sm`, smOut(s, name)], [`${safe}/${name}`, music]];
-  if (s.video) files.push([`${safe}/${safe}.${s.video}`, f]);
+  let vf = s.video ? f : null, vext = s.video;   // a cut's video: only the stretches it plays, made into a new file here
+  if (s.vcut){ vf = await cutVideo(await videoOf(s), s.vcut.map, x => show('Video', x)).catch(() => null); vext = vf ? 'mp4' : ''; }
+  const files = [[`${safe}/${safe}.sm`, smOut(s, name, vext)], [`${safe}/${name}`, music]];
+  if (vf) files.push([`${safe}/${safe}.${vext}`, vf]);
   return zip(files, x => show('Zip', x)); }
 
 // ---------------------------------------------------------------- methods: several chart writers side by side
@@ -390,6 +392,42 @@ async function aacOf(f){   // an MP4/MOV's AAC sound as ADTS frames, which every
   return {adts: out.buffer, raw: t.samples.length * t.samples[0].duration / t.mdia.mdhd.timescale,   // raw: what the frames decode to before any
     // is dropped (all full length: a short last frame in the file's timing still decodes whole)
     skip: el && el.media_time > 0 ? el.media_time / t.mdia.mdhd.timescale : 0, seconds: el ? el.segment_duration / mp4.moov.mvhd.timescale : 0}; }
+async function cutVideo(f, map, show = () => {}){   // the picture of video file f at the stretches `map` ([[from, to, at]] seconds), joined, as
+  // a new MP4 (H.264, no sound: ITGmania plays the song's own music). Decoded and encoded again by this browser (WebCodecs);
+  // null when it cannot (no WebCodecs, or a file MP4Box cannot read, such as WebM).
+  if (!self.VideoDecoder || !self.VideoEncoder) return null;
+  const {createFile, MP4BoxBuffer, DataStream, Endianness} = await import('./vendor/mp4box-2.5.0/mp4box.all.mjs'), ab = await f.arrayBuffer(), mp4 = createFile();
+  mp4.appendBuffer(MP4BoxBuffer.fromArrayBuffer(ab, 0)); mp4.flush();
+  const t = mp4.moov && mp4.moov.traks.find(t => t.mdia.hdlr.handler == 'vide'), info = mp4.getInfo().videoTracks[0];
+  if (!t || !t.samples.length || !info) return null;
+  const ts = t.mdia.mdhd.timescale, el = t.edts && t.edts.elst && t.edts.elst.entries[0], mt = el && el.media_time > 0 ? el.media_time : 0;
+  const S = t.samples, pts = x => (x.cts - mt) / ts, src = new Uint8Array(ab), e = t.mdia.minf.stbl.stsd.entries[0], box = e.avcC || e.hvcC || e.vpcC || e.av1C;
+  let desc; if (box){ const d = new DataStream(undefined, 0, Endianness.BIG_ENDIAN); box.write(d); desc = new Uint8Array(d.buffer, 8); }   // the box less its header
+  const secs = S.reduce((n, x) => n + x.duration, 0) / ts, fps = S.length / secs, bitrate = Math.min(8e6, Math.max(5e5, t.samples_size * 8 / secs));
+  const total = map.reduce((n, [a, b]) => n + (b - a), 0) * fps, out = createFile(); let done = 0, err = null, enc = null, track = null, part = 0, fresh = true;   // fresh: the next frame starts a stretch (a key frame)
+  const dec = new VideoDecoder({error: x => err = x, output: fr => {
+    const [a, b, o] = map[part], p = fr.timestamp / 1e6;
+    if (p < a - 1e-3 || p >= b - 1e-3 || err){ fr.close(); return; }
+    const g = new VideoFrame(fr, {timestamp: Math.round((p - a + o) * 1e6), duration: Math.round(1e6 / fps)}); fr.close();
+    if (!enc){ enc = new VideoEncoder({error: x => err = x, output: (c, m) => {
+      if (track == null) track = out.addTrack({timescale: 1e6, width: g.displayWidth & ~1, height: g.displayHeight & ~1, avcDecoderConfigRecord: new Uint8Array(ArrayBuffer.isView(m.decoderConfig.description) ? m.decoderConfig.description.buffer.slice(m.decoderConfig.description.byteOffset, m.decoderConfig.description.byteOffset + m.decoderConfig.description.byteLength) : m.decoderConfig.description).slice().buffer});   // (a fresh buffer: MP4Box reads it from offset 0)
+      const d = new ArrayBuffer(c.byteLength); c.copyTo(d); out.addSample(track, d, {duration: c.duration || Math.round(1e6 / fps), dts: c.timestamp, cts: c.timestamp, is_sync: c.type == 'key'}); }});
+      enc.configure(cfg); }
+    enc.encode(g, {keyFrame: fresh || done % Math.round(2 * fps) == 0}); fresh = false; g.close(); show(Math.min(1, ++done / total)); }});
+  dec.configure({codec: info.codec, description: desc});
+  const w = (info.video && info.video.width || info.track_width) & ~1, h = (info.video && info.video.height || info.track_height) & ~1;
+  let cfg = null; for (const codec of ['avc1.640033', 'avc1.640028', 'avc1.4d401f', 'avc1.42001f']){   // H.264, the highest profile this browser makes
+    const c = {codec, width: w, height: h, bitrate, framerate: fps, avc: {format: 'avc'}}; if ((await VideoEncoder.isConfigSupported(c).catch(() => ({}))).supported){ cfg = c; break; } }
+  if (!cfg){ dec.close(); return null; }
+  const idle = async () => { while (!err && (dec.decodeQueueSize > 8 || (enc && enc.encodeQueueSize > 8))) await new Promise(r => setTimeout(r, 1)); };
+  for (part = 0; part < map.length; part++){ const [a, b] = map[part]; fresh = true;
+    let k = 0; for (let i = 0; i < S.length && S[i].dts / ts <= a + 1; i++) if (S[i].is_sync && pts(S[i]) <= a + 1e-3) k = i;   // the key frame at or before the stretch
+    for (let i = k; i < S.length && (S[i].dts - mt) / ts < b + 0.5 && !err; i++){ await idle();
+      dec.decode(new EncodedVideoChunk({type: S[i].is_sync ? 'key' : 'delta', timestamp: Math.round(pts(S[i]) * 1e6), duration: Math.round(S[i].duration / ts * 1e6), data: src.subarray(S[i].offset, S[i].offset + S[i].size)})); }
+    await dec.flush(); }
+  if (enc) await enc.flush(); dec.close(); if (enc) enc.close();
+  if (err) throw err; if (track == null) return null;
+  return new Blob([out.getBuffer().buffer], {type: 'video/mp4'}); }   // ponytail: MP4Box writes it fragmented (a small header per frame); ffmpeg, so ITGmania, reads that
 function cut(b, skip, seconds){   // b from `skip` seconds in (negative: after that much silence), at most `seconds` long (0: no limit)
   const k = Math.round(skip * b.sampleRate), n = Math.min(b.length - k, seconds ? Math.round(seconds * b.sampleRate) : Infinity), from = Math.max(k, 0), pad = from - k;
   const c = new AudioBuffer({numberOfChannels: b.numberOfChannels, length: n, sampleRate: b.sampleRate});
@@ -613,7 +651,9 @@ async function openTrim(id){
   Object.assign(TR, {s, b: null, env: null, parts: [], drag: null, at: 0, mark: null, look: null, bars: s.chart ? s.chart.beats.filter(x => x[1]).map(x => x[0]) : []});
   $('trim-h').textContent = 'Cut · ' + s.title; showParts(); $('trimd').showModal(); trimLoop();
   const f = await audioOf(id), vf = await videoOf(s).catch(() => null), v = $('trimv'); dropTrimVideo();
-  if (vf && TR.s === s){ TR.url = URL.createObjectURL(vf); v.src = TR.url; v.hidden = false; v.play().catch(() => {}); }   // phones load a video only once it plays (muted, it may); trimVideo pauses it
+  if (vf && TR.s === s){ TR.url = URL.createObjectURL(vf); v.src = TR.url; v.hidden = false; v.play().catch(() => {}); }
+  $('trimkv').hidden = !vf; $('trimkeep').checked = true;   // keep the video with the cut: on unless unticked (it is stored again, whole)
+  if (vf) $('trimkv').querySelector('span').textContent = `Keep the video (${Math.max(1, Math.round(vf.size / 1e6))} MB more in this browser)`;   // phones load a video only once it plays (muted, it may); trimVideo pauses it
   const b = await soundOf(f, s.file, 48000);
   if (TR.s === s){ Object.assign(TR, {b, env: envelope(b)}); showParts(); } }
 function dropTrimVideo(){ const v = $('trimv'); v.pause(); v.hidden = true; v.removeAttribute('src'); v.load(); if (TR.url) URL.revokeObjectURL(TR.url); TR.url = null; }
@@ -693,7 +733,7 @@ $('trimgo').onclick = async () => { const s = TR.s, grid = [];
   if (TR.bars.length) for (let i = 0, o = 0; i < TR.parts.length; o += TR.parts[i][1] - TR.parts[i][0], i++)
     for (const [t, d] of s.chart.beats) if (t >= TR.parts[i][0] - 1e-3 && t < TR.parts[i][1] - 1e-3) grid.push([+(t - TR.parts[i][0] + o).toFixed(4), d ? 1 : 0]);
   const f = new File([wav(joinParts(TR.b, TR.parts))], `${safeName(s.title)} (cut).wav`, {type: 'audio/wav'});
-  const vf = await videoOf(s).catch(() => null), vcut = vf && {file: vf, ext: s.video || s.vcut.ext, map: cutMap(TR.parts, s.vcut && s.vcut.map)};
+  const vf = $('trimkeep').checked && await videoOf(s).catch(() => null), vcut = vf && {file: vf, ext: s.video || s.vcut.ext, map: cutMap(TR.parts, s.vcut && s.vcut.map)};
   $('trimd').close(); choose([f], {title: s.title + ' (cut)', artist: s.artist, grid: grid.length >= 8 ? grid : null, vcut}); };
 
 // ---------------------------------------------------------------- the player

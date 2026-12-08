@@ -125,7 +125,19 @@ async function list(){ try { for (const s of await tx('readonly', t => t.objectS
 async function getSong(id){ if (!mem.has(id)) await list(); const s = mem.get(id); if (!s) throw new Error('no song with id ' + id); return s; }
 async function audioOf(id){ if (!blobs.has(id)){ const b = await tx('readonly', t => t.objectStore('audio').get(id)); if (!b) throw new Error('Audio missing'); blobs.set(id, b); }
   return blobs.get(id); }
-async function del(id){ mem.delete(id); blobs.delete(id); saved.delete(id); try { await tx('readwrite', t => { t.objectStore('songs').delete(id); t.objectStore('audio').delete(id); }); } catch (e) {} }
+async function del(id){ mem.delete(id); blobs.delete(id); blobs.delete(vkey(id)); saved.delete(id);
+  try { await tx('readwrite', t => { t.objectStore('songs').delete(id); t.objectStore('audio').delete(id); t.objectStore('audio').delete(vkey(id)); }); } catch (e) {} }
+// A cut of a music video (s.vcut = {ext, map}) keeps the whole video file beside its cut sound, under vkey(id), and map says
+// which stretches of it the cut plays: [[from, to, at]] = video seconds from-to, heard from second `at` of the cut. The
+// player and the cut editor follow the map (the picture jumps at each join). A download leaves it out: ITGmania cannot jump.
+const vkey = id => id + ':video';
+const videoOf = s => s.video ? audioOf(s.id) : s.vcut ? audioOf(vkey(s.id)) : Promise.resolve(null);
+const along = (map, t) => { const m = map.find(([a, b, o]) => t < o + b - a); return m ? m[0] + t - m[2] : null; }   // a cut's second t -> where it comes from (null: past its end)
+const vtime = (s, t) => s && s.vcut && t != null ? along(s.vcut.map, Math.max(0, t)) : t;   // a song's second t -> its video's
+function cutMap(parts, map = [[0, Infinity, 0]]){   // the parts [[from, to]] of a song (its own map: a cut of a cut) -> a map for the cut of them
+  const out = []; let o = 0;
+  for (const [a, b] of parts){ for (const [x, y, at] of map){ const lo = Math.max(a, at), hi = Math.min(b, at + y - x); if (hi > lo) out.push([x + lo - at, x + hi - at, o + lo - a]); } o += b - a; }
+  return out; }
 
 // ---------------------------------------------------------------- audio helpers
 const decodeAt = (ab, rate) => new OfflineAudioContext(1, 1, rate).decodeAudioData(ab).then(stereo);   // decodes and resamples to `rate` (and takes ab)
@@ -259,7 +271,8 @@ async function another(id){   // "Make with ...": the same file as a new song by
   const s = await getSong(id), m = nextMethod(s), f = await audioOf(id), a = s.asked || s; if (!m) return;   // (the title it was first made under: the arrows' random draws start from it)
   // ponytail: the new song stores the file again under its own id (a 100 MB video made by 5 methods keeps 500 MB in this
   // browser). If that bites, keep one stored file per group of versions - del() must then count the songs still using it.
-  choose([new File([f], s.file, {type: f.type})], {title: a.title, artist: a.artist, method: m, hide: hideOn(), sha: s.sha, open: nearest(s.levels, store.get('level', 5)).level, of: s}); render(); }
+  const vcut = s.vcut && {...s.vcut, file: await videoOf(s).catch(() => null)};
+  choose([new File([f], s.file, {type: f.type})], {title: a.title, artist: a.artist, method: m, hide: hideOn(), sha: s.sha, open: nearest(s.levels, store.get('level', 5)).level, of: s, vcut: vcut && vcut.file ? vcut : null}); render(); }
 // A chart in numbers: steps (moments stepped on: a jump is one), steps a second from the first step to the last, the busiest
 // 2 seconds (as steps a second), when the first step comes, the longest stretch with nothing to step on or hold (seconds).
 function stats(ch){ const ns = [...ch.notes].sort((a, b) => a[0] - b[0]), T = [...new Set(ns.map(n => n[0]))], n = T.length; if (!n) return {};
@@ -454,14 +467,15 @@ async function makeSong(f, o = {}){   // -> the saved song, its levels known and
     const title = clean($('title').value) || 'Untitled', artist = clean($('artist').value) || 'Unknown artist', safe = safeName(title).replace(/\.app$/i, '');
     const s = {id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), title, artist, asked: {title, artist}, file: f.name, size: f.size, video,
                music: safe + (/\.og[ga]$/i.test(f.name) && !/OpusHead/.test(new TextDecoder('latin1').decode(await f.slice(0, 80).arrayBuffer())) ? '.ogg' : '.wav'), levels: null, sm: '', chart: null, info: {}, complete: false, created: Date.now()};
-    TM.id = s.id; if (m) Object.assign(s, {method: m}, blind && {hide: true}); if (o.sha) s.sha = o.sha; if (o.grid) s.grid = o.grid;
+    TM.id = s.id; if (m) Object.assign(s, {method: m}, blind && {hide: true}); if (o.sha) s.sha = o.sha; if (o.grid) s.grid = o.grid; if (o.vcut) s.vcut = {ext: o.vcut.ext, map: o.vcut.map};
     const r = await serial(() => analyse(s, f, listening, sound));
     TM.levels = performance.now();
     if (!r.levels.length) throw new Error('No steps found');
     // a title typed while it listened is the song's title (the .sm is renamed on the way out)
     Object.assign(s, {levels: r.levels, info: r.info, title: clean($('title').value) || title, artist: clean($('artist').value) || artist});
     // every level's arrows now, so the song arrives complete (Skye: all levels, everything at once, as long as it is fast)
-    await put(s, f); await write(s, 'all', listening); $('work').hidden = true; openRow = s.id; await refresh();
+    await put(s, f); if (o.vcut){ blobs.set(vkey(s.id), o.vcut.file); if (saved.has(s.id)) await tx('readwrite', t => t.objectStore('audio').put(o.vcut.file, vkey(s.id))).catch(storageNote); }
+    await write(s, 'all', listening); $('work').hidden = true; openRow = s.id; await refresh();
     const b = $('songs').querySelector(`li[data-id="${s.id}"] .lvb.on`); if (b && $('stage').hidden) b.focus();
     return s;
   } catch (e) { $('ptext').textContent = brief(e.message); $('ptext').className = 'err'; bar($('bar'), 0); throw e; }
@@ -517,7 +531,7 @@ function render(){   // the song list as a music wheel: the lit row (openRow) ho
   $('songs').replaceChildren(...rows.map(s => { const li = document.createElement('li'); li.dataset.id = s.id; li.classList.toggle('on', s.id == openRow);
     li.innerHTML = '<button data-a="play" class="ttl"><b></b><span></span><span class="mt"></span></button>';
     const t = li.querySelector('.ttl'); t.querySelector('b').textContent = s.title; t.querySelector('span').textContent = s.artist;
-    if (s.video) t.querySelector('span').insertAdjacentHTML('beforeend', '<i class="tag">Video</i>');
+    if (s.video || s.vcut) t.querySelector('span').insertAdjacentHTML('beforeend', '<i class="tag">Video</i>');
     t.querySelector('span').prepend(mtag(s));   // (first: the end of this line is cut short when the row is closed)
     t.querySelector('.mt').innerHTML = s.levels.map(l => `<i style="--c:${SLOTC[l.slot]}">${+l.level}</i>`).join('');
     if (s.id == openRow){ li.append(picker(s)); li.insertAdjacentHTML('beforeend', '<div class="row acts"><button data-a="zip" title="Unzip into ITGmania/Songs/&lt;pack&gt;/">Download</button>'
@@ -598,8 +612,8 @@ async function openTrim(id){
   const s = await getSong(id); stopTrim();
   Object.assign(TR, {s, b: null, env: null, parts: [], drag: null, at: 0, mark: null, look: null, bars: s.chart ? s.chart.beats.filter(x => x[1]).map(x => x[0]) : []});
   $('trim-h').textContent = 'Cut · ' + s.title; showParts(); $('trimd').showModal(); trimLoop();
-  const f = await audioOf(id), v = $('trimv'); dropTrimVideo();
-  if (s.video && TR.s === s){ TR.url = URL.createObjectURL(f); v.src = TR.url; v.hidden = false; v.play().catch(() => {}); }   // phones load a video only once it plays (muted, it may); trimVideo pauses it
+  const f = await audioOf(id), vf = await videoOf(s).catch(() => null), v = $('trimv'); dropTrimVideo();
+  if (vf && TR.s === s){ TR.url = URL.createObjectURL(vf); v.src = TR.url; v.hidden = false; v.play().catch(() => {}); }   // phones load a video only once it plays (muted, it may); trimVideo pauses it
   const b = await soundOf(f, s.file, 48000);
   if (TR.s === s){ Object.assign(TR, {b, env: envelope(b)}); showParts(); } }
 function dropTrimVideo(){ const v = $('trimv'); v.pause(); v.hidden = true; v.removeAttribute('src'); v.load(); if (TR.url) URL.revokeObjectURL(TR.url); TR.url = null; }
@@ -609,7 +623,7 @@ function playTrim(buf, from, map = null){ stopTrim(); ac = ac || new AudioContex
   Object.assign(TR, {src: s, t0: ac.currentTime, from, map}); }
 function trimNow(){   // where in the song the sound being heard comes from (null: past the end of a played cut)
   const u = Math.max(TR.from, TR.from + ac.currentTime - TR.t0 - (ac.outputLatency || 0)); if (!TR.map) return Math.min(u, TR.b.duration);
-  const m = TR.map.find(([a, b, o]) => u < o + b - a); return m ? m[0] + u - m[2] : null; }
+  return along(TR.map, u); }
 const trimPos = () => TR.src ? trimNow() : TR.at;
 const toggleTrim = () => { if (!TR.b) return; if (TR.src) stopTrim(); else playTrim(TR.b, TR.at >= TR.b.duration - 0.05 ? 0 : TR.at); };
 function toBar(d){   // the playhead to the next (d = 1) or previous (-1) bar line; 2 seconds when there are none
@@ -628,7 +642,7 @@ function hush(c = ac?.currentTime){ clearTimeout(TR.later); const b = TR.blip; T
   try { b.g.gain.cancelScheduledValues(c); b.g.gain.setValueAtTime(b.g.gain.value, c); b.g.gain.linearRampToValueAtTime(0, c + 0.03); b.s.stop(c + 0.03); } catch (x) {} }
 function trimVideo(){   // the music video shows what is heard, or the frame under the pointer when nothing plays
   const v = $('trimv'); if (v.hidden || v.readyState < 1 || v.seeking || !TR.b) return;
-  const t = TR.src ? trimNow() : TR.look ?? TR.at; if (t == null) return;
+  const t = vtime(TR.s, TR.src ? trimNow() : TR.look ?? TR.at); if (t == null) return;
   if (TR.src){ if (v.paused){ v.currentTime = t; v.play().catch(() => {}); } else if (Math.abs(v.currentTime - t) > 0.2) v.currentTime = t; }   // a join of a played cut jumps
   else { if (!v.paused) v.pause(); if (Math.abs(v.currentTime - t) > 0.03) v.currentTime = t; } }
 const trimAt = e => { const r = $('trimc').getBoundingClientRect(); return Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * TR.b.duration; };
@@ -668,18 +682,19 @@ $('trimv').onerror = () => { if (TR.url) $('trimv').hidden = true; };   // a pic
 $('trimin').onclick = () => { const t = trimPos(); if (t != null){ TR.mark = snap(t); showParts(); } };
 $('trimout').onclick = () => { const t = trimPos(); if (t == null || TR.mark == null) return; const a = Math.min(TR.mark, snap(t)), b = Math.max(TR.mark, snap(t));
   if (b - a > 0.5){ TR.parts = mergeParts([...TR.parts, [a, b]]); TR.mark = null; showParts(); } };
-$('trimplay').onclick = () => { let o = 0; const map = TR.parts.map(([a, b]) => [a, b, (o += b - a) - (b - a)]); playTrim(joinParts(TR.b, TR.parts), 0, map); };
+$('trimplay').onclick = () => playTrim(joinParts(TR.b, TR.parts), 0, cutMap(TR.parts));
 $('trimd').addEventListener('keydown', e => {   // Space plays or pauses, ← → a bar, I and O start and end a part
   const k = {Space: toggleTrim, ArrowLeft: () => toBar(-1), ArrowRight: () => toBar(1), KeyI: () => $('trimin').click(), KeyO: () => $('trimout').click()}[e.code];
   if (!k || e.repeat || e.metaKey || e.ctrlKey || e.target.matches('input, select, textarea')) return; e.preventDefault(); if (e.target.tagName == 'BUTTON') e.target.blur(); k(); });
 $('trimd').addEventListener('close', () => { stopTrim(); dropTrimVideo(); });
-$('trimgo').onclick = () => { const s = TR.s, grid = [];
+$('trimgo').onclick = async () => { const s = TR.s, grid = [];
   // the song's own beats carried across the joins (parts start and end on its bar lines): a short cut, or one of a part where
   // the beat is hard to hear, is not heard again from scratch (a 27 s cut of Bonfire came out at 101 BPM, not 81, 12-03)
   if (TR.bars.length) for (let i = 0, o = 0; i < TR.parts.length; o += TR.parts[i][1] - TR.parts[i][0], i++)
     for (const [t, d] of s.chart.beats) if (t >= TR.parts[i][0] - 1e-3 && t < TR.parts[i][1] - 1e-3) grid.push([+(t - TR.parts[i][0] + o).toFixed(4), d ? 1 : 0]);
   const f = new File([wav(joinParts(TR.b, TR.parts))], `${safeName(s.title)} (cut).wav`, {type: 'audio/wav'});
-  $('trimd').close(); choose([f], {title: s.title + ' (cut)', artist: s.artist, grid: grid.length >= 8 ? grid : null}); };
+  const vf = await videoOf(s).catch(() => null), vcut = vf && {file: vf, ext: s.video || s.vcut.ext, map: cutMap(TR.parts, s.vcut && s.vcut.map)};
+  $('trimd').close(); choose([f], {title: s.title + ' (cut)', artist: s.artist, grid: grid.length >= 8 ? grid : null, vcut}); };
 
 // ---------------------------------------------------------------- the player
 const cv = $('c'), g = cv.getContext('2d');
@@ -771,7 +786,7 @@ async function open(id, level){   // the player on this song, at `level` or the 
   const want = level == null ? store.get('level', 5) : level;
   if (D && D.charts.length) pick(D.charts.reduce((a, b) => Math.abs(b.meter - want) < Math.abs(a.meter - want) ? b : a)); else { diffButtons(); loadMsg = ''; rateBox(); }
   showVideo(null);
-  try { const f = await audioOf(id); if (tok != openTok) return id; if (s.video) showVideo(f);
+  try { const f = await audioOf(id), vf = await videoOf(s).catch(() => null); if (tok != openTok) return id; if (vf) showVideo(vf);
     ac = ac || new AudioContext(); const b = await soundOf(f, s.file, ac.sampleRate); if (tok == openTok) buf = b; }
   catch (e) { if (tok == openTok) loadMsg = "Can't play audio"; }
   return id; }
@@ -914,9 +929,9 @@ let lead = 0.08, learn = 0;
 function showVideo(f){ if (vid.src) URL.revokeObjectURL(vid.src); vid.removeAttribute('src'); vid.hidden = !f; if (f) vid.src = URL.createObjectURL(f); else vid.load(); }
 function syncVideo(force){
   if (vid.hidden || vid.readyState < 1 || $('stage').hidden) return;
-  const t = songTime(), len = vid.duration || 1e9, want = Math.max(0, Math.min(t, len));
+  const t = songTime(), len = vid.duration || 1e9, at = vtime(song, t), want = Math.max(0, Math.min(at ?? len, len));   // (a cut: where its video is)
   const jump = () => { vid.currentTime = Math.min(want + lead, len); learn = performance.now() + 300; };
-  if (!src || t < 0 || t >= len){ if (!vid.paused) vid.pause(); learn = 0; if (!vid.seeking && (force || Math.abs(vid.currentTime - want) > 0.05)) vid.currentTime = want; return; }
+  if (!src || t < 0 || at == null || at >= len){ if (!vid.paused) vid.pause(); learn = 0; if (!vid.seeking && (force || Math.abs(vid.currentTime - want) > 0.05)) vid.currentTime = want; return; }
   if (vid.paused){ jump(); vid.play().catch(() => {}); return; }
   if (vid.seeking) return;
   const drift = vid.currentTime - want;   // > 0: the picture is ahead of the music
@@ -975,7 +990,7 @@ function writerOf(s){ const id = mOf(s), p = METHODS.find(p => p.id == id);
 function ratingOf(r){   // everything about the chart on screen and how its play went (the fingerprint and the writer are added by rate())
   const total = N.filter((n, i) => st[i] !== 3).length, mean = errs.length ? errs.reduce((a, b) => a + b, 0) / errs.length : null;
   return {rating: r, scale: 5, tags: [...$('tags').children].filter(b => b.classList.contains('on')).map(b => b.textContent), note: $('note').value.trim(),
-    title: song.title, artist: song.artist, seconds: buf ? +buf.duration.toFixed(1) : null, bpm: D.bpm, carried: song.levels.map(l => l.level), video: !!song.video,
+    title: song.title, artist: song.artist, seconds: buf ? +buf.duration.toFixed(1) : null, bpm: D.bpm, carried: song.levels.map(l => l.level), video: !!(song.video || song.vcut),
     level: cur.meter, difficulty: cur.name, steps: cur.notes.length, sm: smOf(song.sm, cur.meter), info: song.info,
     played: engaged ? {percent: judged ? +(100 * pts / (3 * judged)).toFixed(1) : null, judged, of: total, counts, max_combo: maxCombo, heard_s: Math.round(Math.max(0, songTime())),
                        late_ms: mean == null ? null : Math.round(1000 * mean)} : null,
@@ -1060,6 +1075,8 @@ async function check(){   // self-check of the pure helpers: ddr.check() -> 'ok'
   const jr = joinParts(ramp, [[0.1, 0.3], [0.6, 0.8]]).getChannelData(0), jf = joinParts(flat, [[0.1, 0.3], [0.6, 0.8]]).getChannelData(0);
   eq([jr.length, r4(jr[400]), r4(jr[800]), r4(jr[1200])], [1600, 0.2, 0.45, 0.7], 'joinParts: where each part comes from, half of each at the join');
   eq([jf[0], jf[60], r4(jf[760]), r4(jf[800]), r4(jf[840])], [0.5, 1, 1, 1, 1], 'joinParts: the crossfade adds up to one');
+  const cm = cutMap([[2, 5], [10, 12]]), cc = cutMap([[1, 4]], cm);
+  eq([cm, cc, along(cc, 2.5), along(cc, 3)], [[[2, 5, 0], [10, 12, 3]], [[3, 5, 0], [10, 11, 2]], 10.5, null], 'cutMap and along: a cut, and a cut of it across its join');
   return 'ok'; }
 window.ddr = {makeFromFile, list, open, exportZip, setAuto, state, seek, check, readZip, timing, ratingOf, perf, bench, del, levels: () => (current() || {}).levels,
   methods: async () => (await mload, METHODS), setMethod: async id => (await mload, setMethod(id)), another, compare: async (id, level) => sideBySide(await getSong(id), level),

@@ -7315,6 +7315,27 @@ generally improve performance?"
   exists; bigger runtime download; its beats need checking against this Mac's); (b) network files sent compressed
   (about 4-5 MB off a first visit of about 40 MB); (c) trimming the Python around the arrow calls (maybe 0.5 s).
 
+## A cut of a music video keeps its video (12-08)
+
+Skye: "Can you make the video cut and preserve when people cut it. Right now video dissapears." A cut was made from
+the joined sound alone (a WAV), so the cut song had no picture. Now (`web/app.js`, `vcut`) a cut keeps the whole video
+file beside its cut sound (IndexedDB key `<id>:video`) and a map of which stretches of it the cut plays
+([[video from, to, cut second]], `cutMap`; a cut of a cut composes the maps). The player and the cut editor follow
+the map, so the picture jumps at each join, as the editor's "Play cut" already did; "Make with ..." keeps it; deleting
+the song deletes the copy. Not re-encoded, so a download leaves the video out (ITGmania cannot jump inside a video).
+Cost: the video is stored once more per cut (a ponytail note in `another` already covers the same for versions).
+*Checked* in Skye's Chrome on the test copy of the site with a 60 s clip of a DDRVideos video (Stromae), cut into
+two parts by the page's own Make chart: the cut is tagged Video and holds the map; playing across the join the picture
+was 18-19 ms off the music before it and 9-11 ms after, jumping from 22.7 s to 35.2 s of the video at the join;
+after a page reload the video is still there; the cut editor on the cut shows the right frame (35.96 s at 9 s); a cut
+of the cut across its join maps to 16.79-22.90 s then 35.10-37.13 s; deleting the three test songs left nothing in
+storage. Self-check `cutMap and along` added (`ddr.check()` ok).
+- **Skye: "Beat will likely change with cut, not purely on beat, our stuff can handle that right?"** For cuts made in
+  the editor, yes: parts snap to the song's bar lines, and the cut takes the song's own beats along across the joins
+  (`o.grid`, since 12-03) instead of finding them again. In the test cut the join fell on a bar line and every beat was
+  0.508-0.509 s apart, 118 BPM as in the whole song, no jump. A file cut elsewhere, off the beat, is heard from
+  scratch: the grid code mends one jump in the beat (`chart.jumped`), not several.
+
 ## Measuring mistakes made, so they are not repeated
 
 1. **The critic miscounted bar lines** (R8, 11-13). Positions read back from a written file were off by a hair, so

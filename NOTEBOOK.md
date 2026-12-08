@@ -7276,6 +7276,18 @@ body -> 400 (the function runs), no token -> 403, a made-up token -> 403; nothin
 rating from the page is accepted. A 403 would also come from a wrongly pasted secret, so only a real rating by a person
 proves the secret right (no test ratings go to the real store).
 
+## The repository goes public (12-08)
+
+Skye: "push everything, make sure GitHub is good to be public and then ... make it public". A fresh copy of everything
+GitHub held (both branches, all 460 versions, every message) was clean: one author, GitHub's no-reply address; no keys,
+tokens or audio; email addresses only in third-party licence credits. But GitHub itself still served the versions from
+before the three rewrites (commit 06dc907, which carries Skye's personal address, opened by its id), and the repository's
+Activity page lists every force push with the old ids, so going public would have exposed them. GitHub only deletes such
+leftovers through a support request. Instead (Skye's choice): the repository was renamed `stepchart-old` (still private,
+nothing deleted) and a new public `SkyeNygaard/stepchart` was made and given the clean history. Same address, so every
+link stays right. Checked: the old ids are "not found" in the new one, its Activity shows only the two branches being
+created, and logged out it opens while `stepchart-old` does not. The site links to it ("Code on GitHub", under the drop box).
+
 ## Measuring mistakes made, so they are not repeated
 
 1. **The critic miscounted bar lines** (R8, 11-13). Positions read back from a written file were off by a hair, so

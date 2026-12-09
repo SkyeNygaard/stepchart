@@ -7410,7 +7410,9 @@ storage. Self-check `cutMap and along` added (`ddr.check()` ok).
 - **What lives only on this disk, and can it be made again (12-08; Skye: "Is everything in a good state? Fully backed
   up? Can scripts recreate everything? ... Can I recreate data/raw").**
   - *Backup:* the first run hung two minutes in (17:51; six batches sent, then nothing for 3.5 hours, the uploader
-    idle on an open connection). Stopped and run again (`runs/backup_1208b.log`).
+    idle on an open connection). Stopped and run again (`runs/backup_1208b.log`, 20 minutes, exit 0). *Checked* file
+    by file against this disk: 8,669 files and all 11,699 spectrograms the same size on both, nothing missing (only
+    the run's own log differs, written while it uploaded).
   - *data/raw (4.8 GB):* every chart file of 273 packs (also in the backup, `data/packed/data_raw_charts.tar`) and the
     audio of the 1,379 validation, test and copy songs (scoring writes charts from it; training and the website do
     not use it). Can be fetched again: the pack site answered for pack 2470 (146 MB zip), and the pack numbers are in

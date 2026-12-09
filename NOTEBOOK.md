@@ -7407,6 +7407,25 @@ storage. Self-check `cutMap and along` added (`ddr.check()` ok).
   copy (4 of 4 fetches each); `ddr.check()` ok; a new visitor gets Smooth; the new controls are there and the old ones
   gone; no errors in the console. Not checked live: making a song or a cut (all of that was tested on the local copy
   with the same files, in Chrome and Safari).
+- **What lives only on this disk, and can it be made again (12-08; Skye: "Is everything in a good state? Fully backed
+  up? Can scripts recreate everything? ... Can I recreate data/raw").**
+  - *Backup:* the first run hung two minutes in (17:51; six batches sent, then nothing for 3.5 hours, the uploader
+    idle on an open connection). Stopped and run again (`runs/backup_1208b.log`).
+  - *data/raw (4.8 GB):* every chart file of 273 packs (also in the backup, `data/packed/data_raw_charts.tar`) and the
+    audio of the 1,379 validation, test and copy songs (scoring writes charts from it; training and the website do
+    not use it). Can be fetched again: the pack site answered for pack 2470 (146 MB zip), and the pack numbers are in
+    `src/packs.py` plus three in `data/fetch_long.log`. But `src/fetch.py` takes whole packs: about 95 GB to download
+    for these 273, ~48 GB once unpacked, more than this disk can spare at 38 GB free.
+  - *Fixed in `src/fetch.py`:* it left a lock folder per pack forever, so after data/raw was deleted the 125 packs with
+    one would have been skipped without a word (the 125 old empty locks removed). It now frees the lock when a pack
+    ends, finished or failed, and stops itself under 32 GB free. Checked with a stand-in downloader: a failed pack is
+    tried again on the next run, a good one keeps only its chart.
+  - *Python setup:* nothing listed the packages; the README's line missed onnx, onnxruntime and huggingface_hub and
+    pinned no versions. `requirements.txt` now holds the exact 92 versions in `.venv` (from `uv pip freeze`).
+  - *Ratings:* pulled again from Cloudflare (`src/ratings_pull.sh`): 8, up from 7 on 12-07.
+  - *Only here, by choice:* DDRVideos/ (Skye keeps it), songs' audio (Skye has the originals), the copies of video
+    sound in runs/videos* (made from DDRVideos), data/demo_audio (Kevin MacLeod's, from incompetech.com). Rebuilt by
+    scripts: .venv, web/models, web/py, web/vendor (`src/deploy_web.sh`).
 
 ## Measuring mistakes made, so they are not repeated
 

@@ -1,7 +1,7 @@
 """Download packs and keep only the chart files and the audio. Usage: python src/fetch.py [pack ids...]
 Zips are untrusted: nothing is executed, only files with known chart/audio extensions are written,
 and every path is flattened to data/raw/<pack id>/<song folder>/<file name>."""
-import pathlib, re, subprocess, sys, zipfile
+import pathlib, re, shutil, subprocess, sys, zipfile
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 from packs import STYLE_OF
 
@@ -13,10 +13,13 @@ for pid in (int(a) for a in sys.argv[1:]) if len(sys.argv) > 1 else STYLE_OF:
     out = ROOT / "raw" / str(pid)
     if (out / ".done").exists():
         continue
+    if shutil.disk_usage(".").free < 32e9:      # 30 GB must stay free on this disk
+        sys.exit("under 32 GB free: stopping before pack %d" % pid)
     z = ROOT / "zips" / f"{pid}.zip"
     z.parent.mkdir(parents=True, exist_ok=True)
+    lock = ROOT / "zips" / f"{pid}.lock"
     try:
-        (ROOT / "zips" / f"{pid}.lock").mkdir()   # another worker has this pack
+        lock.mkdir()   # another worker has this pack (removed when the pack ends, finished or failed)
     except FileExistsError:
         continue
     if not z.exists():
@@ -24,6 +27,7 @@ for pid in (int(a) for a in sys.argv[1:]) if len(sys.argv) > 1 else STYLE_OF:
                             f"https://stepmaniaonline.net/download/pack/{pid}/"])
         if r.returncode:
             print(pid, "DOWNLOAD FAILED", r.returncode, flush=True)
+            lock.rmdir()
             continue
         pathlib.Path(str(z) + ".part").rename(z)
     n = skipped = 0
@@ -45,7 +49,9 @@ for pid in (int(a) for a in sys.argv[1:]) if len(sys.argv) > 1 else STYLE_OF:
     except zipfile.BadZipFile:
         print(pid, "BAD ZIP", flush=True)
         z.unlink()
+        lock.rmdir()
         continue
     (out / ".done").write_text(STYLE_OF.get(pid, "unknown"))
     z.unlink()
+    lock.rmdir()
     print(pid, STYLE_OF.get(pid), "files kept:", n, "skipped big:", skipped, flush=True)

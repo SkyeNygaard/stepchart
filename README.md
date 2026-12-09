@@ -1883,11 +1883,9 @@ note: 20 songs, human steps on our grid lines 65% to 85%, 16 better, 3 slightly 
 ## Reproduce
 
 ```bash
-uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python torch torchaudio numpy scipy librosa soundfile \
-    simfile tqdm matplotlib "setuptools<81" beat-this mir_eval resampy scikit-learn demucs transformers \
-    "git+https://github.com/chrisdonahue/ddc_onset"
+uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -r requirements.txt   # the exact versions used
 python3 src/catalog.py            # pack catalogue (names and sizes)
-python3 src/fetch.py              # download the packs, keep charts + audio
+python3 src/fetch.py              # download the packs, keep charts + audio (~100 GB downloaded one pack at a time, ~48 GB kept; stops itself under 32 GB free)
 .venv/bin/python src/prep.py      # spectrograms + chart JSON
 .venv/bin/python src/index.py     # dedupe, split, sync check -> data/index.pkl
 .venv/bin/python src/beats.py     # beat tracker over every song (25 min on the M4 Pro GPU)
